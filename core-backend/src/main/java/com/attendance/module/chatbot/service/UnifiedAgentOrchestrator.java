@@ -7,6 +7,7 @@ import com.attendance.module.chatbot.engine.context.ConversationContextGraph;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.context.DialogueState;
 import com.attendance.module.chatbot.engine.graph.OrganizationGraphService;
+import com.attendance.module.chatbot.engine.meta.ProposeApiActionTool;
 import com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry;
 import com.attendance.module.chatbot.engine.tool.PolicySearchTool;
 import com.attendance.module.chatbot.engine.tool.ToolExecutionContext;
@@ -40,8 +41,24 @@ import java.util.function.Supplier;
 @RequiredArgsConstructor
 public class UnifiedAgentOrchestrator {
 
-    private static final int MAX_STEPS = 5;
+    private static final int MAX_STEPS = 6;
     private static final int MAX_HISTORY_TURNS = 10;
+
+    /**
+     * Bản đồ ràng buộc Plan-before-Execute (Cách A):
+     * Trước khi gọi {@code propose_api_action} cho một nghiệp vụ, Agent BẮT BUỘC phải đã gọi
+     * các Read Tool tương ứng để đọc dữ liệu thật trong DB (lịch ca, ngày nghỉ tuần, quỹ phép, công, lương).
+     */
+    private static final Map<String, List<String>> REQUIRED_READ_TOOLS_BY_OPERATION = Map.of(
+            "create_leave_or_overtime_request", List.of("query_schedule", "query_leave"),
+            "create_shift_change_request", List.of("query_schedule"),
+            "create_attendance_correction", List.of("query_attendance"),
+            "create_salary_advance", List.of("query_payroll"),
+            "cancel_leave_or_overtime_request", List.of("query_leave"),
+            "cancel_shift_change_request", List.of("query_schedule"),
+            "cancel_attendance_correction", List.of("query_attendance"),
+            "cancel_salary_advance", List.of("query_payroll")
+    );
 
     private final ChatbotToolRegistry toolRegistry;
 
@@ -153,6 +170,13 @@ public class UnifiedAgentOrchestrator {
         boolean invokedAnyTool = false;
         boolean encounteredModelError = false;
         List<ToolCall> allExecutedCalls = new ArrayList<>();
+        Set<String> completedReadTools = new HashSet<>();
+        Set<String> availableToolNames = new HashSet<>();
+        for (ToolSpec spec : toolSpecs) {
+            if (spec != null && spec.name() != null) {
+                availableToolNames.add(spec.name());
+            }
+        }
 
         // Speculative Policy RAG prefetch trên RAM khi câu hỏi có từ khóa quy chế
         if (policyEmbeddingService != null && parallelExecutor != null
@@ -186,8 +210,23 @@ public class UnifiedAgentOrchestrator {
 
             if (!turn.hasToolCalls()) {
                 CanonicalTurnBundle bundle = toolCtx.toCanonicalTurnBundle();
-                // Chốt chặn tất định chống bịa trạng thái khi manage_action còn thiếu slot (COLLECTING_SLOTS, chưa có actionDraft)
-                if (isCollectingSlotsWithoutDraft(bundle)) {
+                boolean collectingWithoutDraft = isCollectingSlotsWithoutDraft(bundle);
+                boolean cacheable = !collectingWithoutDraft && isPublicPolicyCacheable(allExecutedCalls, bundle);
+                if (turn.text() != null && !turn.text().isBlank()) {
+                    String naturalReply = sanitizeUserFacingReply(turn.text());
+                    // Chỉ fallback sang câu chuẩn nếu LLM lỡ bịa "đã tạo/đã gửi đơn" khi chưa có draft
+                    if (collectingWithoutDraft && looksLikePrematureClaim(naturalReply)) {
+                        naturalReply = resolveCollectingSlotsReply(bundle);
+                    }
+                    return AgentLoopOutcome.success(ChatResponse.builder()
+                            .reply(naturalReply)
+                            .fallback(false)
+                            .sources(bundle.sources())
+                            .actionDraft(collectingWithoutDraft ? null : bundle.actionDraft())
+                            .contactAdvice(contactAdvice)
+                            .build(), cacheable);
+                }
+                if (collectingWithoutDraft) {
                     return AgentLoopOutcome.success(ChatResponse.builder()
                             .reply(resolveCollectingSlotsReply(bundle))
                             .fallback(false)
@@ -195,16 +234,6 @@ public class UnifiedAgentOrchestrator {
                             .actionDraft(null)
                             .contactAdvice(contactAdvice)
                             .build(), false);
-                }
-                boolean cacheable = isPublicPolicyCacheable(allExecutedCalls, bundle);
-                if (turn.text() != null && !turn.text().isBlank()) {
-                    return AgentLoopOutcome.success(ChatResponse.builder()
-                            .reply(sanitizeUserFacingReply(turn.text()))
-                            .fallback(false)
-                            .sources(bundle.sources())
-                            .actionDraft(bundle.actionDraft())
-                            .contactAdvice(contactAdvice)
-                            .build(), cacheable);
                 }
                 if (bundle.hasDataOrPolicyOrAction() && bundle.canonicalReply() != null) {
                     return AgentLoopOutcome.success(bundle.toChatResponse(false), cacheable);
@@ -217,10 +246,13 @@ public class UnifiedAgentOrchestrator {
             allExecutedCalls.addAll(calls);
             messages.add(AgentMessage.assistantToolCalls(calls));
 
-            List<String> results = executeCalls(calls, toolCtx);
+            List<String> results = executeCalls(calls, toolCtx, completedReadTools, availableToolNames);
             for (int i = 0; i < calls.size(); i++) {
                 ToolCall call = calls.get(i);
                 String result = results.get(i);
+                if (result != null && !result.startsWith("PLAN_GUARD:") && !result.startsWith("PERMISSION_DENIED:")) {
+                    completedReadTools.add(call.name());
+                }
                 lastToolSummary = result;
                 log.info("[REACT_AGENT] step={} tool={} args={} -> {}",
                         step, call.name(), call.arguments(),
@@ -254,19 +286,62 @@ public class UnifiedAgentOrchestrator {
         return encounteredModelError ? AgentLoopOutcome.error() : AgentLoopOutcome.emptyNoError();
     }
 
-    private List<String> executeCalls(List<ToolCall> calls, ToolExecutionContext toolCtx) {
+    private List<String> executeCalls(
+            List<ToolCall> calls,
+            ToolExecutionContext toolCtx,
+            Set<String> completedReadTools,
+            Set<String> availableToolNames) {
         if (calls.size() > 1 && parallelExecutor != null) {
             List<CompletableFuture<String>> futures = new ArrayList<>(calls.size());
             for (ToolCall call : calls) {
-                futures.add(supplyAsyncWithContext(() -> toolRegistry.execute(call.name(), toolCtx, call.arguments())));
+                futures.add(supplyAsyncWithContext(() -> executeSingleCallWithGuard(call, toolCtx, completedReadTools, availableToolNames)));
             }
             return futures.stream().map(CompletableFuture::join).toList();
         }
         List<String> results = new ArrayList<>(calls.size());
         for (ToolCall call : calls) {
-            results.add(toolRegistry.execute(call.name(), toolCtx, call.arguments()));
+            results.add(executeSingleCallWithGuard(call, toolCtx, completedReadTools, availableToolNames));
         }
         return results;
+    }
+
+    private String executeSingleCallWithGuard(
+            ToolCall call,
+            ToolExecutionContext toolCtx,
+            Set<String> completedReadTools,
+            Set<String> availableToolNames) {
+        String guardBlock = checkPlanBeforeExecuteGuard(call, completedReadTools, availableToolNames);
+        if (guardBlock != null) {
+            return guardBlock;
+        }
+        return toolRegistry.execute(call.name(), toolCtx, call.arguments());
+    }
+
+    static String checkPlanBeforeExecuteGuard(
+            ToolCall call,
+            Set<String> completedReadTools,
+            Set<String> availableToolNames) {
+        if (call == null || !ProposeApiActionTool.TOOL_NAME.equals(call.name())) {
+            return null;
+        }
+        Map<String, Object> args = call.arguments();
+        String opId = args != null && args.get("operationId") != null
+                ? String.valueOf(args.get("operationId")).trim()
+                : "";
+        List<String> required = REQUIRED_READ_TOOLS_BY_OPERATION.get(opId);
+        if (required == null || required.isEmpty()) {
+            return null;
+        }
+        List<String> missing = required.stream()
+                .filter(tool -> availableToolNames == null || availableToolNames.contains(tool))
+                .filter(tool -> completedReadTools == null || !completedReadTools.contains(tool))
+                .toList();
+        if (missing.isEmpty()) {
+            return null;
+        }
+        return "PLAN_GUARD: Trước khi đề xuất tạo/hủy đơn [" + opId + "], bạn BẮT BUỘC phải gọi các Read Tool "
+                + missing + " để kiểm tra dữ liệu thật trong DB (lịch phân ca, ngày nghỉ tuần/ngày lễ, quỹ phép, đơn đang chờ hoặc kỳ công/lương). "
+                + "Hãy gọi ngay " + missing + " trước; nếu ngày yêu cầu là ngày nghỉ/không có ca hoặc không đủ điều kiện thì giải thích trực tiếp cho người dùng, KHÔNG tạo thẻ xác nhận.";
     }
 
     private String buildEntityContextSummary(Long userId) {
@@ -448,16 +523,14 @@ public class UnifiedAgentOrchestrator {
                    - Khi hỏi số lượng hoặc danh sách các quy chế / chính sách hiện có của công ty -> gọi `org_graph_inspect(type="POLICY")`.
                    - Khi hỏi chi tiết nội dung, điều khoản, nội quy, mức phạt, chế độ, tình huống đi muộn/nghỉ phép hoặc thông báo lịch lễ/sự kiện -> BẮT BUỘC gọi `search_policy` (có thể truyền `documentType="POLICY"` cho quy chế dài hạn, `"ANNOUNCEMENT"` cho thông báo lịch lễ/làm bù/sự kiện, hoặc `"ALL"` mặc định) và nêu rõ Tên văn bản + Ngày hiệu lực; dùng "thời gian linh hoạt đầu giờ" thay cho "thời gian ân hạn". Nếu con số vận hành trong văn bản quy chế cũ khác với khối `[THÔNG SỐ ĐANG ÁP DỤNG THỰC TẾ TRONG HỆ THỐNG]`, BẮT BUỘC ưu tiên trả lời theo thông số đang áp dụng thực tế trong hệ thống (có thể nhắc ngắn gọn nếu văn bản cũ ghi khác).
                    - Khi hỏi về lịch làm bù, nghỉ hoán đổi hoặc "có phải làm bù không" -> BẮT BUỘC gọi `query_schedule` (cho cả tháng liên quan) và/hoặc `search_policy` để đối chiếu dữ liệu thật trong DB (ngày lễ, ngày nghỉ hoán đổi, ngày đi làm bù), TUYỆT ĐỐI KHÔNG tự suy đoán từ lịch sử hội thoại.
-                   - Mọi câu hỏi thăm dò hoặc yêu cầu liên quan đến tạo/hủy đơn (xin nghỉ phép, đăng ký làm thêm giờ OT, giải trình chấm công, đổi ca, tạm ứng lương, thu hồi/hủy đơn đã gửi, hoặc cập nhật thông tin / báo sai / hỗ trợ nghiệp vụ) -> gọi `manage_action` theo đúng nguyên tắc **2 chế độ PLAN ↔ EXECUTE**:
-                     + **Chế độ `mode="PLAN"` (Tư vấn – Giải thích – Xin duyệt, KHÔNG sinh thẻ đơn):** BẮT BUỘC dùng `mode="PLAN"` khi người dùng mới hỏi thăm dò ("tuần sau mình nghỉ có được không?", "ứng 2 triệu được không?"), mới đề xuất cần kiểm tra ảnh hưởng, hoặc chưa nêu rõ lý do. CẤM TUYỆT ĐỐI tự bịa `reason` (như "Việc cá nhân", "Nghỉ phép") nếu người dùng chưa nói; hãy để trống `reason` để Backend kiểm tra quỹ phép/lịch ca/hạn mức rồi giải thích đầy đủ và hỏi lý do thật + hỏi người dùng có đồng ý không.
-                     + **Chế độ `mode="EXECUTE"` (hoặc `intent="CONFIRM_ACTION"`):** CHỈ dùng khi người dùng đã xác nhận đồng ý với bản giải thích trước đó HOẶC đã nêu yêu cầu tạo rõ ràng kèm đầy đủ thông tin và lý do cụ thể.
-                     + Mọi yêu cầu sửa thông tin hồ sơ (của bản thân hoặc nhân sự khác), báo sai thông tin, hoặc thực hiện tác vụ quản trị -> gọi `actionCode="MANAGE_PROFILE_OR_SUPPORT"` (truyền `targetField`, `proposedValue` nếu có, `targetUserName` nếu là nhân sự khác — tuyệt đối không điền tên nhân sự cần sửa vào `preferredAssigneeName`).
-                     + Nếu người dùng mới nói chung chung ("thông tin cá nhân bị sai", "cập nhật thông tin cho X") mà chưa rõ mục nào -> hỏi rõ mục cụ thể và giá trị mới.
-                     + Khi `manage_action` trả về kết quả tư vấn ở chế độ PLAN, yêu cầu bổ sung lý do, hoặc từ chối (KHÔNG có thẻ `actionDraft`) -> truyền đạt đầy đủ các thông tin đã kiểm tra từ DB (ngày làm việc, ngày miễn trừ, quỹ phép, vượt quỹ không lương, hạn mức, người duyệt...) và hỏi rõ ý kiến đồng ý / thông tin còn thiếu; TUYỆT ĐỐI KHÔNG khẳng định đã tạo đơn hay đã gửi duyệt.
-                     + Khi người dùng hỏi có yêu cầu hỗ trợ nào chuyển tới mình không, kiểm tra yêu cầu hỗ trợ đã gửi, hoặc bảo cập nhật / hoàn tất / từ chối một yêu cầu hỗ trợ -> gọi `manage_support_handoffs`.
+                   - Mọi câu hỏi thăm dò HOẶC câu mệnh lệnh liên quan đến tạo/hủy đơn hoặc cập nhật liên hệ (kể cả câu ngắn như "tôi cần xin nghỉ ngày mai", "tạo đơn nghỉ...") -> BẮT BUỘC đi theo đúng **2 chế độ PLAN ↔ EXECUTE** qua **Read Tools + 2 Meta-Tool API (`inspect_api_catalog` & `propose_api_action`)**:
+                     + **Chế độ PLAN (Soi DB trước — Giải thích — Hỏi lý do & Xin duyệt, KHÔNG sinh thẻ):** Ngay bước đầu tiên, BẮT BUỘC gọi Read Tools kiểm tra dữ liệu thật trong DB (xin nghỉ / OT -> `query_schedule` + `query_leave`; đổi ca -> `query_schedule`; giải trình chấm công -> `query_attendance`; tạm ứng -> `query_payroll`; hủy đơn -> gọi tool tra cứu đơn tương ứng để lấy đúng `id`). Nếu ngày yêu cầu là ngày nghỉ hằng tuần (Chủ Nhật) / ngày lễ / không có ca làm việc -> báo thẳng luôn cho người dùng biết, **KHÔNG đòi lý do và KHÔNG mở luồng tạo đơn**. Nếu hợp lệ nhưng chưa có lý do thật hoặc có tác động nhạy cảm (vượt quỹ phép tính không lương, báo sát giờ...) -> giải thích ngắn gọn (không lặp lại thông tin đã nói ở lượt ngay trước) và hỏi người dùng đồng ý + lý do cụ thể. CẤM TUYỆT ĐỐI tự bịa `reason`.
+                     + **Chế độ EXECUTE (Tạo thẻ xác nhận):** CHỈ gọi `inspect_api_catalog` (nếu chưa rõ schema) rồi `propose_api_action` khi ĐÃ kiểm tra dữ liệu thật trong DB, điều kiện hợp lệ, có lý do thật từ người dùng VÀ người dùng đã đồng ý (hoặc đã yêu cầu tạo rõ ràng kèm đủ thông tin + không có cảnh báo vượt quỹ/tác động đặc biệt).
+                     + CHỈ gọi `manage_action(actionCode="MANAGE_PROFILE_OR_SUPPORT")` cho yêu cầu cập nhật hồ sơ cấu trúc/chuyển hỗ trợ cho nhân sự khác; khi tra cứu/xử lý yêu cầu hỗ trợ -> gọi `manage_support_handoffs`.
+                     + Khi chưa có thẻ dự thảo (`actionDraft == null`), TUYỆT ĐỐI KHÔNG khẳng định đã tạo đơn hay nhắc "bấm nút xác nhận bên dưới".
                    - Khi Backend trả về thẻ dự thảo (`actionDraft`), giải thích rõ ràng, đầy đủ các thông tin đã kiểm tra (thời gian, lịch ca/ngày miễn trừ, quỹ phép năm hiện có, số ngày trừ phép năm / vượt quỹ không lương nếu có, lý do, người duyệt) để người dùng kiểm tra kỹ trước khi bấm xác nhận gửi duyệt.
-                   - TUYỆT ĐỐI KHÔNG tự ý từ chối yêu cầu xin nghỉ chỉ vì hết phép năm (chính `manage_action` sẽ kiểm tra và tính phần vượt quỹ). Hệ thống chỉ áp dụng **1 loại đơn xin nghỉ phép duy nhất** (ưu tiên trừ quỹ phép năm hưởng nguyên lương, phần vượt quỹ mới tính nghỉ không hưởng lương sau khi người dùng xác nhận rõ); TUYỆT ĐỐI KHÔNG bịa ra các loại đơn riêng như nghỉ ốm 75%%, thai sản, kết hôn, tang chế hay gọi tên loại đơn là "Nghỉ không hưởng lương". Nếu loại đơn chưa được hỗ trợ trực tiếp qua trợ lý (ví dụ điểm danh từ xa cần ảnh khuôn mặt và GPS), trả lời rõ bằng tiếng Việt tự nhiên và hướng dẫn màn hình tương ứng.
-                   - CẤM BỊA TRẠNG THÁI TÁC VỤ: Khi `manage_action` trả về thông báo còn thiếu thông tin hoặc chưa sinh được thẻ dự thảo (`actionDraft`), TUYỆT ĐỐI CẤM viết các câu giả định như "Đang tiến hành...", "Đã tạo đơn...", "Tôi sẽ gửi thông báo cho..." hay tự khẳng định đã thực hiện; BẮT BUỘC hỏi lại người dùng đúng các thông tin (slot) còn thiếu.
+                   - TUYỆT ĐỐI KHÔNG tự ý từ chối yêu cầu xin nghỉ chỉ vì hết phép năm. Hệ thống chỉ áp dụng **1 loại đơn xin nghỉ phép duy nhất** (ưu tiên trừ quỹ phép năm hưởng nguyên lương, phần vượt quỹ mới tính nghỉ không hưởng lương sau khi người dùng xác nhận rõ với `acceptUnpaidExcess=true`); TUYỆT ĐỐI KHÔNG bịa ra các loại đơn riêng như nghỉ ốm 75%%, thai sản, kết hôn, tang chế hay gọi tên loại đơn là "Nghỉ không hưởng lương". Nếu loại đơn chưa được hỗ trợ trực tiếp qua trợ lý (ví dụ điểm danh từ xa cần ảnh khuôn mặt và GPS), trả lời rõ bằng tiếng Việt tự nhiên và hướng dẫn màn hình tương ứng.
+                   - CẤM BỊA TRẠNG THÁI TÁC VỤ: Khi chưa sinh được thẻ dự thảo (`actionDraft`), TUYỆT ĐỐI CẤM viết các câu giả định như "Đang tiến hành...", "Đã tạo đơn...", "Tôi sẽ gửi thông báo cho..." hay tự khẳng định đã thực hiện; BẮT BUỘC hỏi lại người dùng đúng thông tin còn thiếu.
                 5. PHÂN BIỆT LƯƠNG CƠ BẢN HỢP ĐỒNG vs LƯƠNG THỰC NHẬN (KHI GỌI `query_payroll`):
                    - `contractSalary.contractBaseSalaryVnd` là **Lương cơ bản hợp đồng** (cố định theo tháng, trả lời ngay khi `contractSalary.configured = true`, không phụ thuộc kỳ lương đã chốt hay chưa). Nếu `contractSalary.configured = false`, phải nói rõ là *nhân sự chưa được thiết lập quyết định lương hợp đồng đã phê duyệt trên hệ thống*, TUYỆT ĐỐI KHÔNG đổ lỗi do chưa chốt phiếu lương tháng.
                    - `payslip.earnedBaseSalaryByWorkdaysVnd` là lương cơ bản tính theo ngày công thực tế trong kỳ; `payslip.netSalaryVnd` là **Lương thực nhận (Net)** sau cộng phụ cấp/OT và trừ bảo hiểm/khấu trừ/tạm ứng, chỉ chính thức khi `payslip.issued = true`. Nếu `payslip.status = IN_REVIEW`, nêu rõ đây là số *tạm tính đang chờ phê duyệt*; nếu `payslip.status = NOT_ISSUED`, nêu rõ kỳ lương chưa chốt phiếu lương nên chưa có số thực nhận, TUYỆT ĐỐI KHÔNG lấy lương cơ bản hợp đồng để báo thành lương thực nhận.
@@ -468,6 +541,12 @@ public class UnifiedAgentOrchestrator {
                    - TUYỆT ĐỐI KHÔNG dùng emoji hay biểu tượng cảm xúc (👉, ✅, ⚠️, 📋, 📌, 💡...) và KHÔNG dùng cú pháp công thức toán LaTeX (`\\[ ... \\]`, `\\( ... \\)`, `$$ ... $$`, `\\text{...}`, `\\times`); trình bày bằng văn bản tiếng Việt gọn gàng, chuyên nghiệp.
                    - Tuân thủ tuyệt đối kết quả `PERMISSION_DENIED` từ Tool.
                 """.formatted(today, dayOfWeekVi, requesterInfo, calendarRef, egoBlock, contextBlock);
+    }
+
+    private boolean looksLikePrematureClaim(String text) {
+        if (text == null || text.isBlank()) return false;
+        String lower = text.toLowerCase();
+        return lower.contains("đã tạo đơn") || lower.contains("đã gửi đơn") || lower.contains("đang tiến hành tạo đơn");
     }
 
     private boolean looksLikeRawJson(String text) {

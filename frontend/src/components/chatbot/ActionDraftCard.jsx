@@ -30,11 +30,19 @@ export const ActionDraftCard = ({ draft, onSubmitted, hideNote = false, jobUpdat
       const data = res?.data || res;
       const jobId = data?.id || null;
       if (jobId) setSubmittedJobId(jobId);
-      setResult({
-        state: 'PROCESSING',
-        message: 'Đã tiếp nhận yêu cầu và đang xử lý...',
-        trackingId: data?.trackingId || data?.id,
-      });
+      if (data?.status === 'COMPLETED') {
+        setResult({
+          state: 'COMPLETED',
+          message: res?.message || data?.errorMessage || 'Đã thực hiện yêu cầu thành công.',
+          trackingId: data?.trackingId || data?.id,
+        });
+      } else {
+        setResult({
+          state: 'PROCESSING',
+          message: 'Đã tiếp nhận yêu cầu và đang xử lý...',
+          trackingId: data?.trackingId || data?.id,
+        });
+      }
       if (onSubmitted) onSubmitted(data, draft);
     } catch (err) {
       setResult({

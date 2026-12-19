@@ -226,7 +226,7 @@ public class LeaveRequestContract implements ActionContract {
             }
             if (totalUnpaidExcess > 0) {
                 noteBuilder.append(String.format(
-                        "Phân bổ chế độ: **%s**. Lưu ý: vì quỹ phép năm không đủ, bấm nút xác nhận bên dưới đồng nghĩa bạn đồng ý tính **%d ngày vượt quỹ** sang nghỉ không hưởng lương.",
+                        "Phân bổ chế độ: **%s**. Lưu ý: vì quỹ phép năm không đủ, **%d ngày vượt quỹ** sẽ được tính sang nghỉ không hưởng lương nếu bạn xác nhận tạo đơn.",
                         payBreakdownLabel, totalUnpaidExcess));
             } else {
                 noteBuilder.append(String.format(

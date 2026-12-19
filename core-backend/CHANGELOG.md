@@ -1,4 +1,18 @@
 
+2026-12-18 ; Feat - Xây dựng kiến trúc Meta-Tool API-Driven (`@ChatbotCapable`, `ApiCatalogRegistry`, `InspectApiCatalogTool`, `ProposeApiActionTool`, `GenericApiActionExecutor`)
+
+#### Mô tả:
+- `engine/meta/ChatbotCapable.java`, `ApiCatalogRegistry.java`, `PendingApiDraftStore.java`: tự động quét các REST Endpoint gắn `@ChatbotCapable` từ Spring MVC (`RequestMappingHandlerMapping`), sinh JSON Schema trực tiếp từ DTO/`@RequestParam` gốc, lọc theo quyền RBAC thực tế và lưu bản nháp server-side khóa cứng theo `userId` (one-time use, TTL 15 phút).
+- `InspectApiCatalogTool.java` & `ProposeApiActionTool.java`: 2 Meta-Tool cố định thay thế việc phải viết thêm `ActionContract`/`ChatbotTool` mới mỗi khi hệ thống bổ sung nghiệp vụ.
+- `GenericApiActionExecutor.java` & `ChatbotActionController.java`: thực thi `META_API_ACTION` theo `draftId` bằng cách gọi thẳng REST Endpoint gốc với chính JWT của người dùng hiện hành (hỗ trợ cả JSON và `multipart/form-data`).
+- Gắn `@ChatbotCapable` cho 9 endpoint nghiệp vụ gốc trên `LeaveController`, `ShiftChangeRequestController`, `CorrectionController`, `SalaryAdvanceController`, `ProfileController`.
+- `ActionManagementTool.java`: khi `ApiCatalogRegistry` đang hoạt động, tự động tách 6 nghiệp vụ đơn đã có `@ChatbotCapable` khỏi `manage_action` (chỉ giữ `MANAGE_PROFILE_OR_SUPPORT`), chấm dứt xung đột khiến LLM bỏ qua Read Tools.
+- `UnifiedAgentOrchestrator.java`: bổ sung chốt cứng `PLAN_GUARD` (Plan-before-Execute Cách A) buộc Agent phải gọi đủ Read Tools (`query_schedule`, `query_leave`, `query_attendance`, `query_payroll`) trước khi được gọi `propose_api_action`; bỏ việc ghi đè câu trả lời tự nhiên khi `COLLECTING_SLOTS` thiếu slot.
+- `LeaveController.java`: cho phép bỏ trống `endDate` đối với đơn `LEAVE` 1 ngày (mặc định `endDate = startDate` khớp với `@RequestParam(required = false)`).
+- `MetaApiToolArchitectureTest.java` & `ReActChatbotAgentTest.java`: bổ sung test lọc quyền RBAC, chặn thiếu trường, bảo mật `draftId` one-time và chốt `PLAN_GUARD`.
+
+---
+
 2026-12-18 ; Feat & Refactor - Xóa bỏ hoàn toàn NLU regex di sản & code chết, chuẩn hóa luồng Chatbot theo 2 chế độ `PLAN ↔ EXECUTE`
 
 #### Mô tả:

@@ -11,6 +11,7 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.system.service.AuditLogService;
 import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.chatbot.engine.meta.ChatbotCapable;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -40,6 +41,12 @@ public class ProfileController {
         return ResponseEntity.ok(ApiResponse.success(UserResponseDTO.fromEntity(user, false, false)));
     }
 
+    @ChatbotCapable(
+            operationId = "update_own_contact",
+            title = "Cập nhật thông tin liên hệ cá nhân",
+            description = "Cập nhật số điện thoại cá nhân (phoneNumber) và email cá nhân (personalEmail) của chính người đang trò chuyện.",
+            permission = "user:update_contact_own"
+    )
     @PutMapping("/contact")
     @PreAuthorize("hasAuthority('user:update_contact_own')")
     @Transactional

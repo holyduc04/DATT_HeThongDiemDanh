@@ -8,6 +8,7 @@ import com.attendance.module.attendance.service.TimesheetRequestGateService;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.chatbot.engine.meta.ChatbotCapable;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.leave.model.ApprovalDecision;
 import com.attendance.module.leave.model.EmployeeRequest;
@@ -62,6 +63,11 @@ public class ShiftChangeRequestController {
     private final jakarta.persistence.EntityManager entityManager;
 
     // 1. Nộp đơn xin đổi ca (Áp dụng Idempotency Key & In-Memory Quota Check chống quá tải định biên)
+    @ChatbotCapable(
+            operationId = "create_shift_change_request",
+            title = "Đơn xin đổi ca làm việc",
+            description = "Gửi đơn xin đổi sang ca làm việc mong muốn vào ngày targetDate (YYYY-MM-DD) kèm requestedShiftId và lý do cụ thể."
+    )
     @PostMapping("/submit")
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public ResponseEntity<ApiResponse<ShiftChangeRequestDTO>> submitShiftRequest(
@@ -442,6 +448,11 @@ public class ShiftChangeRequestController {
         return ResponseEntity.ok(ApiResponse.success("Đã từ chối đơn xin đổi ca!", ShiftChangeRequestDTO.fromEntity(request)));
     }
 
+    @ChatbotCapable(
+            operationId = "cancel_shift_change_request",
+            title = "Thu hồi đơn đổi ca",
+            description = "Thu hồi hoặc hủy đơn đổi ca làm việc đang chờ duyệt theo mã đơn id."
+    )
     @PutMapping("/{id}/cancel")
     public ResponseEntity<ApiResponse<ShiftChangeRequestDTO>> cancelShiftRequest(
             @PathVariable Long id,

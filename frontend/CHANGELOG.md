@@ -1,4 +1,11 @@
 
+2026-12-18 ; Feat - Hỗ trợ hiển thị kết quả hoàn tất tức thì cho `META_API_ACTION` trên `ActionDraftCard.jsx`
+
+#### Mô tả:
+- `frontend/src/components/chatbot/ActionDraftCard.jsx`: khi `/api/v1/chatbot/actions/execute` trả về `status === 'COMPLETED'` (luồng thực thi Meta-Tool trực tiếp qua REST API gốc), hiển thị trạng thái thành công ngay lập tức kèm thông báo phản hồi từ Backend.
+
+---
+
 2026-12-15 ; Fix & UI - Tách cột Thao tác và bỏ nhãn "Nghỉ không hưởng lương" thừa trên màn hình đơn từ (`EmployeeLeaves.jsx`, `ManageLeaves.jsx`)
 
 #### Mô tả:

@@ -14,6 +14,7 @@ import com.attendance.module.attendance.service.AttendanceService;
 import com.attendance.module.attendance.service.TimesheetRequestGateService;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.chatbot.engine.meta.ChatbotCapable;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.leave.model.ApprovalDecision;
 import com.attendance.module.leave.model.EmployeeRequest;
@@ -57,6 +58,11 @@ public class CorrectionController {
     private final RequestWithdrawalService requestWithdrawalService;
     private final jakarta.persistence.EntityManager entityManager;
 
+    @ChatbotCapable(
+            operationId = "create_attendance_correction",
+            title = "Đơn giải trình chấm công",
+            description = "Gửi đơn giải trình / điều chỉnh giờ vào-ra cho bản ghi chấm công theo attendanceId kèm lý do cụ thể."
+    )
     @PostMapping("/submit")
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public ApiResponse<AttendanceCorrectionResponseDTO> submitCorrection(@RequestBody SubmitAttendanceCorrectionRequest payload) {
@@ -319,6 +325,11 @@ public class CorrectionController {
         return ApiResponse.success("Đã từ chối yêu cầu sửa công!", null);
     }
 
+    @ChatbotCapable(
+            operationId = "cancel_attendance_correction",
+            title = "Thu hồi đơn giải trình chấm công",
+            description = "Thu hồi hoặc hủy đơn giải trình chấm công đang chờ duyệt theo mã đơn id."
+    )
     @PutMapping("/{id}/cancel")
     public ApiResponse<AttendanceCorrectionResponseDTO> cancelCorrection(
             @PathVariable("id") Long correctionId,

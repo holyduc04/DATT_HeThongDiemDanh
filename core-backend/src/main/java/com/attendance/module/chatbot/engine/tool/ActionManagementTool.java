@@ -6,6 +6,7 @@ import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.engine.action.ActionContract;
 import com.attendance.module.chatbot.engine.action.ActionRegistry;
 import com.attendance.module.chatbot.engine.action.SlotDefinition;
+import com.attendance.module.chatbot.engine.meta.ApiCatalogRegistry;
 import com.attendance.module.chatbot.service.GenericActionOrchestrator;
 import com.attendance.module.chatbot.service.client.ToolSpec;
 import com.attendance.module.chatbot.service.contract.ActionStateEnvelope;
@@ -24,6 +25,15 @@ public class ActionManagementTool implements ChatbotTool {
 
     public static final String TOOL_NAME = "manage_action";
 
+    private static final Set<String> MIGRATED_TO_META_API = Set.of(
+            "CREATE_LEAVE_REQUEST",
+            "CREATE_OVERTIME_REQUEST",
+            "CREATE_SHIFT_CHANGE_REQUEST",
+            "CREATE_ATTENDANCE_EXPLANATION",
+            "CREATE_SALARY_ADVANCE_REQUEST",
+            "CANCEL_SUBMITTED_REQUEST"
+    );
+
     @Autowired(required = false)
     private ActionRegistry actionRegistry;
 
@@ -33,6 +43,13 @@ public class ActionManagementTool implements ChatbotTool {
     @Autowired(required = false)
     private GenericActionOrchestrator actionOrchestrator;
 
+    @Autowired(required = false)
+    private ApiCatalogRegistry apiCatalogRegistry;
+
+    private boolean isMetaApiActive() {
+        return apiCatalogRegistry != null && apiCatalogRegistry.hasOperations();
+    }
+
     @Override
     public String getName() {
         return TOOL_NAME;
@@ -40,13 +57,17 @@ public class ActionManagementTool implements ChatbotTool {
 
     @Override
     public ToolSpec specForUser(User currentUser) {
+        boolean metaActive = isMetaApiActive();
         List<ActionContract> allowed = actionRegistry != null
-                ? actionRegistry.getAuthorizedContracts(currentUser, dataScopeService)
+                ? actionRegistry.getAuthorizedContracts(currentUser, dataScopeService).stream()
+                        .filter(c -> !metaActive || !MIGRATED_TO_META_API.contains(c.getActionCode()))
+                        .toList()
                 : List.of();
         List<String> codes = allowed.stream().map(ActionContract::getActionCode).toList();
-        String summary = actionRegistry != null
-                ? actionRegistry.buildCapabilitySummaryPrompt(currentUser, dataScopeService)
-                : "";
+        String summary = allowed.stream()
+                .map(c -> "- " + c.getActionCode() + " (" + c.getTitle() + "): " + c.getDescription())
+                .reduce((a, b) -> a + "\n" + b)
+                .orElse("");
 
         Map<String, Object> actionCodeSchema = new LinkedHashMap<>();
         actionCodeSchema.put("type", "string");
@@ -98,9 +119,14 @@ public class ActionManagementTool implements ChatbotTool {
                 "description", slotSchemaDesc.toString()
         ));
 
+        String toolDescription = metaActive
+                ? "CHỈ dùng cho yêu cầu cập nhật hồ sơ cấu trúc hoặc chuyển hỗ trợ HR/Admin (MANAGE_PROFILE_OR_SUPPORT). "
+                        + "KHÔNG dùng cho đơn nghỉ phép, tăng ca, đổi ca, giải trình, tạm ứng hay hủy đơn (các nghiệp vụ đó đi qua Read Tools + inspect_api_catalog + propose_api_action):\n" + summary
+                : "Công cụ hỗ trợ chuẩn bị/tạo đơn hoặc chuyển hỗ trợ nhân sự:\n" + summary;
+
         return new ToolSpec(
                 TOOL_NAME,
-                "BẮT BUỘC GỌI NGAY khi người dùng muốn xin nghỉ phép, đăng ký làm thêm giờ (OT), đổi ca, giải trình chấm công, tạm ứng lương HOẶC thu hồi / hủy đơn đã gửi. Tool này tự động kiểm tra lịch phân ca, quỹ phép, chính sách hạn mức & điều kiện tiên quyết trong DB:\n" + summary,
+                toolDescription,
                 Map.of(
                         "type", "object",
                         "properties", props,
@@ -123,6 +149,12 @@ public class ActionManagementTool implements ChatbotTool {
         Map<String, Object> slots = safeArgs.get("slots") instanceof Map<?, ?> rawSlots
                 ? (Map<String, Object>) rawSlots
                 : null;
+
+        if (isMetaApiActive() && MIGRATED_TO_META_API.contains(actionCode)) {
+            return "REDIRECT_TO_META_API: Nghiệp vụ '" + actionCode + "' đã chuyển sang luồng chuẩn: "
+                    + "trước hết hãy gọi Read Tools (query_schedule, query_leave, query_attendance, query_payroll) để kiểm tra dữ liệu thực tế trong DB, "
+                    + "giải thích cho người dùng và chỉ gọi inspect_api_catalog + propose_api_action khi đủ điều kiện và người dùng đồng ý.";
+        }
 
         Optional<ActionContract> contractOpt = actionRegistry.getContractByName(actionCode);
         if (contractOpt.isEmpty()) {

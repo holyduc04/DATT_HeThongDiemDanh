@@ -469,4 +469,39 @@ class ReActChatbotAgentTest {
                 Map.of("attendanceDate", "2026-11-16", "reason", "Kiểm tra lại công"));
         assertTrue(expOnTime.noActionNeeded(), "Đã chấm công đúng giờ đầy đủ thì không cần gửi đơn giải trình");
     }
+
+    @Test
+    @DisplayName("10. Plan-before-Execute Guard (Cách A): Chặn propose_api_action nếu chưa gọi Read Tools kiểm tra lịch/phép thật trong DB")
+    void shouldEnforcePlanBeforeExecuteGuardForProposeApiAction() {
+        ToolCall proposeLeave = new ToolCall(
+                "c1",
+                "propose_api_action",
+                Map.of("operationId", "create_leave_or_overtime_request",
+                        "payload", Map.of("startDate", "2026-12-20", "reason", "Đi khám"))
+        );
+        Set<String> available = Set.of("query_schedule", "query_leave", "propose_api_action");
+
+        String blocked = UnifiedAgentOrchestrator.checkPlanBeforeExecuteGuard(proposeLeave, Set.of(), available);
+        assertNotNull(blocked, "Phải chặn nếu chưa gọi query_schedule và query_leave");
+        assertTrue(blocked.startsWith("PLAN_GUARD:"));
+        assertTrue(blocked.contains("query_schedule"));
+        assertTrue(blocked.contains("query_leave"));
+
+        String stillBlocked = UnifiedAgentOrchestrator.checkPlanBeforeExecuteGuard(
+                proposeLeave, Set.of("query_schedule"), available);
+        assertNotNull(stillBlocked, "Vẫn phải chặn nếu mới gọi query_schedule mà chưa gọi query_leave");
+        assertTrue(stillBlocked.contains("query_leave"));
+
+        String allowed = UnifiedAgentOrchestrator.checkPlanBeforeExecuteGuard(
+                proposeLeave, Set.of("query_schedule", "query_leave"), available);
+        assertNull(allowed, "Khi đã gọi đủ query_schedule + query_leave thì phải cho phép propose_api_action");
+
+        ToolCall updateContact = new ToolCall(
+                "c2",
+                "propose_api_action",
+                Map.of("operationId", "update_own_contact", "payload", Map.of("phone", "0901234567"))
+        );
+        assertNull(UnifiedAgentOrchestrator.checkPlanBeforeExecuteGuard(updateContact, Set.of(), available),
+                "Cập nhật liên hệ cá nhân không bắt buộc đọc lịch/phép");
+    }
 }

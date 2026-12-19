@@ -15,6 +15,7 @@ import com.attendance.module.payroll.dto.SalaryAdvancePolicyResponse;
 import com.attendance.module.payroll.dto.SignedBankDisbursementResultRequest;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.chatbot.engine.meta.ChatbotCapable;
 import com.attendance.module.payroll.service.SalaryAdvanceService;
 import com.attendance.module.payroll.service.SalaryAdvancePolicyService;
 import com.attendance.module.auth.service.DataScopeService;
@@ -92,6 +93,12 @@ public class SalaryAdvanceController {
         return ResponseEntity.ok(ApiResponse.success("Lấy danh sách tạm ứng cá nhân thành công!", data));
     }
 
+    @ChatbotCapable(
+            operationId = "create_salary_advance",
+            title = "Đơn đề nghị tạm ứng lương",
+            description = "Gửi đề nghị tạm ứng lương trong kỳ kèm số tiền (amount) và lý do cụ thể (reason).",
+            permission = "salary-advance:submit_own"
+    )
     @PostMapping
     @PreAuthorize("hasAnyAuthority('salary-advance:submit_own', 'salary-advance:create_for_employee')")
     public ResponseEntity<ApiResponse<SalaryAdvanceResponseDTO>> createAdvance(
@@ -121,6 +128,12 @@ public class SalaryAdvanceController {
         return ResponseEntity.ok(ApiResponse.success("Đã từ chối đơn tạm ứng!", rejected));
     }
 
+    @ChatbotCapable(
+            operationId = "cancel_salary_advance",
+            title = "Thu hồi đơn tạm ứng lương",
+            description = "Thu hồi hoặc hủy đơn tạm ứng lương đang chờ duyệt theo mã đơn id.",
+            permission = "salary-advance:submit_own"
+    )
     @PutMapping("/{id}/cancel")
     @PreAuthorize("hasAnyAuthority('salary-advance:submit_own', 'salary-advance:create_for_employee')")
     public ResponseEntity<ApiResponse<SalaryAdvanceResponseDTO>> cancelAdvance(

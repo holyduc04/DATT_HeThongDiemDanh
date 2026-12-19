@@ -16,6 +16,7 @@ import com.attendance.module.attendance.service.TimesheetRequestGateService;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.chatbot.engine.meta.ChatbotCapable;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.leave.dto.LeaveRequestDTO;
 import com.attendance.module.leave.model.ApprovalDecision;
@@ -111,6 +112,12 @@ public class LeaveController {
                     + "otShiftId là ca làm thêm trong danh mục không trùng và không chồng giờ với ca chính đã phân. "
                     + "Nếu bỏ trống otStartAt/otEndAt, hệ thống tự lấy trọn khung giờ của otShiftId "
                     + "(có thể qua nửa đêm và kết thúc chậm nhất ngày kế tiếp, tối đa 12 giờ).")
+    @ChatbotCapable(
+            operationId = "create_leave_or_overtime_request",
+            title = "Đơn xin nghỉ phép / Làm thêm giờ (OT)",
+            description = "Gửi đơn xin nghỉ phép (requestKind=LEAVE) hoặc đăng ký làm thêm giờ (requestKind=OVERTIME). Yêu cầu bắt buộc startDate (YYYY-MM-DD) và reason thật từ nhân viên; với nghỉ phép vượt quỹ truyền acceptUnpaidExcess=true sau khi nhân viên đồng ý.",
+            multipart = true
+    )
     @PostMapping(value = "/submit", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public ResponseEntity<ApiResponse<LeaveRequestDTO>> submitLeaveRequest(
@@ -148,9 +155,6 @@ public class LeaveController {
         Date sqlEndDate;
         try {
             sqlStartDate = Date.valueOf(startDate);
-            if (!overtime && (endDate == null || endDate.isBlank())) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED, "Thiếu ngày kết thúc nghỉ (YYYY-MM-DD)!");
-            }
             sqlEndDate = (endDate == null || endDate.isBlank()) ? sqlStartDate : Date.valueOf(endDate);
         } catch (IllegalArgumentException e) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Định dạng ngày không hợp lệ (YYYY-MM-DD)!");
@@ -1065,6 +1069,11 @@ public class LeaveController {
 
     public record LeaveCancellationRequest(String reason) { }
 
+    @ChatbotCapable(
+            operationId = "cancel_leave_or_overtime_request",
+            title = "Thu hồi đơn nghỉ phép / OT",
+            description = "Thu hồi hoặc hủy đơn nghỉ phép / làm thêm giờ đang chờ duyệt theo mã đơn id."
+    )
     @PutMapping("/{id}/cancel")
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public ResponseEntity<ApiResponse<LeaveRequestDTO>> cancelOwn(

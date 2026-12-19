@@ -2,6 +2,8 @@ package com.attendance.module.chatbot.controller;
 
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.chatbot.engine.meta.GenericApiActionExecutor;
+import com.attendance.module.chatbot.engine.meta.ProposeApiActionTool;
 import com.attendance.module.chatbot.model.ChatbotActionJob;
 import com.attendance.module.chatbot.repository.ChatbotActionJobRepository;
 import com.attendance.module.chatbot.service.ChatbotActionExecutionWorker;
@@ -9,8 +11,11 @@ import com.attendance.module.system.dto.ApiResponse;
 import com.attendance.module.system.dto.RequestCancellationReason;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -27,6 +32,9 @@ public class ChatbotActionController {
     private final ChatbotActionJobRepository jobRepository;
     private final AuthenticatedUserService authenticatedUserService;
 
+    @Autowired(required = false)
+    private GenericApiActionExecutor genericApiActionExecutor;
+
     @Data
     public static class ExecuteActionRequest {
         private String actionType;
@@ -41,9 +49,20 @@ public class ChatbotActionController {
 
     @PostMapping("/execute")
     @PreAuthorize("isAuthenticated()")
-    @Operation(summary = "Tiếp nhận tác vụ từ Chatbot và đẩy vào hàng đợi Job nền")
-    public ResponseEntity<ApiResponse<ChatbotActionJob>> executeAction(@RequestBody ExecuteActionRequest request) {
+    @Operation(summary = "Tiếp nhận tác vụ từ Chatbot và thực thi qua API gốc (Meta-Tool) hoặc Job nền")
+    public ResponseEntity<ApiResponse<ChatbotActionJob>> executeAction(
+            @RequestBody ExecuteActionRequest request,
+            HttpServletRequest httpRequest) {
         User currentUser = authenticatedUserService.getCurrentUser();
+        if (ProposeApiActionTool.META_ACTION_TYPE.equalsIgnoreCase(request.getActionType())
+                && genericApiActionExecutor != null) {
+            String draftId = request.getPayload() != null && request.getPayload().get("draftId") != null
+                    ? String.valueOf(request.getPayload().get("draftId"))
+                    : null;
+            String authHeader = httpRequest != null ? httpRequest.getHeader(HttpHeaders.AUTHORIZATION) : null;
+            ChatbotActionJob completed = genericApiActionExecutor.executeDraft(draftId, currentUser, authHeader);
+            return ResponseEntity.ok(ApiResponse.success(completed.getErrorMessage(), completed));
+        }
         ChatbotActionJob job = actionWorker.queueActionJob(
                 currentUser.getId(),
                 request.getActionType(),
