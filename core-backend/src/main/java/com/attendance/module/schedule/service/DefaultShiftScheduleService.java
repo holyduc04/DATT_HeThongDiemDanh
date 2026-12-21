@@ -36,7 +36,7 @@ import java.util.Set;
 public class DefaultShiftScheduleService {
 
     public static final String DEFAULT_SHIFT_CODE = "CA_HANH_CHINH";
-    private static final String AUTO_NOTE = "Tự động phân ca hành chính mặc định";
+    public static final String AUTO_NOTE = "Tự động phân ca hành chính mặc định";
 
     private final UserRepository userRepository;
     private final ShiftRepository shiftRepository;
@@ -197,6 +197,54 @@ public class DefaultShiftScheduleService {
                 ? profile.getEndDate()
                 : toDate;
         return effectiveTo.isBefore(effectiveFrom) ? null : new DateRange(effectiveFrom, effectiveTo);
+    }
+
+    /**
+     * Bổ sung ca hành chính mặc định cho toàn bộ nhân viên đang hoạt động (trong khoảng [startDate, endDate])
+     * chưa có ca vào một ngày cụ thể (ví dụ ngày đi làm bù COMPENSATORY_WORKDAY hoặc ngày làm việc được khôi phục).
+     */
+    @Transactional
+    public int assignDefaultShiftForActiveUsersOnDate(LocalDate date, Long assignedByUserId) {
+        if (date == null) {
+            return 0;
+        }
+        Shift defaultShift = resolveDefaultShift().orElse(null);
+        if (defaultShift == null) {
+            return 0;
+        }
+        User assignedBy = assignedByUserId != null
+                ? userRepository.findById(assignedByUserId).orElse(null)
+                : null;
+        Date sqlDate = Date.valueOf(date);
+        List<User> allUsers = userRepository.findAll();
+        int totalCreated = 0;
+        for (User user : allUsers) {
+            if (user.getId() == null || user.getStatus() == AccountStatus.INACTIVE) {
+                continue;
+            }
+            if (clampToEmploymentPeriod(user.getId(), date, date) == null) {
+                continue;
+            }
+            List<UserShiftSchedule> existing = userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(
+                    user.getId(), sqlDate, sqlDate);
+            if (existing != null && !existing.isEmpty()) {
+                continue;
+            }
+            try {
+                userShiftScheduleRepository.save(UserShiftSchedule.builder()
+                        .user(user)
+                        .shift(defaultShift)
+                        .department(user.getDepartmentEntity())
+                        .scheduleDate(sqlDate)
+                        .assignedBy(assignedBy)
+                        .note(AUTO_NOTE)
+                        .build());
+                totalCreated++;
+            } catch (DataIntegrityViolationException ignored) {
+                // Trùng ca do đồng thời ghi -> bỏ qua an toàn
+            }
+        }
+        return totalCreated;
     }
 
     @Async("scheduleAsyncExecutor")

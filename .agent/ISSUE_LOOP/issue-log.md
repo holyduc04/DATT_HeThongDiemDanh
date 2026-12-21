@@ -5256,7 +5256,7 @@ s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) v�
 
 ## IL-131 — Thông báo lịch nghỉ lễ / đổi lịch làm không tự động đồng bộ sang lịch làm việc, ca mặc định và các phân hệ liên quan
 
-- Status: Open
+- Status: Investigating
 - Severity: High
 - Module: core-backend (`system`, `leave`, `schedule`, `attendance`, `chatbot`) / frontend
 - Tags: `announcement`, `policy`, `calendar-exceptions`, `holiday-sync`, `schedule`, `working-day`, `document-parser`
@@ -5267,39 +5267,39 @@ s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) v�
 
 ### Symptom
 - Khi người dùng tạo mới (hoặc sửa) một Thông báo (`document_type = ANNOUNCEMENT`) bằng cách nhập nội dung trực tiếp — ví dụ Thông báo #10 (`Lịch nghỉ Tết`, `category = LICH_NGHI_LE`, `effective_from = 2026-12-19`, nội dung gồm nghỉ Tết Dương lịch `1/1/2027` và Tết Âm lịch `30/01/2027 đến 10/02/2027`) — bảng `calendar_exceptions` không được sinh bản ghi nào, còn `user_shift_schedules` vẫn giữ nguyên 13 ca mặc định tự sinh vào ngày `2027-01-01`.
-- Bản chất nghiệp vụ của Thông báo là vừa thông báo cho nhân viên biết, vừa để hệ thống tự đồng bộ lịch nghỉ/làm bù mà người ban hành không phải nhập tay lại một lần nữa; hiện tại luồng này bị đứt gãy trên nhiều trường hợp tổng quát (không chỉ riêng Thông báo #10).
+- Ngoài ra toàn bộ bộ tách cũ (`DocumentParserService`, `PublicHolidayService`, `WorkingDayService`) chứa ~1.200 dòng regex hardcode tên lễ, từ khóa và hardcode `SATURDAY` ("Thứ 7"), dễ rãi ngày linh tinh vào `PUBLIC_HOLIDAY` hoặc không hỗ trợ đổi lịch sang Chủ Nhật.
 
 ### Reproduction
-- Tạo `ANNOUNCEMENT` nhập tay nội dung nghỉ lễ / nghỉ hoán đổi / làm bù Thứ 7 (có `effective_from <= hôm nay`) qua màn hình `EmployeePolicies.jsx` mà không tải file và không nhập tay thêm vào bảng review.
+- Tạo `ANNOUNCEMENT` nhập tay nội dung nghỉ lễ / nghỉ hoán đổi / làm bù (Thứ 7 hoặc Chủ Nhật) qua `EmployeePolicies.jsx` mà không tải file.
 - Kiểm tra `calendar_exceptions` → không có dòng nào gắn `source_policy_id` của thông báo vừa tạo.
 - Kiểm tra `user_shift_schedules` trong khoảng ngày lễ → các ca tự sinh (`note = 'Tự động phân ca hành chính mặc định'`) vẫn tồn tại.
 
 ### Root cause
-- Verified (FE chỉ tách khi upload file & cắt theo category): `EmployeePolicies.jsx` (`L285-L294`, `L352-L370`) không gọi `policyApi.extractParameters(text)` khi nhập tay nội dung; gửi `syncHolidays: false, holidays: []` khi lưu. Ngoài ra FE cắt bỏ `holidays` nếu `category !== 'LICH_NGHI_LE'` và cắt bỏ `workingDayOverrides` nếu `category !== 'DOI_LICH_LAM'`, làm mất dữ liệu ở các thông báo gộp (vừa nghỉ lễ vừa nghỉ hoán đổi/làm bù) hoặc `THONG_BAO_CHUNG`.
-- Verified (BE phó mặc cờ FE & Scheduler bỏ lọt thông báo hiệu lực ngay): `PolicyService.applySideEffectsByDocumentType(...)` (`L209-L224`) chỉ đồng bộ khi request có cờ/mảng từ FE; không tự bóc tách từ `title + content`. `PolicyActivationScheduler.activatePendingPolicies()` chỉ quét chunk ở trạng thái `STAGING`, nên mọi thông báo có `effective_from <= hôm nay` (index thẳng thành `ACTIVE`) không bao giờ được gọi `syncHolidayAnnouncement`.
-- Verified (Lỗi tổng quát ở cả 2 bộ bóc tách văn bản):
-  - `DocumentParserService.extractScheduleEventsBySentence(...)` (`L681-L820`): thiếu mẫu `"nghỉ từ..."`, đặt tên cứng theo câu đầu cho mọi kỳ nghỉ thay vì lấy nhãn trước dấu `:` từng dòng, dùng `if (ranges.isEmpty())` khiến câu/đoạn vừa có khoảng ngày vừa có ngày lẻ bị rơi ngày lẻ, và chưa suy luận năm qua ranh giới cuối năm (tháng 11–12 nhắc ngày tháng 1–2).
-  - `PublicHolidayService.extractHolidayRangesFromPolicy(...)` (`L316-L353`): tách riêng khỏi `DocumentParserService` và cũng dùng `if (ranges.isEmpty())`, nên khi văn bản vừa có `30/01/2027 đến 10/02/2027` vừa có `1/1/2027` sẽ bỏ sót hoàn toàn `01/01/2027`.
-- Verified (Thiếu ranh giới phạm vi & đồng bộ 2 chiều với `user_shift_schedules`):
-  - Chưa chặn tự động đồng bộ thông báo `PRIVATE` / theo phòng ban thành lịch nghỉ toàn công ty; chưa tách thông báo hệ thống tự sinh (`SystemMetadataService`).
-  - `PublicHolidayService` và `WorkingDayOverrideService` chưa dọn ca tự sinh (`DefaultShiftScheduleService.AUTO_NOTE`, chưa có `attendances`) khi thêm `PUBLIC_HOLIDAY`/`COMPENSATORY_OFF`, chưa hoàn phép năm cho `COMPENSATORY_OFF`, và chưa tự bù ca mặc định cho `COMPENSATORY_WORKDAY` (làm bù T7/CN) đối với nhân viên đang hoạt động.
-  - Chưa có chốt chặn kỳ công đã khóa (`LOCKED`) trước khi tự động sửa ca/phép.
-- Verified (Consumer đọc lệch chuẩn ngày làm việc): `ReportController.java` (`L217`, `L266`, `L279`, `L342`), `ReportService.java` (`L140`) và `AttendanceScheduler.java` (`L124`) mới kiểm tra `workingDayService.isWorkingDay(date)` mà chưa kiểm tra `findActiveHoliday(date).isEmpty()`.
+- Verified (FE khóa cứng theo category & không có Preview khi gõ tay): `EmployeePolicies.jsx` không gọi `policyApi.extractParameters` khi gõ tay; cắt bỏ `holidays` nếu `category !== 'LICH_NGHI_LE'` và cắt bỏ `workingDayOverrides` nếu `category !== 'DOI_LICH_LAM'`.
+- Verified (Legacy regex & hardcode Thứ 7): `DocumentParserService.java` (~1.179 dòng), `PublicHolidayService.extractHolidayRangesFromPolicy` (~130 dòng) và `WorkingDayService.isScheduledWorkingSaturdayByPolicy` (~130 dòng) hardcode từ khóa lễ Tết và `DayOfWeek.SATURDAY`.
+- Verified (Thiếu đồng bộ 2 chiều & chốt chặn an toàn): `PublicHolidayService` và `WorkingDayOverrideService` chưa dọn ca tự sinh (`AUTO_NOTE`, chưa có `attendances`) khi thêm `PUBLIC_HOLIDAY`/`COMPENSATORY_OFF`, chưa hoàn phép năm cho `COMPENSATORY_OFF`, chưa tự bù ca mặc định cho `COMPENSATORY_WORKDAY` (T7/CN), và chưa chặn kỳ công `LOCKED` hay thông báo `PRIVATE`.
+- Verified (Phạm vi Giai đoạn 2 — chưa làm ở đợt này): ngoại lệ khung giờ (`ADJUSTED_HOURS`: về sớm/vào muộn hưởng nguyên lương) và chuẩn hóa consumer báo cáo (`ReportController`, `ReportService`, `AttendanceScheduler`) sẽ thiết kế & triển khai ở giai đoạn tính lương kế tiếp.
 
 ### Resolution / workaround
-- Chưa triển khai code fix (trạng thái `Open`, chờ chốt 4 quyết định thiết kế tổng quát với người dùng trước khi sửa):
-  1. Một pipeline trích xuất + đồng bộ thống nhất ở Backend cho mọi `ANNOUNCEMENT` (`PUBLIC`, `departmentId = null`, `isActive = true`), ưu tiên danh sách HR review nếu có, tự bóc tách (LLM-first + fallback tách câu đã sửa tổng quát) nếu nhập tay.
-  2. Đồng bộ 2 chiều với `calendar_exceptions`, `leave_request_days` và `user_shift_schedules` (chỉ đụng kỳ chưa `LOCKED`, giữ nguyên ca phân thủ công & ngày đã có chấm công).
-  3. Chuẩn hóa consumer (`ReportController`, `ReportService`, `AttendanceScheduler`) đọc thống nhất cả `isWorkingDay` và `PUBLIC_HOLIDAY`.
-  4. Chạy lại đồng bộ qua chính pipeline Backend cho Thông báo #10 để kiểm chứng end-to-end.
+- **Đã triển khai Giai đoạn 1 (Thông báo → Phân tích AI → Preview/Chỉnh sửa/Nhập tay → Đồng bộ 2 chiều, bỏ 100% regex hardcode):**
+  - Rút gọn `DocumentParserService.java` từ ~1.179 dòng xuống ~300 dòng: chỉ giữ đọc `.pdf`/`.docx`/`.txt` + **LLM-first** trả JSON kèm `sourceSnippet` (không hardcode danh sách lễ hay Thứ 7); nếu LLM chưa khả dụng trả `aiExtracted = false` để người dùng nhập tay trên Preview.
+  - Xóa sạch `PublicHolidayService.syncFromPolicy` / `extractHolidayRangesFromPolicy` và `WorkingDayService.isScheduledWorkingSaturdayByPolicy`; bỏ tự ghi ngầm `PUBLIC_HOLIDAY` trong `PolicyService.syncHolidayAnnouncement`.
+  - Tạo `AnnouncementScheduleSyncService.java` + endpoint `POST /api/v1/policies/preview-schedule-sync` và trả `syncSummary` trên `PolicyDTO.Response`:
+    - Chỉ đồng bộ danh sách đã được người dùng xác nhận trên Preview (chặn `PRIVATE`/phòng ban, chặn mâu thuẫn cùng ngày vừa nghỉ lễ vừa làm bù, bảo vệ kỳ công `LOCKED`).
+    - Đồng bộ 2 chiều với `user_shift_schedules` (xóa ca `AUTO_NOTE` chưa chấm công, giữ nguyên ca thủ công + cảnh báo, bù ca `AUTO_NOTE` ngày làm bù T7/CN qua `DefaultShiftScheduleService.assignDefaultShiftForActiveUsersOnDate`) và `leave_request_days` (hoàn phép cả `PUBLIC_HOLIDAY` lẫn `COMPENSATORY_OFF`).
+    - Khi `DEACTIVATE` thông báo: giữ nguyên quá khứ & kỳ khóa, chỉ hoàn tác ngày tương lai chưa khóa.
+  - Cập nhật `EmployeePolicies.jsx` & `policyApi.js`: 1 khối **Xem trước & Đồng bộ lịch làm việc** hợp nhất cho mọi `ANNOUNCEMENT`, nút **"Phân tích nội dung & Xem trước"**, nhập tay/sửa/xóa từng dòng kèm `sourceSnippet`, hộp **Dự báo tác động**, chốt chặn tự mở Preview khi bấm Lưu trên `LICH_NGHI_LE`/`DOI_LICH_LAM` mà chưa xem trước, và thông báo kết quả đồng bộ thật sau khi lưu.
+  - Đổi nhãn `"Thứ 7"` sang `"Ngày đi làm bù"` chung cho mọi ngày nghỉ (T7/CN) tại `WorkingDayOverrideService`, `WorkingDayOverrideController`, `EmployeePolicies.jsx`.
 
 ### Prevention
-- Mọi thông báo lịch làm/nghỉ đi qua một pipeline đồng bộ duy nhất ở Backend (không phụ thuộc trạng thái `STAGING` của scheduler hay việc FE có bấm nút trích xuất trước hay không).
-- Bộ trích xuất ngày/lịch phải có unit test phủ đủ các dạng thực tế: ngày lẻ + khoảng ngày hỗn hợp, nhiều kỳ trên nhiều dòng có nhãn trước dấu `:`, qua ranh giới năm, thông báo gộp lễ + hoán đổi + làm bù, loại trừ câu "đi làm lại bình thường" / OT / thông báo `PRIVATE` / kỳ đã `LOCKED`.
+- Không dùng regex/từ khóa hardcode hay tự parse ngầm để ghi `PUBLIC_HOLIDAY`; mọi thay đổi lịch từ thông báo phải đi qua Preview (AI gợi ý hoặc nhập tay) → xác nhận người dùng → `AnnouncementScheduleSyncService`.
+- Giữ `DocumentParserServiceTest`, `AnnouncementScheduleSyncServiceTest` và `WorkingDayServiceTest` (test cả Thứ 7 lẫn Chủ Nhật).
 
 ### Verification
-- Đã kiểm chứng trực tiếp trên DB đang chạy (`policies` id=10, `calendar_exceptions` 0 dòng cho #10, `user_shift_schedules` có 13 ca `AUTO_NOTE` ngày `2027-01-01`) và mã nguồn `EmployeePolicies.jsx`, `PolicyService.java`, `PolicyActivationScheduler.java`, `DocumentParserService.java`, `PublicHolidayService.java`, `WorkingDayOverrideService.java`, `ReportController.java`, `ReportService.java`, `AttendanceScheduler.java`.
+- Frontend: `oxlint` trên `EmployeePolicies.jsx` và `policyApi.js` đạt **0 errors**; `vite build` **PASS** (`3.552 modules`, `35.14s`).
+- Backend (Docker `maven:3.9.9-eclipse-temurin-21`, `-DforkCount=0`): **35/35 PASS (`BUILD SUCCESS`)** trên 7 bộ test: `DocumentParserServiceTest` (3/3), `AnnouncementScheduleSyncServiceTest` (5/5), `PolicyServiceTest` (10/10), `WorkingDayServiceTest` (4/4), `RoleCompensationPolicyTest` (4/4), `PolicyActivationSchedulerTest` (3/3), `DefaultShiftScheduleServiceTest` (6/6 — đã sửa assertion `atLeastOnce()`).
+- Giữ trạng thái `Investigating` do còn Giai đoạn 2 (thiết kế phần tính lương / ngoại lệ khung giờ `ADJUSTED_HOURS` + chuẩn hóa consumer báo cáo) và cần rebuild container `backend` + `frontend` để đồng bộ trực tiếp Thông báo #10 trên giao diện.
 
 ### History
-- 2026-12-19: người dùng phản ánh Thông báo #10 (`Lịch nghỉ Tết`) không đồng bộ với lịch làm; kiểm chứng DB và phân tích toàn bộ 5 nhóm nguyên nhân gốc tổng quát.
-- 2026-12-21: ghi nhận chính thức `IL-131` vào Issue Log ở trạng thái `Open`, chờ chốt phương án chi tiết trước khi triển khai.
+- 2026-12-19: người dùng phản ánh Thông báo #10 (`Lịch nghỉ Tết`) không đồng bộ với lịch làm; kiểm chứng DB và phân tích nguyên nhân gốc.
+- 2026-12-21: ghi nhận `IL-131`, nghiên cứu đối chiếu Odoo Work Entries / Frappe HRMS (`docs/research/time-attendance-payroll-models.md`), triển khai trọn bộ Giai đoạn 1 (dọn sạch ~1.200 dòng regex + `AnnouncementScheduleSyncService` + UI Preview/Chỉnh sửa/Nhập tay trên `EmployeePolicies.jsx`); chờ bật Docker để chạy Maven test và đồng bộ lại Thông báo #10.

@@ -29,6 +29,10 @@ public class PublicHolidayService {
     @Autowired(required = false)
     private LeaveRequestDayRepository leaveRequestDayRepository;
 
+    @org.springframework.context.annotation.Lazy
+    @Autowired(required = false)
+    private com.attendance.module.system.service.AnnouncementScheduleSyncService announcementScheduleSyncService;
+
     public List<PublicHolidayDTO.Response> getAllHolidays() {
         return calendarExceptionRepository.findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY)
                 .stream()
@@ -74,7 +78,11 @@ public class PublicHolidayService {
 
         CalendarException saved = calendarExceptionRepository.save(holiday);
         log.info("Them ngay nghi le moi: {} ({} -> {})", saved.getTitle(), saved.getStartDate(), saved.getEndDate());
-        exemptOverlappingLeaveDays(saved);
+        if (announcementScheduleSyncService != null) {
+            announcementScheduleSyncService.reconcileSingleException(saved, null);
+        } else {
+            exemptOverlappingLeaveDays(saved);
+        }
         return fromEntity(saved);
     }
 
@@ -108,7 +116,11 @@ public class PublicHolidayService {
 
         CalendarException updated = calendarExceptionRepository.save(existing);
         log.info("Cap nhat ngay nghi le: ID {} - {}", updated.getId(), updated.getTitle());
-        exemptOverlappingLeaveDays(updated);
+        if (announcementScheduleSyncService != null) {
+            announcementScheduleSyncService.reconcileSingleException(updated, null);
+        } else {
+            exemptOverlappingLeaveDays(updated);
+        }
         return fromEntity(updated);
     }
 
@@ -119,54 +131,6 @@ public class PublicHolidayService {
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy ngày lễ với ID: " + id));
         calendarExceptionRepository.delete(existing);
         log.info("Xoa ngay nghi le: ID {} - {}", id, existing.getTitle());
-    }
-
-    /**
-     * Đồng bộ tự động các ngày nghỉ Lễ / Tết từ văn bản Thông báo ({@code policies}) sang bảng {@code calendar_exceptions}
-     * với {@code day_type = PUBLIC_HOLIDAY} thông qua khóa ngoại nullable {@code source_policy_id}.
-     * Chỉ chạm các bản ghi gắn {@code source_policy_id = policy.getId()}; giữ nguyên các bản ghi nhập tay ({@code NULL}).
-     */
-    @Transactional
-    public List<CalendarException> syncFromPolicy(com.attendance.module.system.model.Policy policy) {
-        if (policy == null || policy.getId() == null) {
-            return List.of();
-        }
-        calendarExceptionRepository.deleteBySourcePolicyIdAndDayType(policy.getId(), CalendarExceptionDayType.PUBLIC_HOLIDAY);
-        if (!Boolean.TRUE.equals(policy.getIsActive())) {
-            return List.of();
-        }
-        List<java.time.LocalDate[]> ranges = extractHolidayRangesFromPolicy(policy);
-        if (ranges.isEmpty()) {
-            return List.of();
-        }
-        List<CalendarException> toSave = new java.util.ArrayList<>(ranges.size());
-        for (java.time.LocalDate[] range : ranges) {
-            java.time.LocalDate start = range[0];
-            java.time.LocalDate end = range[1];
-            int totalDays = (int) ChronoUnit.DAYS.between(start, end) + 1;
-            CalendarException h = CalendarException.builder()
-                    .title(policy.getTitle() != null && !policy.getTitle().isBlank()
-                            ? policy.getTitle().trim()
-                            : "Nghỉ lễ theo thông báo #" + policy.getId())
-                    .dayType(CalendarExceptionDayType.PUBLIC_HOLIDAY)
-                    .startDate(start)
-                    .endDate(end)
-                    .totalDays(totalDays)
-                    .payMultiplier(new java.math.BigDecimal("3.00"))
-                    .isRecurringYearly(false)
-                    .description("Đồng bộ tự động từ thông báo/quy chế #" + policy.getId())
-                    .status(AccountStatus.ACTIVE)
-                    .sourcePolicyId(policy.getId())
-                    .build();
-            toSave.add(h);
-        }
-        List<CalendarException> saved = calendarExceptionRepository.saveAll(toSave);
-        log.info("Đã đồng bộ {} kỳ nghỉ lễ vào calendar_exceptions từ Policy id={} ('{}')",
-                saved.size(), policy.getId(), policy.getTitle());
-        for (CalendarException h : saved) {
-            exemptOverlappingLeaveDays(h);
-        }
-        return saved;
     }
 
     /**
@@ -269,97 +233,6 @@ public class PublicHolidayService {
         }
         calendarExceptionRepository.deleteBySourcePolicyIdAndDayType(policyId, CalendarExceptionDayType.PUBLIC_HOLIDAY);
         log.info("Đã gỡ các kỳ nghỉ lễ liên kết với Policy id={}", policyId);
-    }
-
-    static List<java.time.LocalDate[]> extractHolidayRangesFromPolicy(com.attendance.module.system.model.Policy policy) {
-        if (policy == null) {
-            return List.of();
-        }
-        String title = policy.getTitle() != null ? policy.getTitle() : "";
-        String content = policy.getContent() != null ? policy.getContent() : "";
-        String combined = (title + "\n" + content).trim();
-        if (combined.isEmpty()) {
-            return List.of();
-        }
-        String foldedTitle = foldText(title);
-        String foldedAll = foldText(combined);
-
-        // Chỉ nhận diện các Thông báo / Lịch nghỉ lễ thực sự (tránh nhầm quy chế OT chung chỉ nhắc "ngày lễ 300%")
-        boolean titleIndicatesHoliday = foldedTitle.contains("nghi le")
-                || foldedTitle.contains("nghi tet")
-                || foldedTitle.contains("quoc khanh")
-                || foldedTitle.contains("tet duong lich")
-                || foldedTitle.contains("tet nguyen dan")
-                || foldedTitle.contains("gio to")
-                || foldedTitle.contains("giai phong mien nam")
-                || foldedTitle.contains("quoc te lao dong")
-                || (foldedTitle.contains("lich nghi") && (foldedTitle.contains("le") || foldedTitle.contains("tet")));
-
-        boolean bodyAnnouncesHoliday = (foldedAll.contains("thong bao nghi le")
-                || foldedAll.contains("lich nghi le")
-                || foldedAll.contains("duoc nghi le")
-                || foldedAll.contains("nghi huong nguyen luong")
-                || foldedAll.contains("nghi le huong luong")
-                || foldedAll.contains("lich nghi tet"))
-                && !foldedTitle.contains("lam them gio")
-                && !foldedTitle.contains("di muon");
-
-        if (!titleIndicatesHoliday && !bodyAnnouncesHoliday) {
-            return List.of();
-        }
-
-        int fallbackYear = policy.getEffectiveFrom() != null
-                ? policy.getEffectiveFrom().getYear()
-                : java.time.LocalDate.now().getYear();
-
-        List<java.time.LocalDate[]> ranges = new java.util.ArrayList<>();
-        // 1. Bắt khoảng ngày "từ ngày dd/MM(/yyyy) đến (hết ngày) dd/MM(/yyyy)" hoặc "dd/MM(/yyyy) - dd/MM(/yyyy)"
-        java.util.regex.Pattern rangePattern = java.util.regex.Pattern.compile(
-                "(?iu)(?:từ\\s+(?:ngày\\s+)?)?(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?\\s*(?:đến(?:\\s+hết)?(?:\\s+ngày)?|\\-|–|to)\\s*(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?");
-        java.util.regex.Matcher rm = rangePattern.matcher(combined);
-        java.util.Set<String> seenRanges = new java.util.LinkedHashSet<>();
-        while (rm.find()) {
-            try {
-                int y2 = rm.group(6) != null ? Integer.parseInt(rm.group(6)) : fallbackYear;
-                int y1 = rm.group(3) != null ? Integer.parseInt(rm.group(3)) : y2;
-                java.time.LocalDate d1 = java.time.LocalDate.of(y1, Integer.parseInt(rm.group(2)), Integer.parseInt(rm.group(1)));
-                java.time.LocalDate d2 = java.time.LocalDate.of(y2, Integer.parseInt(rm.group(5)), Integer.parseInt(rm.group(4)));
-                if (d2.isBefore(d1)) {
-                    java.time.LocalDate tmp = d1;
-                    d1 = d2;
-                    d2 = tmp;
-                }
-                if (seenRanges.add(d1 + ".." + d2)) {
-                    ranges.add(new java.time.LocalDate[]{d1, d2});
-                }
-            } catch (Exception ignored) {
-            }
-        }
-
-        // 2. Nếu không có khoảng "từ ... đến ...", bắt từng ngày đơn lẻ "dd/MM/yyyy" hoặc "dd/MM" trong nội dung
-        if (ranges.isEmpty()) {
-            java.util.regex.Pattern singleDate = java.util.regex.Pattern.compile("\\b(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?\\b");
-            java.util.regex.Matcher sm = singleDate.matcher(combined);
-            while (sm.find()) {
-                try {
-                    int day = Integer.parseInt(sm.group(1));
-                    int month = Integer.parseInt(sm.group(2));
-                    int year = sm.group(3) != null ? Integer.parseInt(sm.group(3)) : fallbackYear;
-                    java.time.LocalDate d = java.time.LocalDate.of(year, month, day);
-                    if (seenRanges.add(d + ".." + d)) {
-                        ranges.add(new java.time.LocalDate[]{d, d});
-                    }
-                } catch (Exception ignored) {
-                }
-            }
-        }
-        return ranges;
-    }
-
-    private static String foldText(String input) {
-        if (input == null) return "";
-        String normalized = java.text.Normalizer.normalize(input.toLowerCase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFD);
-        return normalized.replaceAll("\\p{InCombiningDiacriticalMarks}+", "").replace('đ', 'd').replace('Đ', 'd');
     }
 
     public PublicHolidayDTO.Response fromEntity(CalendarException entity) {

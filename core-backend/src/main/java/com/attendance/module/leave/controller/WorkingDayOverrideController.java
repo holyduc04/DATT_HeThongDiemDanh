@@ -17,7 +17,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/working-day-overrides")
 @RequiredArgsConstructor
-@Tag(name = "Working Day Overrides", description = "Quản lý lịch đi làm bù Thứ 7 và ngày nghỉ hoán đổi trong module Lịch làm việc")
+@Tag(name = "Working Day Overrides", description = "Quản lý lịch đi làm bù và ngày nghỉ hoán đổi trong module Lịch làm việc")
 public class WorkingDayOverrideController {
 
     private final WorkingDayOverrideService overrideService;
@@ -31,14 +31,14 @@ public class WorkingDayOverrideController {
 
     @GetMapping
     @PreAuthorize("hasAnyAuthority('schedule:read', 'schedule:assign', 'policy:read')")
-    @Operation(summary = "Danh sách ngày đi làm bù Thứ 7 / nghỉ hoán đổi")
+    @Operation(summary = "Danh sách ngày đi làm bù / nghỉ hoán đổi")
     public ResponseEntity<ApiResponse<List<WorkingDayOverrideResponse>>> list() {
         return ResponseEntity.ok(ApiResponse.success(overrideService.listAll()));
     }
 
     @PostMapping
     @PreAuthorize("hasAuthority('schedule:assign')")
-    @Operation(summary = "Thêm hoặc cập nhật ngày làm bù Thứ 7 / nghỉ hoán đổi")
+    @Operation(summary = "Thêm hoặc cập nhật ngày đi làm bù / nghỉ hoán đổi")
     public ResponseEntity<ApiResponse<WorkingDayOverrideResponse>> upsert(@RequestBody UpsertRequest request) {
         WorkingDayOverrideResponse saved = overrideService.upsertManual(
                 request.getWorkDate(),

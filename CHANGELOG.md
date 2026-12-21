@@ -1,4 +1,14 @@
 
+2026-12-21 ; Refactor & Feat - Xử lý Giai đoạn 1 `IL-131` (bỏ 100% regex hardcode, Preview/Chỉnh sửa/Nhập tay & đồng bộ 2 chiều Thông báo) và lưu nghiên cứu Odoo/Frappe
+
+#### Mô tả:
+- `docs/research/time-attendance-payroll-models.md`: tài liệu nghiên cứu đối chiếu kiến trúc Odoo Work Entries & Frappe HRMS với `DATT_HeThongDiemDanh`.
+- `core-backend`: xóa ~1.200 dòng regex hardcode lễ & Thứ 7 ở `DocumentParserService`, `PublicHolidayService`, `WorkingDayService`; bổ sung `AnnouncementScheduleSyncService` và endpoint `POST /api/v1/policies/preview-schedule-sync`.
+- `frontend`: hợp nhất khối Xem trước, Chỉnh sửa, Nhập tay và Dự báo tác động đồng bộ lịch trên `EmployeePolicies.jsx`.
+- `.agent/ISSUE_LOOP/issue-log.md`: cập nhật `IL-131` sang `Investigating` (đã triển khai Giai đoạn 1, chờ bật Docker Desktop để chạy Maven test & kiểm chứng trên Thông báo #10).
+
+---
+
 2026-12-21 ; Docs - Ghi nhận `IL-131` vào Issue Log về lỗi đồng bộ Thông báo lịch nghỉ/đổi lịch sang lịch làm việc
 
 #### Mô tả:

@@ -26,6 +26,8 @@ public interface CalendarExceptionRepository extends JpaRepository<CalendarExcep
             AccountStatus status
     );
 
+    List<CalendarException> findBySourcePolicyId(Long sourcePolicyId);
+
     List<CalendarException> findBySourcePolicyIdAndDayType(
             Long sourcePolicyId,
             CalendarExceptionDayType dayType

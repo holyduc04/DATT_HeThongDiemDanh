@@ -1,4 +1,18 @@
 
+2026-12-21 ; Refactor & Feat - Loại bỏ toàn bộ regex hardcode lịch/Thứ 7, xây `AnnouncementScheduleSyncService` và API xem trước tác động (`IL-131`)
+
+#### Mô tả:
+- `DocumentParserService.java`: loại bỏ ~900 dòng regex/anchor hardcode cũ (`ANCHOR_*`, `QUERY_*`, `extractScheduleEventsBySentence`, `extractRoleCompensationFromText`, `extractOvertimeRatesFromText`, ...); giữ thuần đọc `.pdf`/`.docx`/`.txt` và trích xuất LLM-first trả JSON kèm `sourceSnippet` và cờ `aiExtracted`.
+- `PublicHolidayService.java` & `WorkingDayService.java`: xóa sạch `syncFromPolicy` / `extractHolidayRangesFromPolicy` và `isScheduledWorkingSaturdayByPolicy` (~260 dòng regex hardcode tên lễ & `SATURDAY`); `WorkingDayService.isWorkingDay` chỉ đọc nguồn có cấu trúc `calendar_exceptions` (hỗ trợ cả Thứ 7, Chủ Nhật và mọi ngày) + cấu hình chuẩn.
+- `AnnouncementScheduleSyncService.java` & `PolicyController.java` / `PolicyService.java` / `PolicyDTO.java`:
+  - Bổ sung endpoint `POST /api/v1/policies/preview-schedule-sync` (read-only) dự báo số ngày nghỉ lễ/đổi lịch, ca tự sinh sẽ dọn/bù, ngày phép hoàn, xung đột ca thủ công và cảnh báo kỳ công `LOCKED` / thông báo `PRIVATE`.
+  - Đồng bộ 2 chiều `calendar_exceptions` ↔ `user_shift_schedules` (`DefaultShiftScheduleService.assignDefaultShiftForActiveUsersOnDate`, dọn `AUTO_NOTE` chưa chấm công, giữ ca thủ công) ↔ `leave_request_days` (hoàn phép cả `PUBLIC_HOLIDAY` & `COMPENSATORY_OFF`); chỉ ghi danh sách đã xác nhận (không tự parse ngầm `PUBLIC_HOLIDAY`); hoàn tác chỉ ngày tương lai chưa khóa khi `DEACTIVATE`.
+  - Trả `syncSummary` ngay trên `PolicyDTO.Response`.
+- `WorkingDayOverrideService.java` & `WorkingDayOverrideController.java`: bỏ nhãn cứng `"Thứ 7"`, dùng chung `"Ngày đi làm bù"` / `"Ngày nghỉ hoán đổi"`.
+- Test: xóa `AdversarialDocumentParserTest.java`, viết lại `DocumentParserServiceTest.java` (LLM JSON + no-LLM), thêm `AnnouncementScheduleSyncServiceTest.java` (5 test), cập nhật `WorkingDayServiceTest.java` (kiểm tra cả Thứ 7 & Chủ Nhật) và `RoleCompensationPolicyTest.java`.
+
+---
+
 2026-12-19 ; Feat & Fix - Tách `EmployeeLifecycleService`, tự động khởi tạo bảo hiểm mặc định và seed khung lương theo miền phòng ban (`IL-129`, `IL-130`)
 
 #### Mô tả:

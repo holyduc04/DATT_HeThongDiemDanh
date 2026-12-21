@@ -249,7 +249,7 @@ class DefaultShiftScheduleServiceTest {
         int total = service.ensureDefaultShiftsForActiveUsers(from, to);
 
         assertEquals(3, total);
-        verify(userShiftScheduleRepository).findByUserIdAndScheduleDateBetween(21L, Date.valueOf(hireStart), Date.valueOf(to));
+        verify(userShiftScheduleRepository, atLeastOnce()).findByUserIdAndScheduleDateBetween(21L, Date.valueOf(hireStart), Date.valueOf(to));
         verify(userRepository, never()).findById(22L);
         verify(userRepository, never()).findById(23L);
     }

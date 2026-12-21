@@ -14,6 +14,11 @@ export const policyApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
   },
-  extractParameters: (text) => axiosClient.post('/policies/extract-parameters', { text }),
+  extractParameters: (input) =>
+    axiosClient.post(
+      '/policies/extract-parameters',
+      typeof input === 'string' ? { text: input } : input
+    ),
+  previewScheduleSync: (payload) => axiosClient.post('/policies/preview-schedule-sync', payload),
   getLiveParameters: () => axiosClient.get('/policies/live-parameters'),
 };

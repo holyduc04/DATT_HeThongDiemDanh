@@ -60,6 +60,9 @@ public class PolicyService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.payroll.service.SalaryAdvancePolicyService salaryAdvancePolicyService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AnnouncementScheduleSyncService announcementScheduleSyncService;
+
     @Transactional(readOnly = true)
     public List<PolicyDTO.Response> listVisible(Authentication authentication) {
         User currentUser = authenticatedUserService.getCurrentUser();
@@ -142,7 +145,7 @@ public class PolicyService {
         policy.setCreatedBy(actor);
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
-        applySideEffectsByDocumentType(saved, request, actor);
+        PolicyDTO.ScheduleSyncSummary syncSummary = applySideEffectsByDocumentType(saved, request, actor);
         if (request.getReplacesPolicyId() != null && !request.getReplacesPolicyId().equals(saved.getId())) {
             Policy oldPolicy = getPolicy(request.getReplacesPolicyId());
             String oldAudit = auditValue(oldPolicy);
@@ -165,7 +168,9 @@ public class PolicyService {
         }
         auditLogService.record("CREATE_POLICY", "Policy", saved.getId(), actor,
                 null, auditValue(saved));
-        return toResponse(saved, true);
+        PolicyDTO.Response resp = toResponse(saved, true);
+        resp.setSyncSummary(syncSummary);
+        return resp;
     }
 
     @Transactional
@@ -176,8 +181,9 @@ public class PolicyService {
         applyRequest(policy, request);
         policy.setUpdatedBy(actor);
         Policy saved = policyRepository.save(policy);
+        PolicyDTO.ScheduleSyncSummary syncSummary = null;
         if (Boolean.TRUE.equals(saved.getIsActive())) {
-            applySideEffectsByDocumentType(saved, request, actor);
+            syncSummary = applySideEffectsByDocumentType(saved, request, actor);
         }
         try {
             policyEmbeddingService.indexPolicy(saved);
@@ -186,7 +192,9 @@ public class PolicyService {
         }
         auditLogService.record("UPDATE_POLICY", "Policy", saved.getId(), actor,
                 oldValue, auditValue(saved));
-        return toResponse(saved, true);
+        PolicyDTO.Response resp = toResponse(saved, true);
+        resp.setSyncSummary(syncSummary);
+        return resp;
     }
 
     @Transactional
@@ -196,7 +204,11 @@ public class PolicyService {
         policy.setIsActive(false);
         policy.setUpdatedBy(actor);
         policyRepository.save(policy);
-        // Bảo vệ dữ liệu lịch sử: không xóa lịch lễ/làm bù/hệ số OT lịch sử, chỉ tắt văn bản & gỡ khỏi Chatbot
+        // Bảo vệ dữ liệu lịch sử: giữ nguyên quá khứ & kỳ công đã khóa;
+        // với ANNOUNCEMENT chỉ hoàn tác các ngày ngoại lệ tương lai chưa khóa
+        if (policy.getDocumentType() == PolicyDocumentType.ANNOUNCEMENT && announcementScheduleSyncService != null) {
+            announcementScheduleSyncService.rollbackFutureUnlockedOnDeactivate(policy, actor);
+        }
         try {
             policyEmbeddingService.indexPolicy(policy);
         } catch (Exception e) {
@@ -206,9 +218,17 @@ public class PolicyService {
                 auditValue(policy), "active=false");
     }
 
-    private void applySideEffectsByDocumentType(Policy saved, PolicyDTO.Request request, User actor) {
+    @Transactional(readOnly = true)
+    public PolicyDTO.ScheduleSyncSummary previewScheduleSync(PolicyDTO.ScheduleSyncPreviewRequest request) {
+        if (announcementScheduleSyncService == null) {
+            return new PolicyDTO.ScheduleSyncSummary();
+        }
+        return announcementScheduleSyncService.preview(request);
+    }
+
+    private PolicyDTO.ScheduleSyncSummary applySideEffectsByDocumentType(Policy saved, PolicyDTO.Request request, User actor) {
         if (!Boolean.TRUE.equals(saved.getIsActive())) {
-            return;
+            return null;
         }
         PolicyDocumentType docType = saved.getDocumentType() != null ? saved.getDocumentType() : PolicyDocumentType.POLICY;
         if (docType == PolicyDocumentType.POLICY) {
@@ -218,9 +238,15 @@ public class PolicyService {
             if (Boolean.TRUE.equals(request.getSyncOvertimeRatePolicies())) {
                 syncReviewedOvertimeRatePolicies(saved, request, actor);
             }
+            return null;
         } else if (docType == PolicyDocumentType.ANNOUNCEMENT) {
+            if (announcementScheduleSyncService != null) {
+                return announcementScheduleSyncService.syncReviewedAnnouncement(saved, request, actor);
+            }
             syncReviewedScheduleData(saved, request);
+            return null;
         }
+        return null;
     }
 
     private void syncSafeOperationalParameters(Policy saved, PolicyDTO.Request request) {
@@ -411,20 +437,15 @@ public class PolicyService {
         }
     }
 
+    /**
+     * Không tự động ghi ngầm PUBLIC_HOLIDAY từ regex nền (tránh rãi ngày linh tinh vào bảng ngày lễ 300%).
+     * Lịch lễ / làm bù chỉ được đồng bộ khi người dùng xem trước (Preview) và xác nhận tường minh.
+     */
     public void syncHolidayAnnouncement(Policy policy) {
-        if (publicHolidayService == null || policy == null || policy.getId() == null) {
+        if (policy == null || policy.getId() == null) {
             return;
         }
-        try {
-            // Không ghi đè danh sách ngày lễ đã được HR review & lưu thủ công trước đó
-            if (!publicHolidayService.findBySourcePolicyId(policy.getId()).isEmpty()) {
-                log.info("Bỏ qua đồng bộ regex cho Policy id={} vì đã có ngày lễ do HR review lưu trong calendar_exceptions", policy.getId());
-                return;
-            }
-            publicHolidayService.syncFromPolicy(policy);
-        } catch (Exception e) {
-            log.warn("Không thể đồng bộ thông báo nghỉ lễ từ chính sách id={}: {}", policy.getId(), e.getMessage());
-        }
+        log.debug("Bỏ qua tự đồng bộ regex ngầm cho Policy id={} — chỉ đồng bộ lịch sau khi người dùng xác nhận Preview", policy.getId());
     }
 
     @Transactional
@@ -483,7 +504,23 @@ public class PolicyService {
         response.setSuggestedWorkingDayOverrides(toOverrideItems(extractedParams.suggestedWorkingDayOverrides()));
         response.setSuggestedRoleCompensationPolicies(toRolePolicyItems(extractedParams.suggestedRoleCompensationPolicies()));
         response.setSuggestedOvertimeRatePolicies(toOvertimeRateItems(extractedParams.suggestedOvertimeRatePolicies()));
+        response.setAiExtracted(extractedParams.aiExtracted());
         return response;
+    }
+
+    @Transactional(readOnly = true)
+    public PolicyDTO.ExtractParametersResponse extractParametersFromRequest(PolicyDTO.ExtractParametersRequest request) {
+        if (request == null) {
+            return extractParametersFromText("");
+        }
+        String combined = (request.getTitle() != null && !request.getTitle().isBlank())
+                ? request.getTitle().trim() + "\n" + (request.getText() != null ? request.getText() : "")
+                : request.getText();
+        PolicyDTO.ExtractParametersResponse res = extractParametersFromText(combined);
+        if (request.getEffectiveFrom() != null && res.getSuggestedEffectiveFrom() == null) {
+            res.setSuggestedEffectiveFrom(request.getEffectiveFrom());
+        }
+        return res;
     }
 
     @Transactional(readOnly = true)
@@ -515,6 +552,7 @@ public class PolicyService {
         response.setSuggestedWorkingDayOverrides(toOverrideItems(extractedParams.suggestedWorkingDayOverrides()));
         response.setSuggestedRoleCompensationPolicies(toRolePolicyItems(extractedParams.suggestedRoleCompensationPolicies()));
         response.setSuggestedOvertimeRatePolicies(toOvertimeRateItems(extractedParams.suggestedOvertimeRatePolicies()));
+        response.setAiExtracted(extractedParams.aiExtracted());
         return response;
     }
 
@@ -556,6 +594,7 @@ public class PolicyService {
             item.setStartDate(h.startDate());
             item.setEndDate(h.endDate());
             item.setPayMultiplier(h.payMultiplier() != null ? h.payMultiplier() : new java.math.BigDecimal("3.00"));
+            item.setSourceSnippet(h.sourceSnippet());
             return item;
         }).toList();
     }
@@ -567,6 +606,7 @@ public class PolicyService {
             item.setWorkDate(o.workDate());
             item.setIsWorkingDay(o.isWorkingDay() != null ? o.isWorkingDay() : Boolean.TRUE);
             item.setReason(o.reason());
+            item.setSourceSnippet(o.sourceSnippet());
             return item;
         }).toList();
     }

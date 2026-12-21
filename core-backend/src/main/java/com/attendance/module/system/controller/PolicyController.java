@@ -67,10 +67,18 @@ public class PolicyController {
 
     @PostMapping("/extract-parameters")
     @PreAuthorize("hasAuthority('policy:manage')")
-    @Operation(summary = "Phân tích nội dung văn bản để tự động trích xuất các tham số vận hành")
+    @Operation(summary = "Phân tích nội dung văn bản để tự động trích xuất các tham số vận hành và lịch đề xuất")
     public ResponseEntity<ApiResponse<PolicyDTO.ExtractParametersResponse>> extractParameters(
             @Valid @RequestBody PolicyDTO.ExtractParametersRequest request) {
-        return ResponseEntity.ok(ApiResponse.success(policyService.extractParametersFromText(request.getText())));
+        return ResponseEntity.ok(ApiResponse.success(policyService.extractParametersFromRequest(request)));
+    }
+
+    @PostMapping("/preview-schedule-sync")
+    @PreAuthorize("hasAuthority('policy:manage')")
+    @Operation(summary = "Xem trước tác động đồng bộ lịch làm việc, ca mặc định và phép năm trước khi lưu thông báo")
+    public ResponseEntity<ApiResponse<PolicyDTO.ScheduleSyncSummary>> previewScheduleSync(
+            @RequestBody PolicyDTO.ScheduleSyncPreviewRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(policyService.previewScheduleSync(request)));
     }
 
     @PostMapping

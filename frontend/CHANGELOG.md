@@ -1,4 +1,16 @@
 
+2026-12-21 ; Feat - Nâng cấp màn hình Thông báo với khối Xem trước, Chỉnh sửa, Nhập tay và Dự báo tác động đồng bộ lịch (`IL-131`)
+
+#### Mô tả:
+- `frontend/src/api/policyApi.js`: mở rộng `extractParameters` hỗ trợ truyền `{ title, text, effectiveFrom }` và bổ sung `previewScheduleSync`.
+- `frontend/src/pages/employee/EmployeePolicies.jsx`:
+  - Hợp nhất thành **Wizard 2 bước** trong Modal cố định chiều cao (`maxHeight: 72vh`, không bị kéo dài tràn màn hình): Bước 1 (*Soạn thảo thông báo* + nút *Lưu chỉ văn bản* hoặc *Tiếp tục: Xem trước & Đồng bộ*) và Bước 2 (*Xem trước & Đồng bộ lịch* cho mọi loại `ANNOUNCEMENT`, hỗ trợ đồng thời Nghỉ lễ + Đi làm bù T7/CN + Nghỉ hoán đổi).
+  - Thêm nút **Phân tích nội dung & Xem trước**, hiển thị trích dẫn câu gốc (`sourceSnippet`), hỗ trợ sửa trực tiếp, xóa dòng sai và thêm tay không làm mất dòng đã nhập.
+  - Bổ sung hộp **Dự báo tác động khi lưu** (tự động gọi `/policies/preview-schedule-sync` hiển thị số ca tự sinh sẽ dọn/bù, số phép hoàn, cảnh báo kỳ công đã khóa / ca thủ công / thông báo `PRIVATE`).
+  - Thêm chốt chặn tự động phân tích & mở bảng Preview khi bấm Lưu trên `LICH_NGHI_LE`/`DOI_LICH_LAM` mà chưa xem trước, và hiển thị tóm tắt kết quả đồng bộ thật (`syncSummary`) ngay sau khi lưu.
+
+---
+
 2026-12-19 ; Refactor - Xóa các hàm API `/leave-types` di sản trong `metadataApi.js`
 
 #### Mô tả:

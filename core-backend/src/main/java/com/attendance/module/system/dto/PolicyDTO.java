@@ -19,6 +19,7 @@ public class PolicyDTO {
         private LocalDate startDate;
         private LocalDate endDate;
         private BigDecimal payMultiplier = new BigDecimal("3.00");
+        private String sourceSnippet;
     }
 
     @Data
@@ -26,6 +27,7 @@ public class PolicyDTO {
         private LocalDate workDate;
         private Boolean isWorkingDay = true;
         private String reason;
+        private String sourceSnippet;
     }
 
     @Data
@@ -136,6 +138,7 @@ public class PolicyDTO {
         private List<WorkingDayOverrideItem> workingDayOverrides;
         private List<RoleCompensationPolicyItem> roleCompensationPolicies;
         private List<OvertimeRatePolicyItem> overtimeRatePolicies;
+        private ScheduleSyncSummary syncSummary;
     }
 
     @Data
@@ -158,12 +161,41 @@ public class PolicyDTO {
         private List<WorkingDayOverrideItem> suggestedWorkingDayOverrides;
         private List<RoleCompensationPolicyItem> suggestedRoleCompensationPolicies;
         private List<OvertimeRatePolicyItem> suggestedOvertimeRatePolicies;
+        private Boolean aiExtracted;
     }
 
     @Data
     public static class ExtractParametersRequest {
         @NotBlank
         private String text;
+        private String title;
+        private LocalDate effectiveFrom;
+    }
+
+    @Data
+    public static class ScheduleSyncPreviewRequest {
+        private Long policyId;
+        private PolicyVisibility visibility = PolicyVisibility.PUBLIC;
+        private Long departmentId;
+        private Boolean syncHolidays = false;
+        private List<HolidayItem> holidays;
+        private Boolean syncWorkingDayOverrides = false;
+        private List<WorkingDayOverrideItem> workingDayOverrides;
+    }
+
+    @Data
+    public static class ScheduleSyncSummary {
+        private boolean eligibleForCompanySync = true;
+        private int holidayRangesSynced;
+        private int holidayDaysCount;
+        private int compensatoryOffCount;
+        private int compensatoryWorkdayCount;
+        private int autoShiftsRemoved;
+        private int autoShiftsCreated;
+        private int manualShiftConflicts;
+        private int leaveDaysExempted;
+        private List<LocalDate> lockedPeriodDates = List.of();
+        private List<String> warnings = List.of();
     }
 
     @Data
@@ -182,6 +214,7 @@ public class PolicyDTO {
         private List<WorkingDayOverrideItem> suggestedWorkingDayOverrides;
         private List<RoleCompensationPolicyItem> suggestedRoleCompensationPolicies;
         private List<OvertimeRatePolicyItem> suggestedOvertimeRatePolicies;
+        private Boolean aiExtracted;
     }
 
     @Data

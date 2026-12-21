@@ -29,6 +29,10 @@ public class WorkingDayOverrideService {
 
     private final CalendarExceptionRepository calendarExceptionRepository;
 
+    @org.springframework.context.annotation.Lazy
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.system.service.AnnouncementScheduleSyncService announcementScheduleSyncService;
+
     public record OverrideItem(LocalDate workDate, Boolean isWorkingDay, String reason) {}
 
     public record WorkingDayOverrideResponse(
@@ -57,7 +61,7 @@ public class WorkingDayOverrideService {
         boolean working = isWorkingDay == null || isWorkingDay;
         String cleanReason = reason != null && !reason.isBlank()
                 ? reason.trim()
-                : (working ? "Lịch làm bù / làm việc Thứ 7" : "Ngày nghỉ hoán đổi");
+                : (working ? "Ngày đi làm bù" : "Ngày nghỉ hoán đổi");
         List<CalendarException> existing = calendarExceptionRepository.findActiveOverridesOnDate(OVERRIDE_TYPES, workDate);
         CalendarException entity = (existing != null && !existing.isEmpty())
                 ? existing.get(0)
@@ -71,7 +75,11 @@ public class WorkingDayOverrideService {
         entity.setIsRecurringYearly(false);
         entity.setDescription(cleanReason);
         entity.setStatus(AccountStatus.ACTIVE);
-        return toResponse(calendarExceptionRepository.save(entity));
+        CalendarException saved = calendarExceptionRepository.save(entity);
+        if (announcementScheduleSyncService != null) {
+            announcementScheduleSyncService.reconcileSingleException(saved, null);
+        }
+        return toResponse(saved);
     }
 
     @Transactional

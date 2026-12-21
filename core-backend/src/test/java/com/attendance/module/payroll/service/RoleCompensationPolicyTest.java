@@ -7,7 +7,6 @@ import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.JobTitleRepository;
 import com.attendance.module.auth.repository.UserRepository;
-import com.attendance.module.chatbot.service.DocumentParserService;
 import com.attendance.module.payroll.model.ContractSalaryVersion;
 import com.attendance.module.payroll.repository.ContractSalaryVersionRepository;
 import com.attendance.module.system.model.Policy;
@@ -258,26 +257,6 @@ class RoleCompensationPolicyTest {
                 User.builder().id(1304L).build()));
         assertEquals(ErrorCode.VALIDATION_FAILED, ex.getErrorCode());
         assertTrue(ex.getMessage().contains("đã được dùng tính lương"));
-    }
-
-    @Test
-    void documentParserExtractsRoleCompensationLinesFromVietnameseText() {
-        DocumentParserService parser = new DocumentParserService();
-        String text = """
-                QUY CHẾ TIỀN LƯƠNG
-                Số quyết định: QD-2026-09 | Hiệu lực từ ngày 01/12/2026
-                - Nhân viên (bậc 0, toàn công ty): tối thiểu 9.000.000 VNĐ/tháng, chuẩn tham khảo 12.000.000 VNĐ/tháng, tối đa 20.000.000 VNĐ/tháng, phụ cấp cố định 500.000 VNĐ/tháng.
-                - Thực tập sinh (bậc 0, toàn công ty): tối thiểu 4 triệu, chuẩn tham khảo 5 triệu, tối đa 7 triệu, phụ cấp 0 đồng.
-                """;
-        var extracted = parser.extractRoleCompensationFromText(text);
-        assertEquals(2, extracted.size());
-        assertEquals("ROLE_STAFF", extracted.get(0).roleCode());
-        assertEquals(0, new BigDecimal("9000000").compareTo(extracted.get(0).minBaseSalary()));
-        assertEquals(0, new BigDecimal("12000000").compareTo(extracted.get(0).referenceBaseSalary()));
-        assertEquals(0, new BigDecimal("20000000").compareTo(extracted.get(0).maxBaseSalary()));
-        assertEquals(0, new BigDecimal("500000").compareTo(extracted.get(0).monthlyAllowance()));
-        assertEquals("ROLE_INTERN", extracted.get(1).roleCode());
-        assertEquals(0, new BigDecimal("5000000").compareTo(extracted.get(1).referenceBaseSalary()));
     }
 
     @Test
