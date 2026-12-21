@@ -5167,9 +5167,9 @@ s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) v�
 ### History
 - 2026-12-10: phát hiện và sửa triệt để lỗi check-in/check-out bỏ qua geofence chi nhánh (`IL-122`).
 
-## IL-129 — Quy trình tiếp nhận & chuyển trạng thái nhân viên chưa đồng bộ đủ dữ liệu dẫn xuất (thiếu bảo hiểm, hardcode phụ cấp = 0, rời rạc trong Controller)
+## IL-129 — Quy trình tiếp nhận & chuyển trạng thái nhân viên chưa đồng bộ đủ dữ liệu dẫn xuất (thiếu bảo hiểm, rời rạc trong Controller)
 
-- Status: Open
+- Status: Resolved
 - Severity: High
 - Module: core-backend (`auth`, `payroll`)
 - Tags: `onboarding`, `payroll`, `insurance`, `allowance`, `lifecycle`, `employee-transition`
@@ -5181,36 +5181,42 @@ s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) v�
 ### Symptom
 - Khi thêm mới nhân viên qua `AdminController.createUser(...)`, hệ thống tạo tài khoản, phân công vai trò, lương ban đầu (nếu nhập), hồ sơ việc làm, phép năm và phân ca mặc định nhưng **không khởi tạo hồ sơ tham gia bảo hiểm (`employee_insurance_enrollments`)**.
 - Đến khi chạy tính bảng lương (`PayrollWorkflowService`), `CompensationPolicyService.resolveAt(...)` chặn lỗi: *"Nhân viên chưa có hồ sơ tham gia bảo hiểm được phê duyệt có hiệu lực trong kỳ"*.
-- Khi ghi quyết định lương ban đầu (`CompensationAdministrationService.recordInitialSalary`), trường `allowance` bị hardcode `BigDecimal.ZERO` thay vì đối chiếu từ chính sách phụ cấp (`role_compensation_policies`).
-- Khi chuyển trạng thái nhân viên từ `PROBATION`/`INTERN` sang `OFFICIAL`, hệ thống không có quy trình đồng bộ tự động chuyển chế độ bảo hiểm (`SEPARATE_PROBATION` → `LABOR_CONTRACT`) và quỹ phép năm.
+- Khi ghi quyết định lương ban đầu (`CompensationAdministrationService.recordInitialSalary`), trường `allowance` đặt `BigDecimal.ZERO` (đã xác minh lại: `CompensationPolicyService` không đọc `contract_salary_versions.allowance` mà lấy phụ cấp trực tiếp từ `role_compensation_policies.monthly_amount`, nên giữ 1 nguồn sự thật duy nhất để tránh lệch dữ liệu).
+- Khi cập nhật phòng ban khác `domain` trong cùng chi nhánh qua `AdminController.updateUser(...)`, hệ thống bỏ sót gọi `recordAssignment(...)`; và khi chuyển trạng thái nhân viên từ `PROBATION`/`INTERN` sang `ACTIVE`, chưa đồng bộ `EmploymentProfile`, bảo hiểm (`SEPARATE_PROBATION` → `LABOR_CONTRACT`), quỹ phép năm và làm mới `OrganizationGraphService`.
 
 ### Reproduction
-- Tạo nhân viên mới ở trạng thái `OFFICIAL` hoặc `PROBATION` qua màn hình `AddUser` (`POST /api/v1/admin/users`).
-- Kiểm tra bảng `employee_insurance_enrollments` → không có bản ghi cho `user_id` mới tạo.
+- Tạo nhân viên mới ở trạng thái `ACTIVE` hoặc `PROBATION` qua màn hình `AddUser` (`POST /api/v1/admin/users`).
+- Kiểm tra bảng `employee_insurance_enrollments` → trước khi sửa không có bản ghi cho `user_id` mới tạo.
 - Chạy tính bảng lương cho kỳ chứa nhân viên mới → thất bại do thiếu hồ sơ bảo hiểm hiệu lực.
 
 ### Root cause
-- Verified: Logic tiếp nhận nhân viên đang nằm rời rạc trong `AdminController.createUser(...)` (`L328-L372`), chưa được gom thành một dịch vụ vòng đời nhân sự (`EmployeeLifecycleService`) có thứ tự 8 bước rõ ràng (RBAC → Assignment → EmploymentProfile → Đối chiếu Phụ cấp & Sàn lương vùng → ContractSalaryVersion → InsuranceEnrollment → AnnualLeavePeriod → DefaultShiftSchedule & OrganizationGraph invalidate).
-- Verified: `CompensationAdministrationService.recordInitialSalary(...)` (`L266`) gán cứng `.allowance(BigDecimal.ZERO)` thay vì lấy mức phụ cấp từ `role_compensation_policies`.
-- Verified: `AdminController.updateUser(...)` không có luồng `reconcileEmployeeTransition(...)` để đồng bộ bảo hiểm và phép năm khi chuyển trạng thái làm việc.
+- Verified: Logic tiếp nhận nhân viên nằm rời rạc trong `AdminController.createUser(...)`, chưa tách dịch vụ vòng đời nhân sự (`EmployeeLifecycleService`) và chưa gọi khởi tạo `employee_insurance_enrollments`.
+- Verified (đính chính `allowance`): `ContractSalaryVersion.getAllowance()` không được gọi ở bất kỳ đâu trong `core-backend/src/main/java`; `CompensationPolicyService.resolveAt(...)` lấy phụ cấp trực tiếp từ `role_compensation_policies`. Không sao chép phụ cấp vào `contract_salary_versions` để tránh 2 nguồn sự thật lệch nhau.
+- Verified: `AdminController.updateUser(...)` trước khi sửa chỉ gọi `recordAssignment(...)` khi đổi `jobTitleId` hoặc `branchId`, bỏ sót đổi `departmentId` (`domain`); chưa đồng bộ `EmploymentProfile.employmentStatus` và chưa gọi `organizationGraphService.invalidate()`.
 
 ### Resolution / workaround
-- Workaround hiện tại (trong lúc giữ nguyên FE theo báo cáo đã nộp): sau khi tạo nhân viên mới, nhân sự vào màn hình `Lương & chế độ` → tab `Quyết định lương` → mục `Tham gia bảo hiểm theo hợp đồng` để lưu hồ sơ bảo hiểm thủ công trước khi chạy tính lương.
-- Hướng xử lý chuẩn (Backend-only, không ảnh hưởng FE): tách `EmployeeLifecycleService` với 2 luồng chuẩn hóa `onboardNewEmployee(...)` (8 bước tất định trong 1 transaction) và `reconcileEmployeeTransition(...)`.
+- Tạo `EmployeeLifecycleService.java` làm điểm điều phối duy nhất cho `AdminController.createUser(...)` và `updateUser(...)`:
+  - `onboardNewEmployee(...)`: gán role khởi điểm → `recordAssignment` → `recordInitialSalary` (nếu có nhập) → lưu `EmploymentProfile` → `ensureDefaultInsuranceEnrollment` → `annualLeaveService.initializeOnOnboarding` → đăng ký `afterCommit` chạy `defaultShiftScheduleService.assignDefaultShiftsForNewUserAsync` và `organizationGraphService.invalidate()`.
+  - `reconcileEmployeeTransition(...)`: gọi `recordAssignment` cả khi đổi **phòng ban (`oldDepartmentId != newDepartmentId`)**, chức danh hoặc chi nhánh; đồng bộ `EmploymentProfile.employmentStatus` và ghi chú check-in linh hoạt; khi chuyển sang `ACTIVE` (hoặc `INTERN` → `PROBATION`) sẽ đồng bộ bảo hiểm mặc định và khởi tạo bù quỹ phép năm nếu chưa có; làm mới `OrganizationGraphService` sau commit.
+- Bổ sung `CompensationAdministrationService.ensureDefaultInsuranceEnrollment(...)` (giữ mặc định đơn giản: `VIETNAMESE`, `pensionRecipient = false`; `ACTIVE` → `LABOR_CONTRACT`, `PROBATION` → `SEPARATE_PROBATION`, `INTERN` bỏ qua; idempotent, cập nhật tại chỗ khi chuyển trạng thái cùng ngày chưa tham chiếu bảng lương/kê khai, chặn ghi đè khi đã có tham chiếu `payroll_lines` hoặc `insurance_monthly_declarations`).
 
 ### Prevention
-- Không thêm logic dẫn xuất rời rạc vào `AdminController`; mọi thao tác tạo mới hoặc thay đổi trạng thái/vai trò/chi nhánh nhân viên phải đi qua 1 điểm điều phối `EmployeeLifecycleService`.
-- Bổ sung integration/unit test xác minh nhân viên mới tạo ở `OFFICIAL` hoặc `PROBATION` đều đủ điều kiện chạy `CompensationPolicyService.resolveAt(...)` (trừ khi cố tình để trống lương chờ duyệt theo SoD).
+- Mọi thao tác tạo mới hoặc thay đổi phòng ban/chức danh/chi nhánh/trạng thái nhân viên đi qua `EmployeeLifecycleService`; giữ `EmployeeLifecycleServiceTest` và `AdminControllerCreateUserTest`.
+- Không ghi đè dữ liệu `employee_insurance_enrollments` cùng ngày đã được tham chiếu trong bảng lương hoặc kê khai bảo hiểm tháng.
 
 ### Verification
-- Đã xác minh trực tiếp từ mã nguồn `AdminController.java` (`L320-L372`), `CompensationAdministrationService.java` (`L235-L274`, `L711-L742`) và `CompensationPolicyService.java` (`L50-L130`). Chưa triển khai code fix (trạng thái `Open`).
+- Maven unit tests (Docker `maven:3.9.9-eclipse-temurin-21`, `-DforkCount=0`): **39/39 PASS**:
+  - `AdminControllerCreateUserTest`, `AdminControllerPaginationTest`, `RemainingBoundaryTest`, `RoleCompensationPolicyTest`: **34/34 PASS** (cùng lượt chạy trước đó).
+  - `EmployeeLifecycleServiceTest` (sau sửa so sánh `java.sql.Date.toLocalDate()`): **5/5 PASS** (`BUILD SUCCESS`).
+- Chưa rebuild/restart container `attendance-core-backend` để áp dụng runtime & Flyway migration mới.
 
 ### History
-- 2026-12-19: người dùng phát hiện nhân viên mới thêm không được tính/khởi tạo bảo hiểm và thiếu quy trình tổng thể tính toán dữ liệu dẫn xuất (phụ cấp, bảo hiểm, phép, ca) ngay khi tiếp nhận; ghi nhận vào issue log.
+- 2026-12-19: người dùng phát hiện nhân viên mới thêm không được khởi tạo bảo hiểm và thiếu quy trình tổng thể tính toán dữ liệu dẫn xuất; ghi nhận vào issue log.
+- 2026-12-19: đính chính điểm `allowance` (đọc từ `role_compensation_policies`), phát hiện thêm lỗi `updateUser` bỏ sót đổi `department`/`domain` + `invalidate()`; triển khai `EmployeeLifecycleService`, `ensureDefaultInsuranceEnrollment(...)`, đơn giản hóa mặc định `VIETNAMESE`/`pensionRecipient=false`, bổ sung unit test và xác minh 39/39 PASS.
 
 ## IL-130 — Khung lương & phụ cấp tham khảo trên `AddUser` dùng chung 1 mức `ROLE_EMPLOYEE` và màn hình `Lương & chế độ` nhiều khối thao tác rời rạc
 
-- Status: Open
+- Status: Workaround
 - Severity: Medium
 - Module: frontend / core-backend (`payroll`)
 - Tags: `payroll`, `compensation`, `allowance`, `ux`, `add-user`, `role-policy`
@@ -5232,15 +5238,68 @@ s -> { ... } khớp cả hai overload (String, RowCallbackHandler, Object...) v�
 - Verified: `CompensationPolicies.jsx` gom toàn bộ form trực tiếp trên trang chính thay vì tách modal hành động và thanh tổng quan trạng thái sẵn sàng tính lương của từng nhân viên.
 
 ### Resolution / workaround
-- Ghi nhận trạng thái `Open` (tạm giữ nguyên UI frontend vì báo cáo đồ án đã nộp, không thay đổi giao diện).
-- Workaround không cần sửa FE: cấu hình các bản ghi `role_compensation_policies` theo từng `domain` phòng ban cho `ROLE_EMPLOYEE` để `AddUser` tự động hiển thị khung lương & phụ cấp tương ứng theo phòng ban đã chọn.
+- **Đã xử lý phần dữ liệu khung lương theo phòng ban (không sửa FE):** thêm migration idempotent `V120__seed_role_compensation_policies_by_domain.sql` seed khung lương & phụ cấp mẫu riêng cho 5 miền (`GENERAL`, `HR`, `PAYROLL`, `BUSINESS`, `TECH`) của vai trò khởi điểm (`ROLE_EMPLOYEE`/`ROLE_STAFF`, `role_level = 0`), lấy ngày hiệu lực đầu tháng hiện tại (`DATE_FORMAT(CURRENT_DATE, '%Y-%m-01')`) để tránh chia cắt giữa kỳ công và không ảnh hưởng lịch sử. Các bản ghi `domain` đã tồn tại sẽ được bỏ qua.
+- **Tạm giữ nguyên bố cục UI `CompensationPolicies.jsx`** do báo cáo đồ án đã nộp (trạng thái `Workaround`; phần tách modal/checklist làm sau bảo vệ).
 
 ### Prevention
 - Khi thiết kế cấu hình chính sách lương/phụ cấp cho vai trò khởi điểm, luôn tách rõ dữ liệu theo miền phòng ban (`domain`) hoặc hiển thị rõ nhãn vai trò đang tham chiếu.
+- Khi seed policy mới cho bảng lương, dùng ngày hiệu lực đầu tháng (`YYYY-MM-01`) để không kích hoạt lỗi đổi chính sách giữa kỳ trong `CompensationPolicyService.resolve(...)`.
 - Với các màn hình quản trị nhiều bước (`CompensationPolicies`), tách form tạo/sửa vào Modal và bổ sung thanh trạng thái sẵn sàng (checklist) ở đợt nâng cấp UI sau bảo vệ.
 
 ### Verification
-- Đã xác minh trực tiếp trên ảnh chụp màn hình `AddUser` do người dùng cung cấp cùng mã nguồn `AddUser.jsx` (`L143-L157`), `CompensationAdministrationService.java` (`L1020-L1040`) và `CompensationPolicies.jsx` (`L450-L664`).
+- Đã kiểm tra cú pháp và logic idempotent (`NOT EXISTS` theo `(role_id, role_level, domain)`) của `V120__seed_role_compensation_policies_by_domain.sql`; chờ áp dụng Flyway khi rebuild/restart `attendance-core-backend`.
+- `RoleCompensationPolicyTest` chạy qua Docker Maven: **5/5 PASS** (trong tổng 39/39 PASS).
 
 ### History
 - 2026-12-19: người dùng phản ánh khung lương tham khảo ở `AddUser` dùng chung 1 mức cho mọi người và màn hình `Lương & chế độ` khó thao tác; ghi nhận vào issue log (giữ nguyên FE do đã nộp báo cáo).
+- 2026-12-19: bổ sung migration `V120__seed_role_compensation_policies_by_domain.sql` tách khung lương & phụ cấp theo 5 miền phòng ban (không sửa FE); giữ trạng thái `Workaround` do phần cải tiến UI `CompensationPolicies.jsx` tạm hoãn sau bảo vệ.
+
+## IL-131 — Thông báo lịch nghỉ lễ / đổi lịch làm không tự động đồng bộ sang lịch làm việc, ca mặc định và các phân hệ liên quan
+
+- Status: Open
+- Severity: High
+- Module: core-backend (`system`, `leave`, `schedule`, `attendance`, `chatbot`) / frontend
+- Tags: `announcement`, `policy`, `calendar-exceptions`, `holiday-sync`, `schedule`, `working-day`, `document-parser`
+- First seen: 2026-12-19
+- Last seen: 2026-12-21
+- Recurrence: 0
+- Owner/agent: Antigravity
+
+### Symptom
+- Khi người dùng tạo mới (hoặc sửa) một Thông báo (`document_type = ANNOUNCEMENT`) bằng cách nhập nội dung trực tiếp — ví dụ Thông báo #10 (`Lịch nghỉ Tết`, `category = LICH_NGHI_LE`, `effective_from = 2026-12-19`, nội dung gồm nghỉ Tết Dương lịch `1/1/2027` và Tết Âm lịch `30/01/2027 đến 10/02/2027`) — bảng `calendar_exceptions` không được sinh bản ghi nào, còn `user_shift_schedules` vẫn giữ nguyên 13 ca mặc định tự sinh vào ngày `2027-01-01`.
+- Bản chất nghiệp vụ của Thông báo là vừa thông báo cho nhân viên biết, vừa để hệ thống tự đồng bộ lịch nghỉ/làm bù mà người ban hành không phải nhập tay lại một lần nữa; hiện tại luồng này bị đứt gãy trên nhiều trường hợp tổng quát (không chỉ riêng Thông báo #10).
+
+### Reproduction
+- Tạo `ANNOUNCEMENT` nhập tay nội dung nghỉ lễ / nghỉ hoán đổi / làm bù Thứ 7 (có `effective_from <= hôm nay`) qua màn hình `EmployeePolicies.jsx` mà không tải file và không nhập tay thêm vào bảng review.
+- Kiểm tra `calendar_exceptions` → không có dòng nào gắn `source_policy_id` của thông báo vừa tạo.
+- Kiểm tra `user_shift_schedules` trong khoảng ngày lễ → các ca tự sinh (`note = 'Tự động phân ca hành chính mặc định'`) vẫn tồn tại.
+
+### Root cause
+- Verified (FE chỉ tách khi upload file & cắt theo category): `EmployeePolicies.jsx` (`L285-L294`, `L352-L370`) không gọi `policyApi.extractParameters(text)` khi nhập tay nội dung; gửi `syncHolidays: false, holidays: []` khi lưu. Ngoài ra FE cắt bỏ `holidays` nếu `category !== 'LICH_NGHI_LE'` và cắt bỏ `workingDayOverrides` nếu `category !== 'DOI_LICH_LAM'`, làm mất dữ liệu ở các thông báo gộp (vừa nghỉ lễ vừa nghỉ hoán đổi/làm bù) hoặc `THONG_BAO_CHUNG`.
+- Verified (BE phó mặc cờ FE & Scheduler bỏ lọt thông báo hiệu lực ngay): `PolicyService.applySideEffectsByDocumentType(...)` (`L209-L224`) chỉ đồng bộ khi request có cờ/mảng từ FE; không tự bóc tách từ `title + content`. `PolicyActivationScheduler.activatePendingPolicies()` chỉ quét chunk ở trạng thái `STAGING`, nên mọi thông báo có `effective_from <= hôm nay` (index thẳng thành `ACTIVE`) không bao giờ được gọi `syncHolidayAnnouncement`.
+- Verified (Lỗi tổng quát ở cả 2 bộ bóc tách văn bản):
+  - `DocumentParserService.extractScheduleEventsBySentence(...)` (`L681-L820`): thiếu mẫu `"nghỉ từ..."`, đặt tên cứng theo câu đầu cho mọi kỳ nghỉ thay vì lấy nhãn trước dấu `:` từng dòng, dùng `if (ranges.isEmpty())` khiến câu/đoạn vừa có khoảng ngày vừa có ngày lẻ bị rơi ngày lẻ, và chưa suy luận năm qua ranh giới cuối năm (tháng 11–12 nhắc ngày tháng 1–2).
+  - `PublicHolidayService.extractHolidayRangesFromPolicy(...)` (`L316-L353`): tách riêng khỏi `DocumentParserService` và cũng dùng `if (ranges.isEmpty())`, nên khi văn bản vừa có `30/01/2027 đến 10/02/2027` vừa có `1/1/2027` sẽ bỏ sót hoàn toàn `01/01/2027`.
+- Verified (Thiếu ranh giới phạm vi & đồng bộ 2 chiều với `user_shift_schedules`):
+  - Chưa chặn tự động đồng bộ thông báo `PRIVATE` / theo phòng ban thành lịch nghỉ toàn công ty; chưa tách thông báo hệ thống tự sinh (`SystemMetadataService`).
+  - `PublicHolidayService` và `WorkingDayOverrideService` chưa dọn ca tự sinh (`DefaultShiftScheduleService.AUTO_NOTE`, chưa có `attendances`) khi thêm `PUBLIC_HOLIDAY`/`COMPENSATORY_OFF`, chưa hoàn phép năm cho `COMPENSATORY_OFF`, và chưa tự bù ca mặc định cho `COMPENSATORY_WORKDAY` (làm bù T7/CN) đối với nhân viên đang hoạt động.
+  - Chưa có chốt chặn kỳ công đã khóa (`LOCKED`) trước khi tự động sửa ca/phép.
+- Verified (Consumer đọc lệch chuẩn ngày làm việc): `ReportController.java` (`L217`, `L266`, `L279`, `L342`), `ReportService.java` (`L140`) và `AttendanceScheduler.java` (`L124`) mới kiểm tra `workingDayService.isWorkingDay(date)` mà chưa kiểm tra `findActiveHoliday(date).isEmpty()`.
+
+### Resolution / workaround
+- Chưa triển khai code fix (trạng thái `Open`, chờ chốt 4 quyết định thiết kế tổng quát với người dùng trước khi sửa):
+  1. Một pipeline trích xuất + đồng bộ thống nhất ở Backend cho mọi `ANNOUNCEMENT` (`PUBLIC`, `departmentId = null`, `isActive = true`), ưu tiên danh sách HR review nếu có, tự bóc tách (LLM-first + fallback tách câu đã sửa tổng quát) nếu nhập tay.
+  2. Đồng bộ 2 chiều với `calendar_exceptions`, `leave_request_days` và `user_shift_schedules` (chỉ đụng kỳ chưa `LOCKED`, giữ nguyên ca phân thủ công & ngày đã có chấm công).
+  3. Chuẩn hóa consumer (`ReportController`, `ReportService`, `AttendanceScheduler`) đọc thống nhất cả `isWorkingDay` và `PUBLIC_HOLIDAY`.
+  4. Chạy lại đồng bộ qua chính pipeline Backend cho Thông báo #10 để kiểm chứng end-to-end.
+
+### Prevention
+- Mọi thông báo lịch làm/nghỉ đi qua một pipeline đồng bộ duy nhất ở Backend (không phụ thuộc trạng thái `STAGING` của scheduler hay việc FE có bấm nút trích xuất trước hay không).
+- Bộ trích xuất ngày/lịch phải có unit test phủ đủ các dạng thực tế: ngày lẻ + khoảng ngày hỗn hợp, nhiều kỳ trên nhiều dòng có nhãn trước dấu `:`, qua ranh giới năm, thông báo gộp lễ + hoán đổi + làm bù, loại trừ câu "đi làm lại bình thường" / OT / thông báo `PRIVATE` / kỳ đã `LOCKED`.
+
+### Verification
+- Đã kiểm chứng trực tiếp trên DB đang chạy (`policies` id=10, `calendar_exceptions` 0 dòng cho #10, `user_shift_schedules` có 13 ca `AUTO_NOTE` ngày `2027-01-01`) và mã nguồn `EmployeePolicies.jsx`, `PolicyService.java`, `PolicyActivationScheduler.java`, `DocumentParserService.java`, `PublicHolidayService.java`, `WorkingDayOverrideService.java`, `ReportController.java`, `ReportService.java`, `AttendanceScheduler.java`.
+
+### History
+- 2026-12-19: người dùng phản ánh Thông báo #10 (`Lịch nghỉ Tết`) không đồng bộ với lịch làm; kiểm chứng DB và phân tích toàn bộ 5 nhóm nguyên nhân gốc tổng quát.
+- 2026-12-21: ghi nhận chính thức `IL-131` vào Issue Log ở trạng thái `Open`, chờ chốt phương án chi tiết trước khi triển khai.

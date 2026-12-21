@@ -62,6 +62,18 @@ class AdminControllerCreateUserTest {
     @Mock private com.attendance.module.attendance.service.FaceAiClient faceAiClient;
     @Mock private com.attendance.module.system.service.FileStorageService fileStorageService;
     @Mock private HttpServletRequest request;
+    private com.attendance.module.auth.service.EmployeeLifecycleService employeeLifecycleService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void wireLifecycleService() {
+        employeeLifecycleService = new com.attendance.module.auth.service.EmployeeLifecycleService(
+                systemRoleRepository,
+                rbacService,
+                employmentProfileRepository,
+                compensationAdministrationService);
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                controller, "employeeLifecycleService", employeeLifecycleService);
+    }
 
     @Test
     void newUserGetsEmployeeGrantEvenWhenRequestedRoleAndJobTitleAreAdmin() {

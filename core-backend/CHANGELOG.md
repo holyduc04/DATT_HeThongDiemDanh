@@ -1,4 +1,15 @@
 
+2026-12-19 ; Feat & Fix - Tách `EmployeeLifecycleService`, tự động khởi tạo bảo hiểm mặc định và seed khung lương theo miền phòng ban (`IL-129`, `IL-130`)
+
+#### Mô tả:
+- `core-backend/src/main/java/com/attendance/module/auth/service/EmployeeLifecycleService.java`: gom toàn bộ logic dữ liệu dẫn xuất khi thêm mới (`onboardNewEmployee`) và cập nhật (`reconcileEmployeeTransition`) nhân viên (RBAC, `recordAssignment`, lương ban đầu, `EmploymentProfile`, bảo hiểm mặc định, quỹ phép năm, phân ca mặc định sau commit và `organizationGraphService.invalidate()`).
+- `core-backend/src/main/java/com/attendance/module/auth/controller/AdminController.java`: ủy quyền toàn bộ xử lý dẫn xuất trong `createUser` và `updateUser` sang `EmployeeLifecycleService`; sửa lỗi bỏ sót gọi `recordAssignment` khi chỉ đổi phòng ban (`domain`) trong cùng chi nhánh.
+- `core-backend/src/main/java/com/attendance/module/payroll/service/CompensationAdministrationService.java`: bổ sung `ensureDefaultInsuranceEnrollment(...)` (mặc định `VIETNAMESE`, `pensionRecipient = false`; `ACTIVE` → `LABOR_CONTRACT`, `PROBATION` → `SEPARATE_PROBATION`, `INTERN` bỏ qua; idempotent và chặn ghi đè bản ghi cùng ngày đã tham chiếu `payroll_lines`/`insurance_monthly_declarations`).
+- `core-backend/src/main/resources/db/migration/V120__seed_role_compensation_policies_by_domain.sql`: seed idempotent khung lương & phụ cấp mẫu riêng cho 5 miền (`GENERAL`, `HR`, `PAYROLL`, `BUSINESS`, `TECH`) của vai trò khởi điểm, hiệu lực từ đầu tháng hiện tại (`DATE_FORMAT(CURRENT_DATE, '%Y-%m-01')`) để tránh lệch giữa kỳ công.
+- Test: bổ sung `EmployeeLifecycleServiceTest.java` (5 test) và nối `EmployeeLifecycleService` trong `AdminControllerCreateUserTest.java`; toàn bộ **39/39** test liên quan PASS qua Docker Maven (`-DforkCount=0`).
+
+---
+
 2026-12-19 ; Refactor & Fix - Dọn triệt để di sản `LeaveType`, tách rõ `/submit-leave` & `/submit-overtime`, xóa 6 `ActionContract` + đảo code chết `evaluator/logic` và nới cột `embedding_provider`
 
 #### Mô tả:

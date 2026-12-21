@@ -5,8 +5,7 @@ import com.attendance.enums.EmploymentStatus;
 import com.attendance.module.auth.model.Department;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.payroll.model.EmploymentProfile;
-import com.attendance.module.payroll.repository.EmploymentProfileRepository;
-import com.attendance.module.payroll.service.CompensationAdministrationService;
+import com.attendance.module.auth.service.EmployeeLifecycleService;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.JobTitleRepository;
@@ -27,7 +26,7 @@ import com.attendance.enums.AccountStatus;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.system.repository.AuditLogRepository;
-import com.attendance.module.auth.repository.SystemRoleRepository;
+import com.attendance.module.system.service.MailProvisioningService;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.system.service.AppUrlService;
 import com.attendance.module.system.service.AuditLogService;
@@ -91,15 +90,8 @@ public class AdminController {
     private final com.attendance.module.auth.repository.DepartmentRepository departmentRepository;
     private final com.attendance.module.auth.repository.JobTitleRepository jobTitleRepository;
     private final com.attendance.module.auth.service.DataScopeService dataScopeService;
-    private final SystemRoleRepository systemRoleRepository;
-    private final RbacService rbacService;
-    private final com.attendance.module.payroll.repository.EmploymentProfileRepository employmentProfileRepository;
-    private final com.attendance.module.payroll.service.CompensationAdministrationService compensationAdministrationService;
+    private final EmployeeLifecycleService employeeLifecycleService;
     private final com.attendance.module.system.service.MailProvisioningService mailProvisioningService;
-    private final com.attendance.module.leave.service.AnnualLeaveService annualLeaveService;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.attendance.module.schedule.service.DefaultShiftScheduleService defaultShiftScheduleService;
 
     /** Only 512-D ArcFace face templates are accepted. */
     private boolean isAllowedFaceDimension(int dim) {
@@ -311,65 +303,8 @@ public class AdminController {
                 ? user.getEmploymentStatus()
                 : com.attendance.enums.EmploymentStatus.ACTIVE;
 
-        Long dynamicRoleId = compensationAdministrationService.resolveDefaultEntryRoleId(effectiveStatus.name());
-        com.attendance.module.auth.model.SystemRole initialRole = (dynamicRoleId != null
-                ? systemRoleRepository.findById(dynamicRoleId)
-                : Optional.<com.attendance.module.auth.model.SystemRole>empty())
-                .or(() -> effectiveStatus == com.attendance.enums.EmploymentStatus.INTERN
-                        ? systemRoleRepository.findByRoleCode(UserRole.INTERN.value())
-                        : Optional.empty())
-                .or(() -> systemRoleRepository.findByRoleCode(UserRole.EMPLOYEE.value()))
-                .or(() -> systemRoleRepository.findByRoleCode(UserRole.STAFF.value()))
-                .orElseThrow(() -> new AppException(ErrorCode.VALIDATION_FAILED,
-                        "Chưa cấu hình vai trò nhân viên cơ bản."));
-        if (initialRole.getRoleCode() != null && !initialRole.getRoleCode().isBlank()) {
-            savedUser.setRole(initialRole.getRoleCode());
-        }
-        rbacService.assignRolesToUser(1L, savedUser.getId(), Set.of(initialRole.getId()), operator);
-
-        compensationAdministrationService.recordAssignment(savedUser, operator, effectiveStartDate);
-        if (user.getInitialBaseSalary() != null) {
-            compensationAdministrationService.recordInitialSalary(
-                    savedUser,
-                    user.getInitialBaseSalary(),
-                    effectiveStartDate,
-                    user.getSalaryDecisionReference(),
-                    operator);
-        }
-        String policyNotes = (effectiveStatus == com.attendance.enums.EmploymentStatus.PROBATION
-                || effectiveStatus == com.attendance.enums.EmploymentStatus.INTERN)
-                        ? "CHÍNH SÁCH ĐẶC BIỆT: Kích hoạt quyền check-in/out linh hoạt trước khi hết ca"
-                        : null;
-        employmentProfileRepository.save(com.attendance.module.payroll.model.EmploymentProfile.builder()
-                .userId(savedUser.getId())
-                .employmentStatus(effectiveStatus)
-                .startDate(effectiveStartDate)
-                .notes(policyNotes)
-                .build());
-
-        annualLeaveService.initializeOnOnboarding(
-                savedUser.getId(),
-                effectiveStartDate,
-                user.getAnnualLeaveCategory(),
-                user.getInitialAnnualLeaveDays(),
-                operator != null ? operator.getId() : null);
-
-        if (defaultShiftScheduleService != null) {
-            final Long createdUserId = savedUser.getId();
-            final Long operatorId = operator != null ? operator.getId() : null;
-            if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
-                org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                        new org.springframework.transaction.support.TransactionSynchronization() {
-                            @Override
-                            public void afterCommit() {
-                                defaultShiftScheduleService.assignDefaultShiftsForNewUserAsync(createdUserId,
-                                        operatorId);
-                            }
-                        });
-            } else {
-                defaultShiftScheduleService.assignDefaultShiftsForNewUserAsync(createdUserId, operatorId);
-            }
-        }
+        employeeLifecycleService.onboardNewEmployee(
+                savedUser, user, operator, effectiveStartDate, effectiveStatus);
 
         String appBaseUrl = appUrlService.resolveBaseUrl(request);
         java.util.concurrent.CompletableFuture.runAsync(() -> {
@@ -647,17 +582,13 @@ public class AdminController {
         User updatedUser = userRepository.save(existingUser);
         Long newTitleId = updatedUser.getJobTitleEntity() == null ? null : updatedUser.getJobTitleEntity().getId();
         Long newBranchId = updatedUser.getBranch() == null ? null : updatedUser.getBranch().getId();
-        if ((!java.util.Objects.equals(oldTitleId, newTitleId)
-                || !java.util.Objects.equals(oldDepartmentId, updatedUser.getDepartmentId())
-                || !java.util.Objects.equals(oldBranchId, newBranchId))
-                && updatedUser.getSystemRoles() != null && updatedUser.getSystemRoles().size() == 1) {
-            rbacService.assignRolesToUser(1L, updatedUser.getId(),
-                    Set.of(updatedUser.getSystemRoles().iterator().next().getId()), operator);
-        }
-        if (!java.util.Objects.equals(oldTitleId, newTitleId)
-                || !java.util.Objects.equals(oldBranchId, newBranchId)) {
-            compensationAdministrationService.recordAssignment(updatedUser, operator, LocalDate.now());
-        }
+        employeeLifecycleService.reconcileEmployeeTransition(
+                updatedUser,
+                oldTitleId,
+                oldDepartmentId,
+                oldBranchId,
+                userDetails.getEmploymentStatus(),
+                operator);
         auditLogService.record(
                 "UPDATE_USER",
                 "User",

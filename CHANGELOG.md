@@ -1,4 +1,19 @@
 
+2026-12-21 ; Docs - Ghi nhận `IL-131` vào Issue Log về lỗi đồng bộ Thông báo lịch nghỉ/đổi lịch sang lịch làm việc
+
+#### Mô tả:
+- `.agent/ISSUE_LOOP/issue-log.md`: bổ sung `IL-131` (trạng thái `Open`) tổng hợp đầy đủ các nguyên nhân gốc xuyên FE/BE/Parser/Schedule/Consumer khiến Thông báo (`ANNOUNCEMENT`, điển hình là Policy #10 `Lịch nghỉ Tết`) không tự động đồng bộ sang `calendar_exceptions` và `user_shift_schedules`.
+
+---
+
+2026-12-19 ; Fix & Docs - Xử lý `IL-129` (`EmployeeLifecycleService`, bảo hiểm mặc định) và workaround dữ liệu `IL-130` (khung lương theo miền, giữ nguyên FE)
+
+#### Mô tả:
+- `.agent/ISSUE_LOOP/issue-log.md`: cập nhật `IL-129` sang `Resolved` (đính chính `allowance` đọc từ `role_compensation_policies`, bổ sung sửa lỗi đổi phòng ban/domain ở `updateUser` + `invalidate()`) và `IL-130` sang `Workaround` (đã thêm `V120`, giữ nguyên bố cục `CompensationPolicies.jsx` do đã nộp báo cáo).
+- `core-backend`: triển khai `EmployeeLifecycleService`, `ensureDefaultInsuranceEnrollment(...)`, migration `V120__seed_role_compensation_policies_by_domain.sql`, test `EmployeeLifecycleServiceTest` (39/39 test liên quan PASS qua Docker Maven).
+
+---
+
 2026-12-19 ; Docs - Ghi nhận `IL-129` và `IL-130` vào Issue Log về quy trình tiếp nhận nhân sự (`EmployeeLifecycleService`) và khung lương/chế độ
 
 #### Mô tả:

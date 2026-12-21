@@ -708,6 +708,98 @@ public class CompensationAdministrationService {
     }
 
     @Transactional
+    public void ensureDefaultInsuranceEnrollment(
+            User user,
+            com.attendance.enums.EmploymentStatus employmentStatus,
+            LocalDate effectiveFrom,
+            String contractReference,
+            User operator) {
+        if (user == null || user.getId() == null || employmentStatus == null || effectiveFrom == null) {
+            return;
+        }
+        ContractKind contractKind = switch (employmentStatus) {
+            case ACTIVE -> ContractKind.LABOR_CONTRACT;
+            case PROBATION -> ContractKind.SEPARATE_PROBATION;
+            default -> null;
+        };
+        if (contractKind == null) {
+            return;
+        }
+        boolean enrolled = contractKind == ContractKind.LABOR_CONTRACT;
+        String prefix = enrolled ? "HDLD-" : "HDTV-";
+        String ref = !blank(contractReference)
+                ? contractReference.trim()
+                : prefix + (!blank(user.getEmployeeCode()) ? user.getEmployeeCode().trim() : user.getId());
+        String legalReference = enrolled
+                ? "Luật BHXH 41/2024/QH15; Luật BHYT 51/2024/QH15; Luật Việc làm 74/2025/QH15"
+                : "Hợp đồng thử việc riêng: không thuộc tham gia BH bắt buộc qua hợp đồng lao động";
+        Long approverId = (operator != null && operator.getId() != null) ? operator.getId() : user.getId();
+
+        lockPolicyPublication();
+
+        // Keep same-day calls idempotent or update in place when unreferenced
+        // (e.g. PROBATION -> ACTIVE transition on the onboarding date).
+        List<EnrollmentRow> sameDay = jdbc.query("""
+                SELECT id, contract_kind FROM employee_insurance_enrollments
+                WHERE user_id = ? AND effective_from = ?
+                """, (rs, rowNum) -> new EnrollmentRow(rs.getLong(1), rs.getString(2)),
+                user.getId(), effectiveFrom);
+        if (!sameDay.isEmpty()) {
+            EnrollmentRow current = sameDay.get(0);
+            if (contractKind.name().equals(current.contractKind())) {
+                return;
+            }
+            Long payrollRefs = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM payroll_lines WHERE insurance_enrollment_id = ?",
+                    Long.class, current.id());
+            Long declRefs = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM insurance_monthly_declarations WHERE insurance_enrollment_id = ?",
+                    Long.class, current.id());
+            if ((payrollRefs != null && payrollRefs > 0) || (declRefs != null && declRefs > 0)) {
+                throw invalid("Hồ sơ bảo hiểm cùng ngày đã được sử dụng trong bảng lương/kê khai; không thể ghi đè tự động");
+            }
+            jdbc.update("""
+                    UPDATE employee_insurance_enrollments
+                    SET contract_kind = ?, citizenship = ?, pension_recipient = ?,
+                        social_insurance = ?, health_insurance = ?, unemployment_insurance = ?,
+                        contract_reference = ?, legal_reference = ?, approved_by = ?
+                    WHERE id = ?
+                    """, contractKind.name(), Citizenship.VIETNAMESE.name(), false,
+                    enrolled, enrolled, enrolled, ref, legalReference, approverId, current.id());
+            return;
+        }
+
+        // Do not overwrite or conflict with a newer enrollment decision already on file.
+        List<Long> later = jdbc.queryForList("""
+                SELECT id FROM employee_insurance_enrollments
+                WHERE user_id = ? AND effective_from > ?
+                """, Long.class, user.getId(), effectiveFrom);
+        if (!later.isEmpty()) {
+            return;
+        }
+
+        // Skip inserting a duplicate version if the current active enrollment already matches.
+        List<String> latestKinds = jdbc.queryForList("""
+                SELECT contract_kind FROM employee_insurance_enrollments
+                WHERE user_id = ? AND effective_from < ?
+                ORDER BY effective_from DESC LIMIT 1
+                """, String.class, user.getId(), effectiveFrom);
+        if (!latestKinds.isEmpty() && contractKind.name().equals(latestKinds.get(0))) {
+            return;
+        }
+
+        closePrevious("employee_insurance_enrollments", "user_id = ?", user.getId(), effectiveFrom);
+        jdbc.update("""
+                INSERT INTO employee_insurance_enrollments
+                  (user_id, effective_from, effective_to, contract_kind, citizenship, pension_recipient,
+                   contract_start_date, contract_end_date, social_insurance, health_insurance,
+                   unemployment_insurance, contract_reference, legal_reference, approved_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, user.getId(), effectiveFrom, null, contractKind.name(), Citizenship.VIETNAMESE.name(),
+                false, effectiveFrom, null, enrolled, enrolled, enrolled, ref, legalReference, approverId);
+    }
+
+    @Transactional
     public void publishEnrollment(InsuranceEnrollment p, User approver) {
         if (p == null || p.userId() == null || !users.existsById(p.userId())
                 || p.effectiveFrom() == null || p.contractKind() == null || p.citizenship() == null
@@ -1107,4 +1199,6 @@ public class CompensationAdministrationService {
     private record RoleLevelPair(Long roleId, int roleLevel) {}
 
     private record BranchWageRow(BigDecimal minimumWage, LocalDate effectiveFrom) {}
+
+    private record EnrollmentRow(Long id, String contractKind) {}
 }
