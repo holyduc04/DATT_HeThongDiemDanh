@@ -478,4 +478,92 @@ class EffectiveDayRuleServiceTest {
         assertThat(service.countNominalWorkdaysInMonth(danangUser, 4, 2026)).isEqualTo(20);
         assertThat(service.countNominalWorkdaysInMonth(hcmUser, 4, 2026)).isEqualTo(21);
     }
+
+    @Test
+    @DisplayName("Mô hình Overlay Stack (LIFO): Quyết định mới hơn nằm trên; cùng 1 Thông báo thì phạm vi hẹp thắng")
+    void stackLifoLatestDecisionWinsAcrossScopesAndSamePolicyUsesSpecificity() {
+        LocalDate saturday = LocalDate.of(2026, 12, 26);
+        User branch1User = buildUser(1L, 1L, 10L);
+        User branch2User = buildUser(2L, 2L, 20L);
+
+        // 1. Quyết định cũ (Policy #12): Chi nhánh 1 đi làm Thứ 7
+        CalendarException oldBranchWork = CalendarException.builder()
+                .id(9L)
+                .sourcePolicyId(12L)
+                .title("Điều chỉnh ngày làm việc tháng 12/2026")
+                .dayType(CalendarExceptionDayType.COMPENSATORY_WORKDAY)
+                .startDate(saturday)
+                .endDate(saturday)
+                .branchId(1L)
+                .isWorkingDay(true)
+                .countsInNominalWorkdays(true)
+                .otDayType("WORKDAY")
+                .status(AccountStatus.ACTIVE)
+                .build();
+
+        // 2. Quyết định mới hơn (Policy #13): Toàn công ty hủy lịch làm Thứ 7
+        CalendarException newerCompanyCancel = CalendarException.builder()
+                .id(11L)
+                .sourcePolicyId(13L)
+                .title("Hủy bỏ lịch làm việc ngày thứ 7")
+                .dayType(CalendarExceptionDayType.COMPENSATORY_OFF)
+                .startDate(saturday)
+                .endDate(saturday)
+                .branchId(null)
+                .isWorkingDay(false)
+                .countsInNominalWorkdays(false)
+                .otDayType("REST_DAY")
+                .status(AccountStatus.ACTIVE)
+                .build();
+
+        when(calendarExceptionRepository.findAllByOrderByStartDateAsc())
+                .thenReturn(List.of(oldBranchWork, newerCompanyCancel));
+
+        // LIFO: Quyết định mới hơn (id=11, Toàn công ty) phải thắng quyết định cũ hơn (id=9, Chi nhánh 1)
+        EffectiveDayRule resolved = service.resolve(branch1User, saturday, dayShift);
+        assertThat(resolved.exceptionId()).isEqualTo(11L);
+        assertThat(resolved.isWorkingDay()).isFalse();
+
+        // 3. Cùng 1 Thông báo (Policy #20) vừa có dòng Toàn công ty (id=21) vừa có ngoại lệ riêng Chi nhánh 2 (id=20)
+        CalendarException samePolicyBranch = CalendarException.builder()
+                .id(20L)
+                .sourcePolicyId(20L)
+                .title("Riêng Đà Nẵng nghỉ bão")
+                .dayType(CalendarExceptionDayType.COMPENSATORY_OFF)
+                .startDate(saturday)
+                .endDate(saturday)
+                .branchId(2L)
+                .isWorkingDay(false)
+                .countsInNominalWorkdays(true)
+                .excusePayRate(new BigDecimal("0.70"))
+                .otDayType("REST_DAY")
+                .status(AccountStatus.ACTIVE)
+                .build();
+        CalendarException samePolicyCompany = CalendarException.builder()
+                .id(21L)
+                .sourcePolicyId(20L)
+                .title("Toàn công ty đi làm")
+                .dayType(CalendarExceptionDayType.COMPENSATORY_WORKDAY)
+                .startDate(saturday)
+                .endDate(saturday)
+                .branchId(null)
+                .isWorkingDay(true)
+                .countsInNominalWorkdays(true)
+                .otDayType("WORKDAY")
+                .status(AccountStatus.ACTIVE)
+                .build();
+
+        when(calendarExceptionRepository.findAllByOrderByStartDateAsc())
+                .thenReturn(List.of(oldBranchWork, newerCompanyCancel, samePolicyBranch, samePolicyCompany));
+
+        // Cùng Policy #20: Chi nhánh 2 ăn ngoại lệ hẹp hơn (id=20), Chi nhánh 1 ăn Toàn công ty (id=21)
+        EffectiveDayRule b2Rule = service.resolve(branch2User, saturday, dayShift);
+        assertThat(b2Rule.exceptionId()).isEqualTo(20L);
+        assertThat(b2Rule.isWorkingDay()).isFalse();
+        assertThat(b2Rule.excusePayRate()).isEqualByComparingTo("0.70");
+
+        EffectiveDayRule b1Rule = service.resolve(branch1User, saturday, dayShift);
+        assertThat(b1Rule.exceptionId()).isEqualTo(21L);
+        assertThat(b1Rule.isWorkingDay()).isTrue();
+    }
 }

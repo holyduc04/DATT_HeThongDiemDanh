@@ -1,4 +1,12 @@
 
+2026-12-22 ; Refactor - Chuyển phân giải ngoại lệ `EffectiveDayRuleService` sang mô hình Overlay Stack (LIFO)
+
+#### Mô tả:
+- `EffectiveDayRuleService.java` (`findWinningException`): chuyển từ ưu tiên Specificity tuyệt đối sang mô hình **Overlay Stack (LIFO)** — quyết định ban hành sau (`stackHeight` lớn hơn) luôn nằm trên quyết định cũ (cho phép Thông báo Toàn công ty mới hủy/đè quy tắc Chi nhánh cũ, đồng thời giữ nguyên ưu tiên phạm vi hẹp hơn trong cùng 1 `source_policy_id`).
+- **Kiểm thử:** bổ sung test `stackLifoLatestDecisionWinsAcrossScopesAndSamePolicyUsesSpecificity` trong `EffectiveDayRuleServiceTest.java`.
+
+---
+
 2026-12-22 ; Refactor - Thống nhất 1 nguồn sự thật `EffectiveDayRuleService` cho toàn bộ Lịch, Chatbot, Phép năm & chuẩn hóa phạm vi Toàn công ty
 
 #### Mô tả:

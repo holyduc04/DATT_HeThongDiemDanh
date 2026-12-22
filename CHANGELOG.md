@@ -1,4 +1,11 @@
 
+2026-12-22 ; Docs & Architecture - Chốt kiến trúc Overlay Stack (LIFO) & 1 nguồn sự thật `EffectiveDayRuleService` trong `memory/`
+
+#### Mô tả:
+- Tạo mới `memory/calendar-exception-stack-architecture.md` và cập nhật danh mục `memory/README.md` ghi nhận kiến trúc thống nhất 1 nguồn sự thật (`EffectiveDayRuleService` + Stack LIFO + Non-Destructive Overlay `V122` + NLU mỏng / Java Normalizer + RAG đồng nhất không gian vector).
+
+---
+
 2026-12-21 ; Feat - Đợt A (`IL-131`): Triển khai tầng `EffectiveDayRule` (`V121`) và nối đồng bộ Timesheet, Chấm công/GPS, Lịch làm, Báo cáo & Scheduler
 
 #### Mô tả:

@@ -565,6 +565,14 @@ public class EffectiveDayRuleService {
         );
     }
 
+    /**
+     * Chọn ngoại lệ chiến thắng theo mô hình <b>Overlay Stack (LIFO)</b>:
+     * <ol>
+     *   <li>Quyết định ban hành sau (đẩy vào Stack sau -> {@code stackHeight} lớn hơn) luôn nằm trên quyết định cũ.</li>
+     *   <li>Trong cùng một Thông báo/đợt ban hành (cùng {@code sourcePolicyId}), phạm vi hẹp hơn
+     *       ({@code Ca > Phòng ban > Chi nhánh > Toàn công ty}) nằm trên phạm vi rộng hơn.</li>
+     * </ol>
+     */
     private CalendarException findWinningException(
             List<CalendarException> allExceptions,
             LocalDate date,
@@ -575,10 +583,25 @@ public class EffectiveDayRuleService {
         if (allExceptions == null || allExceptions.isEmpty() || date == null) {
             return null;
         }
-        return allExceptions.stream()
+        List<CalendarException> matching = allExceptions.stream()
                 .filter(ex -> ex != null && ex.matchesDate(date) && ex.matchesScope(branchId, departmentId, shiftId))
+                .toList();
+        if (matching.isEmpty()) {
+            return null;
+        }
+        java.util.Map<Long, Long> policyStackHeight = new java.util.HashMap<>();
+        for (CalendarException ex : matching) {
+            if (ex.getSourcePolicyId() != null) {
+                long exId = ex.getId() != null ? ex.getId() : Long.MIN_VALUE;
+                policyStackHeight.merge(ex.getSourcePolicyId(), exId, Math::max);
+            }
+        }
+        return matching.stream()
                 .max(Comparator
-                        .comparingInt(CalendarException::specificityScore)
+                        .comparingLong((CalendarException ex) -> ex.getSourcePolicyId() != null
+                                ? policyStackHeight.getOrDefault(ex.getSourcePolicyId(), Long.MIN_VALUE)
+                                : (ex.getId() != null ? ex.getId() : Long.MIN_VALUE))
+                        .thenComparingInt(CalendarException::specificityScore)
                         .thenComparingLong(ex -> ex.getId() != null ? ex.getId() : Long.MIN_VALUE))
                 .orElse(null);
     }
