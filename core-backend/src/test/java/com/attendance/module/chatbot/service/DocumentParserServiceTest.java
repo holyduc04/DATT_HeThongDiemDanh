@@ -1,16 +1,31 @@
 package com.attendance.module.chatbot.service;
 
+import com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry;
+import com.attendance.module.chatbot.engine.tool.OrgGraphInspectTool;
+import com.attendance.module.chatbot.service.client.AgentMessage;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
+import com.attendance.module.chatbot.service.client.ModelTurnResult;
+import com.attendance.module.chatbot.service.client.ToolCall;
+import com.attendance.module.chatbot.service.client.ToolSpec;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class DocumentParserServiceTest {
@@ -85,5 +100,147 @@ class DocumentParserServiceTest {
         DocumentParserService parser = new DocumentParserService();
         String text = parser.extractText("  Thông báo nghỉ lễ  ".getBytes(StandardCharsets.UTF_8), "notice.txt");
         assertEquals("Thông báo nghỉ lễ", text);
+    }
+
+    @Test
+    void mcpToolCallingInfersCentralBranchesAndWarnsOnMissingDatesForRemoteAnnouncement() {
+        ChatModelClient llm = mock(ChatModelClient.class);
+        ChatbotToolRegistry registry = mock(ChatbotToolRegistry.class);
+        when(llm.isAvailable()).thenReturn(true);
+
+        ToolSpec orgSpec = new ToolSpec(OrgGraphInspectTool.TOOL_NAME, "Inspect org graph", Map.of("type", "object"));
+        ToolSpec writeSpec = new ToolSpec("propose_api_action", "Write action", Map.of("type", "object"));
+        when(registry.getSpecsForUser(null)).thenReturn(List.of(orgSpec, writeSpec));
+
+        // Lượt 1: LLM gọi org_graph_inspect(type=BRANCH) để tra chi nhánh miền Trung
+        ToolCall call1 = new ToolCall("tc-1", OrgGraphInspectTool.TOOL_NAME, Map.of("type", "BRANCH"));
+        when(registry.execute(eq(OrgGraphInspectTool.TOOL_NAME), any(), eq(Map.of("type", "BRANCH"))))
+                .thenReturn("BRANCH:1 Hà Nội (Cầu Giấy, Hà Nội); BRANCH:2 Đà Nẵng (Hải Châu, Đà Nẵng); BRANCH:4 Huế (TP Huế)");
+
+        // Lượt 2: LLM trả JSON đề xuất với branchIds=[2, 4], workDate=null, allowRemoteWithoutGps=true
+        when(llm.generateWithTools(anyString(), anyList(), anyList()))
+                .thenReturn(new ModelTurnResult(null, List.of(call1)))
+                .thenReturn(new ModelTurnResult("""
+                        {
+                          "category": "CHẤM CÔNG",
+                          "warnings": ["Phạm vi suy luận từ 'khu vực Miền Trung' -> Đà Nẵng, Huế"],
+                          "holidays": [],
+                          "workingDayOverrides": [
+                            {
+                              "workDate": null,
+                              "endDate": null,
+                              "isWorkingDay": true,
+                              "reason": "Làm việc remote do mưa bão miền Trung",
+                              "branchIds": [2, 4],
+                              "countsInNominalWorkdays": true,
+                              "excusePayRate": 1.0,
+                              "allowRemoteWithoutGps": true,
+                              "scopeWarning": "Suy luận từ khu vực Miền Trung — vui lòng chọn ngày áp dụng",
+                              "sourceSnippet": "DO TÌNH HÌNH MƯA BÃO Ở MIỀN TRUNG, NÊN CÁC CHI NHÁNH THUỘC KHU VỰC NÀY ĐƯỢC PHÉP LÀM VIỆC REMOTE."
+                            }
+                          ],
+                          "overtimeRatePolicies": []
+                        }
+                        """, List.of()));
+
+        DocumentParserService parser = new DocumentParserService(llm, new ObjectMapper());
+        ReflectionTestUtils.setField(parser, "toolRegistry", registry);
+
+        var res = parser.extractParameters("DO TÌNH HÌNH MƯA BÃO Ở MIỀN TRUNG, NÊN CÁC CHI NHÁNH THUỘC KHU VỰC NÀY ĐƯỢC PHÉP LÀM VIỆC REMOTE.");
+
+        assertTrue(res.aiExtracted());
+        // Tự tách thành 2 đề xuất riêng cho chi nhánh 2 (Đà Nẵng) và chi nhánh 4 (Huế)
+        assertEquals(2, res.suggestedWorkingDayOverrides().size());
+        assertEquals(2L, res.suggestedWorkingDayOverrides().get(0).branchId());
+        assertEquals(4L, res.suggestedWorkingDayOverrides().get(1).branchId());
+        assertNull(res.suggestedWorkingDayOverrides().get(0).workDate());
+        assertEquals(Boolean.TRUE, res.suggestedWorkingDayOverrides().get(0).allowRemoteWithoutGps());
+        assertTrue(res.warnings().stream().anyMatch(w -> w.contains("chưa có ngày áp dụng")));
+        assertTrue(res.warnings().stream().anyMatch(w -> w.contains("Miền Trung")));
+        verify(registry).execute(eq(OrgGraphInspectTool.TOOL_NAME), any(), eq(Map.of("type", "BRANCH")));
+    }
+
+    @Test
+    void mcpToolCallingBlocksNonWhitelistedWriteTool() {
+        ChatModelClient llm = mock(ChatModelClient.class);
+        ChatbotToolRegistry registry = mock(ChatbotToolRegistry.class);
+        when(llm.isAvailable()).thenReturn(true);
+
+        ToolSpec orgSpec = new ToolSpec(OrgGraphInspectTool.TOOL_NAME, "Inspect org graph", Map.of("type", "object"));
+        when(registry.getSpecsForUser(null)).thenReturn(List.of(orgSpec));
+
+        // LLM cố gọi tool ghi trái phép
+        ToolCall maliciousCall = new ToolCall("tc-bad", "propose_api_action", Map.of("action", "DELETE"));
+        when(llm.generateWithTools(anyString(), anyList(), anyList()))
+                .thenReturn(new ModelTurnResult(null, List.of(maliciousCall)))
+                .thenReturn(new ModelTurnResult("""
+                        {"category":"QUY CHẾ CHUNG","holidays":[],"workingDayOverrides":[],"overtimeRatePolicies":[]}
+                        """, List.of()));
+
+        DocumentParserService parser = new DocumentParserService(llm, new ObjectMapper());
+        ReflectionTestUtils.setField(parser, "toolRegistry", registry);
+
+        var res = parser.extractParameters("Thông báo thử nghiệm");
+        assertTrue(res.aiExtracted());
+        verify(registry, never()).execute(eq("propose_api_action"), any(), any());
+    }
+
+    @Test
+    void parsesFull13FieldV121ComposableRulesFromLlmJson() {
+        ChatModelClient llm = mock(ChatModelClient.class);
+        when(llm.isAvailable()).thenReturn(true);
+        when(llm.generateResponse(anyString(), anyString())).thenReturn("""
+                {
+                  "category": "CHẤM CÔNG",
+                  "holidays": [],
+                  "workingDayOverrides": [
+                    {
+                      "workDate": "2026-07-11",
+                      "endDate": "2026-07-11",
+                      "isWorkingDay": false,
+                      "reason": "Ngừng việc bão Đà Nẵng hưởng 70%",
+                      "branchId": 2,
+                      "countsInNominalWorkdays": true,
+                      "excusePayRate": 0.70,
+                      "exemptAnnualLeave": true,
+                      "otDayType": "REST_DAY"
+                    },
+                    {
+                      "workDate": "2026-07-12",
+                      "endDate": "2026-07-12",
+                      "isWorkingDay": true,
+                      "reason": "Vào muộn 09:00 về sớm 15:00 miễn phạt trễ & miễn GPS",
+                      "overrideStartTime": "09:00",
+                      "overrideEndTime": "15:00",
+                      "countsInNominalWorkdays": true,
+                      "excusePayRate": 1.00,
+                      "otDayType": "WORKDAY",
+                      "waiveLate": true,
+                      "waiveEarlyLeave": false,
+                      "allowRemoteWithoutGps": true
+                    }
+                  ],
+                  "overtimeRatePolicies": []
+                }
+                """);
+
+        DocumentParserService parser = new DocumentParserService(llm, new ObjectMapper());
+        var res = parser.extractParameters("Thông báo bão số 3...");
+
+        assertEquals(2, res.suggestedWorkingDayOverrides().size());
+        var storm = res.suggestedWorkingDayOverrides().get(0);
+        assertEquals(2L, storm.branchId());
+        assertEquals(Boolean.FALSE, storm.isWorkingDay());
+        assertEquals(Boolean.TRUE, storm.countsInNominalWorkdays());
+        assertEquals(0, new BigDecimal("0.70").compareTo(storm.excusePayRate()));
+        assertEquals(Boolean.TRUE, storm.exemptAnnualLeave());
+        assertEquals("REST_DAY", storm.otDayType());
+
+        var flexible = res.suggestedWorkingDayOverrides().get(1);
+        assertNull(flexible.branchId());
+        assertEquals(LocalTime.of(9, 0), flexible.overrideStartTime());
+        assertEquals(LocalTime.of(15, 0), flexible.overrideEndTime());
+        assertEquals(Boolean.TRUE, flexible.waiveLate());
+        assertEquals(Boolean.TRUE, flexible.allowRemoteWithoutGps());
     }
 }

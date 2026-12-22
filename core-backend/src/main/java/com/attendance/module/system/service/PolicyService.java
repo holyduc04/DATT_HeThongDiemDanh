@@ -553,6 +553,7 @@ public class PolicyService {
         response.setSuggestedRoleCompensationPolicies(toRolePolicyItems(extractedParams.suggestedRoleCompensationPolicies()));
         response.setSuggestedOvertimeRatePolicies(toOvertimeRateItems(extractedParams.suggestedOvertimeRatePolicies()));
         response.setAiExtracted(extractedParams.aiExtracted());
+        response.setWarnings(extractedParams.warnings());
         return response;
     }
 
@@ -604,9 +605,23 @@ public class PolicyService {
         return list.stream().map(o -> {
             PolicyDTO.WorkingDayOverrideItem item = new PolicyDTO.WorkingDayOverrideItem();
             item.setWorkDate(o.workDate());
+            item.setEndDate(o.endDate());
             item.setIsWorkingDay(o.isWorkingDay() != null ? o.isWorkingDay() : Boolean.TRUE);
             item.setReason(o.reason());
             item.setSourceSnippet(o.sourceSnippet());
+            item.setBranchId(o.branchId());
+            item.setDepartmentId(o.departmentId());
+            item.setShiftId(o.shiftId());
+            item.setOverrideStartTime(o.overrideStartTime());
+            item.setOverrideEndTime(o.overrideEndTime());
+            item.setCountsInNominalWorkdays(o.countsInNominalWorkdays());
+            item.setExcusePayRate(o.excusePayRate());
+            item.setExemptAnnualLeave(o.exemptAnnualLeave());
+            item.setOtDayType(o.otDayType());
+            item.setWaiveLate(o.waiveLate());
+            item.setWaiveEarlyLeave(o.waiveEarlyLeave());
+            item.setAllowRemoteWithoutGps(o.allowRemoteWithoutGps());
+            item.setScopeWarning(o.scopeWarning());
             return item;
         }).toList();
     }
@@ -749,8 +764,21 @@ public class PolicyService {
             response.setWorkingDayOverrides(workingDayOverrideService.findBySourcePolicyId(policy.getId()).stream().map(o -> {
                 PolicyDTO.WorkingDayOverrideItem item = new PolicyDTO.WorkingDayOverrideItem();
                 item.setWorkDate(o.workDate());
+                item.setEndDate(o.endDate());
                 item.setIsWorkingDay(o.isWorkingDay());
                 item.setReason(o.reason());
+                item.setBranchId(o.branchId());
+                item.setDepartmentId(o.departmentId());
+                item.setShiftId(o.shiftId());
+                item.setOverrideStartTime(o.overrideStartTime());
+                item.setOverrideEndTime(o.overrideEndTime());
+                item.setCountsInNominalWorkdays(o.countsInNominalWorkdays());
+                item.setExcusePayRate(o.excusePayRate());
+                item.setExemptAnnualLeave(o.exemptAnnualLeave());
+                item.setOtDayType(o.otDayType());
+                item.setWaiveLate(o.waiveLate());
+                item.setWaiveEarlyLeave(o.waiveEarlyLeave());
+                item.setAllowRemoteWithoutGps(o.allowRemoteWithoutGps());
                 return item;
             }).toList());
         } else {

@@ -273,4 +273,30 @@ class AnnouncementScheduleSyncServiceTest {
         assertEquals(99L, lockedLeave.getExemptedByExceptionId());
         assertTrue(summary.getWarnings().stream().anyMatch(w -> w.contains("kỳ công đã khóa")));
     }
+
+    @Test
+    void previewWarnsAndSyncBlocksWhenOverrideMissingWorkDate() {
+        PolicyDTO.WorkingDayOverrideItem missingDate = new PolicyDTO.WorkingDayOverrideItem();
+        missingDate.setBranchId(2L);
+        missingDate.setIsWorkingDay(true);
+        missingDate.setAllowRemoteWithoutGps(true);
+        missingDate.setReason("Remote mưa bão miền Trung");
+
+        PolicyDTO.ScheduleSyncPreviewRequest previewReq = new PolicyDTO.ScheduleSyncPreviewRequest();
+        previewReq.setVisibility(PolicyVisibility.PUBLIC);
+        previewReq.setSyncWorkingDayOverrides(true);
+        previewReq.setWorkingDayOverrides(List.of(missingDate));
+
+        var preview = syncService.preview(previewReq);
+        assertTrue(preview.getWarnings().stream().anyMatch(w -> w.contains("chưa điền ngày áp dụng")));
+
+        Policy saved = Policy.builder().id(70L).visibility(PolicyVisibility.PUBLIC).isActive(true).build();
+        PolicyDTO.Request saveReq = new PolicyDTO.Request();
+        saveReq.setSyncWorkingDayOverrides(true);
+        saveReq.setWorkingDayOverrides(List.of(missingDate));
+
+        AppException ex = assertThrows(AppException.class,
+                () -> syncService.syncReviewedAnnouncement(saved, saveReq, User.builder().id(1L).build()));
+        assertEquals(ErrorCode.VALIDATION_FAILED, ex.getErrorCode());
+    }
 }

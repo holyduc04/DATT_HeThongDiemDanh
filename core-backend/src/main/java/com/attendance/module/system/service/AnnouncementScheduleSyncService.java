@@ -88,18 +88,28 @@ public class AnnouncementScheduleSyncService {
         List<PolicyDTO.HolidayItem> holidays = Boolean.TRUE.equals(req.getSyncHolidays()) && req.getHolidays() != null
                 ? req.getHolidays().stream().filter(h -> h != null && h.getStartDate() != null).toList()
                 : List.of();
-        List<PolicyDTO.WorkingDayOverrideItem> overrides = Boolean.TRUE.equals(req.getSyncWorkingDayOverrides()) && req.getWorkingDayOverrides() != null
-                ? req.getWorkingDayOverrides().stream().filter(o -> o != null && o.getWorkDate() != null).toList()
+        List<PolicyDTO.WorkingDayOverrideItem> rawOverrides = Boolean.TRUE.equals(req.getSyncWorkingDayOverrides()) && req.getWorkingDayOverrides() != null
+                ? req.getWorkingDayOverrides().stream().filter(Objects::nonNull).toList()
                 : List.of();
+        long missingDateOverrides = rawOverrides.stream().filter(o -> o.getWorkDate() == null).count();
+        if (missingDateOverrides > 0) {
+            warnings.add("Có " + missingDateOverrides + " quy tắc điều chỉnh lịch chưa điền ngày áp dụng — vui lòng chọn Từ ngày / Đến ngày trước khi ban hành.");
+        }
+        List<PolicyDTO.WorkingDayOverrideItem> overrides = rawOverrides.stream()
+                .filter(o -> o.getWorkDate() != null)
+                .toList();
 
         Set<LocalDate> holidayDates = expandHolidayDates(holidays, warnings);
         Set<LocalDate> compOffDates = new LinkedHashSet<>();
         Set<LocalDate> compWorkdayDates = new LinkedHashSet<>();
         for (PolicyDTO.WorkingDayOverrideItem o : overrides) {
+            LocalDate start = o.getWorkDate();
+            LocalDate end = o.getEndDate() != null && !o.getEndDate().isBefore(start) ? o.getEndDate() : start;
+            Set<LocalDate> span = expandRange(start, end);
             if (Boolean.FALSE.equals(o.getIsWorkingDay())) {
-                compOffDates.add(o.getWorkDate());
+                compOffDates.addAll(span);
             } else {
-                compWorkdayDates.add(o.getWorkDate());
+                compWorkdayDates.addAll(span);
             }
         }
 
@@ -183,6 +193,11 @@ public class AnnouncementScheduleSyncService {
         List<PolicyDTO.HolidayItem> holidays = wantsHolidaySync && request.getHolidays() != null
                 ? request.getHolidays().stream().filter(h -> h != null && h.getStartDate() != null).toList()
                 : List.of();
+        if (wantsOverrideSync && request.getWorkingDayOverrides() != null
+                && request.getWorkingDayOverrides().stream().anyMatch(o -> o != null && o.getWorkDate() == null)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Có quy tắc điều chỉnh lịch chưa điền ngày áp dụng (workDate) — vui lòng bổ sung trước khi ban hành");
+        }
         List<PolicyDTO.WorkingDayOverrideItem> overrides = wantsOverrideSync && request.getWorkingDayOverrides() != null
                 ? request.getWorkingDayOverrides().stream().filter(o -> o != null && o.getWorkDate() != null).toList()
                 : List.of();
@@ -213,20 +228,40 @@ public class AnnouncementScheduleSyncService {
         Set<LocalDate> newCompOffDates = prevCompOffDates;
         Set<LocalDate> newCompWorkdayDates = prevCompWorkdayDates;
         if (wantsOverrideSync && workingDayOverrideService != null) {
+            if (overrides.stream().anyMatch(o -> o == null || o.getWorkDate() == null)) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Có quy tắc điều chỉnh lịch chưa điền ngày áp dụng (workDate) — vui lòng bổ sung trước khi ban hành");
+            }
             List<WorkingDayOverrideService.OverrideItem> items = overrides.stream()
                     .map(o -> new WorkingDayOverrideService.OverrideItem(
                             o.getWorkDate(),
+                            o.getEndDate(),
                             o.getIsWorkingDay(),
-                            o.getReason()))
+                            o.getReason(),
+                            o.getBranchId(),
+                            o.getDepartmentId(),
+                            o.getShiftId(),
+                            o.getOverrideStartTime(),
+                            o.getOverrideEndTime(),
+                            o.getCountsInNominalWorkdays(),
+                            o.getExcusePayRate(),
+                            o.getExemptAnnualLeave(),
+                            o.getOtDayType(),
+                            o.getWaiveLate(),
+                            o.getWaiveEarlyLeave(),
+                            o.getAllowRemoteWithoutGps()))
                     .toList();
             workingDayOverrideService.syncReviewedOverrides(saved.getId(), true, items);
             newCompOffDates = new LinkedHashSet<>();
             newCompWorkdayDates = new LinkedHashSet<>();
             for (PolicyDTO.WorkingDayOverrideItem o : overrides) {
+                LocalDate start = o.getWorkDate();
+                LocalDate end = o.getEndDate() != null && !o.getEndDate().isBefore(start) ? o.getEndDate() : start;
+                Set<LocalDate> span = expandRange(start, end);
                 if (Boolean.FALSE.equals(o.getIsWorkingDay())) {
-                    newCompOffDates.add(o.getWorkDate());
+                    newCompOffDates.addAll(span);
                 } else {
-                    newCompWorkdayDates.add(o.getWorkDate());
+                    newCompWorkdayDates.addAll(span);
                 }
             }
             summary.setCompensatoryOffCount(newCompOffDates.size());

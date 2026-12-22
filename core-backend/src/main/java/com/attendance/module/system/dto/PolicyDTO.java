@@ -9,6 +9,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 
 public class PolicyDTO {
@@ -25,9 +26,23 @@ public class PolicyDTO {
     @Data
     public static class WorkingDayOverrideItem {
         private LocalDate workDate;
+        private LocalDate endDate;
         private Boolean isWorkingDay = true;
         private String reason;
         private String sourceSnippet;
+        private Long branchId;
+        private Long departmentId;
+        private Long shiftId;
+        private LocalTime overrideStartTime;
+        private LocalTime overrideEndTime;
+        private Boolean countsInNominalWorkdays;
+        private BigDecimal excusePayRate;
+        private Boolean exemptAnnualLeave;
+        private String otDayType;
+        private Boolean waiveLate;
+        private Boolean waiveEarlyLeave;
+        private Boolean allowRemoteWithoutGps;
+        private String scopeWarning;
     }
 
     @Data
@@ -162,6 +177,7 @@ public class PolicyDTO {
         private List<RoleCompensationPolicyItem> suggestedRoleCompensationPolicies;
         private List<OvertimeRatePolicyItem> suggestedOvertimeRatePolicies;
         private Boolean aiExtracted;
+        private List<String> warnings;
     }
 
     @Data
@@ -215,6 +231,7 @@ public class PolicyDTO {
         private List<RoleCompensationPolicyItem> suggestedRoleCompensationPolicies;
         private List<OvertimeRatePolicyItem> suggestedOvertimeRatePolicies;
         private Boolean aiExtracted;
+        private List<String> warnings;
     }
 
     @Data

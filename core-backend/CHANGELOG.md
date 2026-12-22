@@ -1,4 +1,17 @@
 
+2026-12-22 ; Feat - Nối MCP Read-Only Tool (`org_graph_inspect`) vào `DocumentParserService` & đồng bộ 13 trường `V121` từ Thông báo
+
+#### Mô tả:
+- `DocumentParserService.java`:
+  - Tích hợp `ChatbotToolRegistry` qua `ChatModelClient.generateWithTools(...)` (tối đa 3 vòng), chỉ mở whitelist tool đọc danh mục `org_graph_inspect` (chặn tuyệt đối mọi tool ghi trái phép).
+  - Hỗ trợ trích xuất đầy đủ 13 trường `V121` + `endDate`, tự mở rộng mảng `branchIds` (VD *"mưa bão khu vực Miền Trung"* -> Đà Nẵng, Huế) thành từng mục độc lập; giữ nguyên đề xuất thiếu ngày kèm `warnings` & `scopeWarning` để HR chọn ngày trên Preview (Human-in-the-Loop).
+- `PolicyDTO.java`, `PolicyService.java`, `WorkingDayOverrideService.java`, `AnnouncementScheduleSyncService.java`:
+  - Truyền đủ 13 trường `V121` + `endDate` + `warnings` xuyên suốt luồng trích xuất -> `preview-schedule-sync` -> lưu `calendar_exceptions` (dedup theo cả `(workDate, endDate, branchId, departmentId, shiftId)` để không ghi đè giữa các chi nhánh).
+  - `preview(...)` cảnh báo rõ khi có quy tắc thiếu ngày; `syncReviewedAnnouncement(...)` chặn lưu (`VALIDATION_FAILED`) nếu HR chưa điền `workDate`.
+- **Kiểm thử:** mở rộng `DocumentParserServiceTest.java` (6 test: MCP tool-calling suy luận miền Trung, chặn tool ghi trái phép, parse 13 trường `V121`) và `AnnouncementScheduleSyncServiceTest.java` (7 test: cảnh báo & chặn lưu thiếu ngày); chạy toàn bộ 15 bộ test qua Docker Maven (`-o -DforkCount=0`): **89/89 PASS (`BUILD SUCCESS`)**.
+
+---
+
 2026-12-22 ; Feat - Mở rộng CRUD API `/api/v1/working-day-overrides` cho 13 trường quy tắc tổ hợp `V121` & phân quyền phạm vi
 
 #### Mô tả:

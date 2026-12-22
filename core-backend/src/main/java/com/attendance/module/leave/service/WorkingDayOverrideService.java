@@ -69,7 +69,29 @@ public class WorkingDayOverrideService {
     @Autowired(required = false)
     private ShiftRepository shiftRepository;
 
-    public record OverrideItem(LocalDate workDate, Boolean isWorkingDay, String reason) {}
+    public record OverrideItem(
+            LocalDate workDate,
+            LocalDate endDate,
+            Boolean isWorkingDay,
+            String reason,
+            Long branchId,
+            Long departmentId,
+            Long shiftId,
+            LocalTime overrideStartTime,
+            LocalTime overrideEndTime,
+            Boolean countsInNominalWorkdays,
+            BigDecimal excusePayRate,
+            Boolean exemptAnnualLeave,
+            String otDayType,
+            Boolean waiveLate,
+            Boolean waiveEarlyLeave,
+            Boolean allowRemoteWithoutGps
+    ) {
+        public OverrideItem(LocalDate workDate, Boolean isWorkingDay, String reason) {
+            this(workDate, workDate, isWorkingDay, reason,
+                    null, null, null, null, null, null, null, null, null, null, null, null);
+        }
+    }
 
     public record ComposableRuleCommand(
             Long id,
@@ -271,30 +293,52 @@ public class WorkingDayOverrideService {
         if (!policyActive || items == null || items.isEmpty()) {
             return List.of();
         }
-        Map<LocalDate, OverrideItem> dedup = new LinkedHashMap<>();
+        Map<String, OverrideItem> dedup = new LinkedHashMap<>();
         for (OverrideItem item : items) {
             if (item != null && item.workDate() != null) {
-                dedup.put(item.workDate(), item);
+                LocalDate end = item.endDate() != null && !item.endDate().isBefore(item.workDate())
+                        ? item.endDate() : item.workDate();
+                String key = item.workDate() + "|" + end + "|" + item.branchId() + "|" + item.departmentId() + "|" + item.shiftId();
+                dedup.put(key, item);
             }
         }
         List<CalendarException> toSave = new ArrayList<>(dedup.size());
         for (OverrideItem item : dedup.values()) {
             boolean working = item.isWorkingDay() == null || item.isWorkingDay();
+            LocalDate start = item.workDate();
+            LocalDate end = item.endDate() != null && !item.endDate().isBefore(start) ? item.endDate() : start;
+            int totalDays = (int) (ChronoUnit.DAYS.between(start, end) + 1);
+            boolean countsInNominal = item.countsInNominalWorkdays() != null ? item.countsInNominalWorkdays() : working;
+            BigDecimal excuseRate = item.excusePayRate() != null
+                    ? item.excusePayRate().setScale(2, RoundingMode.HALF_UP)
+                    : FULL_RATE;
+            boolean exemptLeave = item.exemptAnnualLeave() != null ? item.exemptAnnualLeave() : !working;
+            String otType = item.otDayType() != null && VALID_OT_DAY_TYPES.contains(item.otDayType().trim().toUpperCase())
+                    ? item.otDayType().trim().toUpperCase()
+                    : (working ? "WORKDAY" : "REST_DAY");
             String cleanReason = item.reason() != null && !item.reason().isBlank()
                     ? item.reason().trim()
-                    : "Lịch làm bù theo thông báo #" + policyId;
+                    : "Lịch điều chỉnh theo thông báo #" + policyId;
             toSave.add(CalendarException.builder()
                     .title(cleanReason)
                     .dayType(working ? CalendarExceptionDayType.COMPENSATORY_WORKDAY : CalendarExceptionDayType.COMPENSATORY_OFF)
-                    .startDate(item.workDate())
-                    .endDate(item.workDate())
-                    .totalDays(1)
+                    .startDate(start)
+                    .endDate(end)
+                    .totalDays(totalDays)
                     .payMultiplier(working ? FULL_RATE : BigDecimal.ZERO)
+                    .branchId(item.branchId())
+                    .departmentId(item.departmentId())
+                    .shiftId(item.shiftId())
                     .isWorkingDay(working)
-                    .countsInNominalWorkdays(working)
-                    .excusePayRate(FULL_RATE)
-                    .exemptAnnualLeave(!working)
-                    .otDayType(working ? "WORKDAY" : "REST_DAY")
+                    .overrideStartTime(working ? item.overrideStartTime() : null)
+                    .overrideEndTime(working ? item.overrideEndTime() : null)
+                    .countsInNominalWorkdays(countsInNominal)
+                    .excusePayRate(excuseRate)
+                    .exemptAnnualLeave(exemptLeave)
+                    .otDayType(otType)
+                    .waiveLate(Boolean.TRUE.equals(item.waiveLate()))
+                    .waiveEarlyLeave(Boolean.TRUE.equals(item.waiveEarlyLeave()))
+                    .allowRemoteWithoutGps(Boolean.TRUE.equals(item.allowRemoteWithoutGps()))
                     .isRecurringYearly(false)
                     .description("Đồng bộ theo xác nhận của HR từ thông báo #" + policyId)
                     .sourcePolicyId(policyId)
