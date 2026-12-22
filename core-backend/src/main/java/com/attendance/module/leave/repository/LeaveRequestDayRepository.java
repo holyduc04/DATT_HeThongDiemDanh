@@ -5,10 +5,13 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 
 public interface LeaveRequestDayRepository extends JpaRepository<LeaveRequestDay, Long> {
     List<LeaveRequestDay> findByLeaveRequestIdOrderByLeaveDate(Long leaveRequestId);
+
+    List<LeaveRequestDay> findByExemptedByExceptionIdIn(Collection<Long> exceptionIds);
 
     @Query("SELECT d FROM LeaveRequestDay d WHERE d.leaveRequest.id = :requestId AND d.leaveDate = :date")
     java.util.Optional<LeaveRequestDay> findByRequestAndDate(@Param("requestId") Long requestId, @Param("date") LocalDate date);

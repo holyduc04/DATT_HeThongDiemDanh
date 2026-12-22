@@ -189,13 +189,20 @@ public class TimesheetDraftService {
                 .collect(Collectors.groupingBy(schedule -> new EmployeeDateKey(
                         schedule.getUser().getId(), schedule.getScheduleDate().toLocalDate())));
         Set<EmployeeDateKey> approvedLeaveDates = new LinkedHashSet<>();
+        Map<EmployeeDateKey, String> approvedLeavePayTypeByDate = new HashMap<>();
         for (EmployeeRequest request : requests) {
             if (request.getRequestType() == EmployeeRequestType.LEAVE
                     && request.getStatus() == ApprovalStatus.APPROVED
                     && request.getUser() != null && request.getDays() != null) {
-                request.getDays().stream().map(day -> day.getLeaveDate()).filter(java.util.Objects::nonNull)
-                        .map(date -> new EmployeeDateKey(request.getUser().getId(), date))
-                        .forEach(approvedLeaveDates::add);
+                request.getDays().stream()
+                        .filter(day -> day.getLeaveDate() != null && Boolean.TRUE.equals(day.getCountsAgainstPeriod()))
+                        .forEach(day -> {
+                            EmployeeDateKey key = new EmployeeDateKey(request.getUser().getId(), day.getLeaveDate());
+                            approvedLeaveDates.add(key);
+                            if (day.getPayType() != null) {
+                                approvedLeavePayTypeByDate.putIfAbsent(key, day.getPayType());
+                            }
+                        });
             }
         }
         Map<ShiftKey, Attendance> attendance = attendanceRows.stream()
@@ -239,16 +246,25 @@ public class TimesheetDraftService {
                 continue;
             }
             if (!rule.isWorkingDay()) {
+                String leavePayTypeForDay = approvedLeavePayTypeByDate.get(new EmployeeDateKey(user.getId(), date));
                 EffectiveDayRuleService.ShiftEvaluation stopEval = effectiveDayRuleService.evaluateShift(
-                        date, shift, rule, null, null, false, null, null, null);
+                        date, shift, rule, null, null, false, leavePayTypeForDay, null, null);
                 daily.scheduledShifts++;
                 daily.scheduledMinutes += stopEval.standardMinutes();
-                daily.recordedShifts++;
-                daily.recordedMinutes += stopEval.paidMinutes();
-                daily.notes.add(stopEval.draftNote());
-                daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
-                        shiftId, shiftName, "MAIN", "EXCUSED_STOP_WORK",
-                        null, null, hours(stopEval.standardMinutes()), hours(stopEval.paidMinutes()), zeroHours, stopEval.draftNote()));
+                if ("PAID_LEAVE".equals(stopEval.outcomeStatus()) || "PAID_PERSONAL_LEAVE".equals(stopEval.outcomeStatus())) {
+                    daily.approvedLeaveShifts++;
+                    daily.recordedMinutes += stopEval.paidMinutes();
+                    daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
+                            shiftId, shiftName, "MAIN", "APPROVED_LEAVE",
+                            null, null, hours(stopEval.standardMinutes()), hours(stopEval.paidMinutes()), zeroHours, stopEval.draftNote()));
+                } else {
+                    daily.recordedShifts++;
+                    daily.recordedMinutes += stopEval.paidMinutes();
+                    daily.notes.add(stopEval.draftNote());
+                    daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
+                            shiftId, shiftName, "MAIN", "EXCUSED_STOP_WORK",
+                            null, null, hours(stopEval.standardMinutes()), hours(stopEval.paidMinutes()), zeroHours, stopEval.draftNote()));
+                }
                 continue;
             }
             long plannedMins = rule.baseMinutes();

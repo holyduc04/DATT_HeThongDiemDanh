@@ -1,4 +1,18 @@
 
+2026-12-22 ; Refactor & Fix - Kiến trúc Non-Destructive Overlay & Hoàn tác miễn trừ đơn nghỉ (`V122`)
+
+#### Mô tả:
+- **Không ghi đè phá hủy `leave_request_days.pay_type` & hỗ trợ hoàn tác nguyên trạng:**
+  - Tạo migration `V122__add_leave_exemption_tracking_columns.sql` (MySQL 8 idempotent) bổ sung cột `exempted_by_exception_id` (FK -> `calendar_exceptions.id`, `ON DELETE SET NULL`) trên `leave_request_days`; cập nhật `LeaveRequestDay.java` và `LeaveRequestDayRepository.java`.
+  - `PublicHolidayService.java` & `AnnouncementScheduleSyncService.java`: ngừng ghi đè `payType` gốc thành `"HOLIDAY_EXEMPT"` / `"SWAP_OFF_EXEMPT"`; giữ nguyên `payType` gốc (`PAID_ANNUAL`/`UNPAID`), chỉ đặt `countsAgainstPeriod = false` + `exemptedByExceptionId`, đồng thời lọc chặt theo phạm vi `branchId`/`departmentId`.
+  - `AnnouncementScheduleSyncService.java`: ngừng xóa ca nền `user_shift_schedules` vào ngày lễ/hoán đổi (coi `calendar_exceptions` là lớp phủ); khi `DEACTIVATE` thông báo tự khôi phục `countsAgainstPeriod = true` cho các ngày phép đã miễn trừ (chưa thuộc kỳ công khóa).
+- **Đối soát thống nhất giữa miễn trừ phép, bản ghi giả `APPROVED_LEAVE` và `StopWorkShiftStrategy`:**
+  - `DailyTimesheetSnapshotService.java` & `TimesheetDraftService.java`: chỉ lấy `LeaveRequestDay` còn hiệu lực (`countsAgainstPeriod == true`) và tự bỏ qua bản ghi giả `Attendance(APPROVED_LEAVE)` trên ngày lễ/hoán đổi đã miễn trừ (không còn chặn chốt công).
+  - `StopWorkShiftStrategy.java`: khi `exemptAnnualLeave = false`, giữ nguyên quyền lợi 100% của `PAID_ANNUAL`/`PAID_PERSONAL` nếu cao hơn mức ngừng việc (VD 70%), đồng thời vẫn nâng `UNPAID` (0%) lên mức ngừng việc (`EXCUSED_STOP_WORK`, `unpaidLeaveWorkday = false`).
+- **Kiểm thử:** tạo mới `NonDestructiveOverlayReconciliationTest.java` (3 test) và cập nhật `AnnouncementScheduleSyncServiceTest.java` (5 test); chạy toàn bộ 12 bộ test qua Docker Maven (`-o -DforkCount=0`): **68/68 PASS (`BUILD SUCCESS`)**.
+
+---
+
 2026-12-22 ; Refactor, Fix & Test - Gom `EffectiveDayRuleService.evaluateShift`, xóa `if/else` legacy, sửa 2 bug OT & mở rộng bộ test trọn tháng (`IL-131`)
 
 #### Mô tả:

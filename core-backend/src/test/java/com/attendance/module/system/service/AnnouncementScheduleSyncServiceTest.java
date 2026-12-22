@@ -155,18 +155,20 @@ class AnnouncementScheduleSyncServiceTest {
 
         var summary = syncService.syncReviewedAnnouncement(saved, req, User.builder().id(9L).build());
 
-        assertEquals(2, summary.getAutoShiftsRemoved());
+        // Non-Destructive Overlay: không xóa ca nền tự sinh, chỉ miễn trừ phép & bù ca làm bù Chủ Nhật
+        assertEquals(0, summary.getAutoShiftsRemoved());
         assertEquals(1, summary.getManualShiftConflicts());
         assertEquals(5, summary.getAutoShiftsCreated());
         assertEquals(1, summary.getLeaveDaysExempted());
         assertFalse(swapLeave.getCountsAgainstPeriod());
-        assertEquals("SWAP_OFF_EXEMPT", swapLeave.getPayType());
+        // payType gốc phải được giữ nguyên tuyệt đối (không ghi đè thành SWAP_OFF_EXEMPT)
+        assertEquals("PAID_ANNUAL", swapLeave.getPayType());
 
-        // Manual shift on 2027-01-01 must remain intact
-        Integer remainingManual = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM user_shift_schedules WHERE user_id = 2 AND schedule_date = '2027-01-01'",
+        // Cả ca nền tự sinh lẫn ca thủ công trên 2027-01-01 đều được giữ nguyên trong DB (overlay lúc đọc)
+        Integer remainingShifts = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_shift_schedules WHERE schedule_date = '2027-01-01'",
                 Integer.class);
-        assertEquals(1, remainingManual);
+        assertEquals(2, remainingShifts);
     }
 
     @Test
@@ -222,7 +224,14 @@ class AnnouncementScheduleSyncServiceTest {
                 .id(2L).title("Lễ tương lai").dayType(CalendarExceptionDayType.PUBLIC_HOLIDAY)
                 .startDate(future).endDate(future).status(AccountStatus.ACTIVE).sourcePolicyId(50L).build();
 
+        LeaveRequestDay exemptedDay = new LeaveRequestDay();
+        exemptedDay.setLeaveDate(future);
+        exemptedDay.setPayType("PAID_ANNUAL");
+        exemptedDay.setCountsAgainstPeriod(false);
+        exemptedDay.setExemptedByExceptionId(futureEx.getId());
+
         when(calendarRepo.findBySourcePolicyId(50L)).thenReturn(List.of(pastEx, futureEx));
+        when(leaveDayRepo.findByExemptedByExceptionIdIn(List.of(futureEx.getId()))).thenReturn(List.of(exemptedDay));
         when(workingDayService.isWorkingDay(future)).thenReturn(true);
         when(workingDayService.findActiveHoliday(future)).thenReturn(java.util.Optional.empty());
         when(defaultShiftService.assignDefaultShiftForActiveUsersOnDate(future, 1L)).thenReturn(3);
@@ -231,7 +240,11 @@ class AnnouncementScheduleSyncServiceTest {
         var summary = syncService.rollbackFutureUnlockedOnDeactivate(policy, User.builder().id(1L).build());
 
         verify(calendarRepo).deleteAll(List.of(futureEx));
+        assertTrue(exemptedDay.getCountsAgainstPeriod());
+        assertNull(exemptedDay.getExemptedByExceptionId());
+        assertEquals("PAID_ANNUAL", exemptedDay.getPayType());
         assertEquals(3, summary.getAutoShiftsCreated());
         assertTrue(summary.getWarnings().stream().anyMatch(w -> w.contains("Giữ nguyên lịch sử")));
+        assertTrue(summary.getWarnings().stream().anyMatch(w -> w.contains("khôi phục nguyên trạng 1 ngày nghỉ phép")));
     }
 }

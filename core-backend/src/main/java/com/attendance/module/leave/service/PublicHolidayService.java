@@ -151,14 +151,33 @@ public class PublicHolidayService {
         if (overlapping == null || overlapping.isEmpty()) {
             return 0;
         }
+        List<LeaveRequestDay> matched = new java.util.ArrayList<>();
         for (LeaveRequestDay day : overlapping) {
+            if (!matchesExceptionScope(day, holiday)) {
+                continue;
+            }
+            // Non-Destructive: giữ nguyên payType gốc, chỉ đánh dấu countsAgainstPeriod=false và gắn exemptedByExceptionId
             day.setCountsAgainstPeriod(false);
-            day.setPayType("HOLIDAY_EXEMPT");
+            day.setExemptedByExceptionId(holiday.getId());
+            matched.add(day);
         }
-        leaveRequestDayRepository.saveAll(overlapping);
-        log.info("Đã tự động miễn trừ và hoàn quỹ phép cho {} ngày nghỉ phép trùng ngày lễ '{}' ({} -> {})",
-                overlapping.size(), holiday.getTitle(), holiday.getStartDate(), holiday.getEndDate());
-        return overlapping.size();
+        if (matched.isEmpty()) {
+            return 0;
+        }
+        leaveRequestDayRepository.saveAll(matched);
+        log.info("Đã tự động miễn trừ (giữ nguyên payType gốc) và hoàn quỹ phép cho {} ngày nghỉ phép trùng ngày lễ '{}' ({} -> {})",
+                matched.size(), holiday.getTitle(), holiday.getStartDate(), holiday.getEndDate());
+        return matched.size();
+    }
+
+    private boolean matchesExceptionScope(LeaveRequestDay day, CalendarException exception) {
+        if (exception == null) return true;
+        if (day == null || day.getLeaveRequest() == null || day.getLeaveRequest().getUser() == null) {
+            return exception.getBranchId() == null && exception.getDepartmentId() == null;
+        }
+        com.attendance.module.auth.model.User u = day.getLeaveRequest().getUser();
+        Long branchId = u.getBranch() != null ? u.getBranch().getId() : null;
+        return exception.matchesScope(branchId, u.getDepartmentId(), null);
     }
 
     public record ReviewedHolidayItem(

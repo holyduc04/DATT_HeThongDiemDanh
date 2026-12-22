@@ -23,4 +23,6 @@ public class LeaveRequestDay {
     private Integer leaveYear;
     @Column(name = "counts_against_period", nullable = false)
     private Boolean countsAgainstPeriod = true;
+    @Column(name = "exempted_by_exception_id")
+    private Long exemptedByExceptionId;
 }

@@ -29,7 +29,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Điều phối xem trước (preview) và đồng bộ 2 chiều giữa thông báo/lịch ngoại lệ
@@ -303,6 +305,11 @@ public class AnnouncementScheduleSyncService {
         }
 
         if (!toDelete.isEmpty()) {
+            List<Long> deletedIds = toDelete.stream()
+                    .map(CalendarException::getId)
+                    .filter(Objects::nonNull)
+                    .toList();
+            restoreExemptedLeaveDays(deletedIds, warnings);
             calendarExceptionRepository.deleteAll(toDelete);
             reconcileCalendarEffects(
                     Set.of(), Set.of(), Set.of(),
@@ -315,7 +322,8 @@ public class AnnouncementScheduleSyncService {
     }
 
     /**
-     * Đồng bộ ca làm tự sinh và hoàn phép cho một bản ghi {@code CalendarException} được tạo/sửa thủ công.
+     * Đồng bộ ca làm tự sinh và hoàn phép (Non-Destructive) cho một bản ghi {@code CalendarException}
+     * được tạo/sửa thủ công, lọc đúng phạm vi chi nhánh/phòng ban của bản ghi đó.
      */
     @Transactional
     public void reconcileSingleException(CalendarException exception, Long actorId) {
@@ -324,14 +332,21 @@ public class AnnouncementScheduleSyncService {
             return;
         }
         Set<LocalDate> dates = expandRange(exception.getStartDate(), exception.getEndDate());
-        PolicyDTO.ScheduleSyncSummary summary = new PolicyDTO.ScheduleSyncSummary();
-        List<String> warnings = new ArrayList<>();
-        if (exception.isPublicHoliday()) {
-            reconcileCalendarEffects(dates, Set.of(), Set.of(), Set.of(), Set.of(), actorId, summary, warnings);
-        } else if (exception.isCompensatoryOff()) {
-            reconcileCalendarEffects(Set.of(), dates, Set.of(), Set.of(), Set.of(), actorId, summary, warnings);
-        } else if (exception.isCompensatoryWorkday()) {
-            reconcileCalendarEffects(Set.of(), Set.of(), dates, Set.of(), Set.of(), actorId, summary, warnings);
+        List<LocalDate> lockedDates = findLockedDates(dates);
+        Set<LocalDate> lockedSet = new LinkedHashSet<>(lockedDates);
+        if (Boolean.TRUE.equals(exception.getExemptAnnualLeave())
+                || exception.isPublicHoliday()
+                || exception.isCompensatoryOff()) {
+            for (LocalDate d : dates) {
+                if (lockedSet.contains(d)) continue;
+                exemptLeaveDaysOnDate(d, exception);
+            }
+        }
+        if (Boolean.TRUE.equals(exception.getIsWorkingDay()) && defaultShiftScheduleService != null) {
+            for (LocalDate d : dates) {
+                if (lockedSet.contains(d)) continue;
+                defaultShiftScheduleService.assignDefaultShiftForActiveUsersOnDate(d, actorId);
+            }
         }
     }
 
@@ -366,15 +381,13 @@ public class AnnouncementScheduleSyncService {
 
         for (LocalDate d : holidayDates) {
             if (lockedSet.contains(d)) continue;
-            exemptedLeave += exemptLeaveDaysOnDate(d, "HOLIDAY_EXEMPT");
-            removedAuto += deleteAutoShiftsWithoutAttendance(d);
+            exemptedLeave += exemptLeaveDaysOnDate(d, null);
             manualConflicts += countManualShifts(d);
         }
 
         for (LocalDate d : compOffDates) {
             if (lockedSet.contains(d)) continue;
-            exemptedLeave += exemptLeaveDaysOnDate(d, "SWAP_OFF_EXEMPT");
-            removedAuto += deleteAutoShiftsWithoutAttendance(d);
+            exemptedLeave += exemptLeaveDaysOnDate(d, null);
             manualConflicts += countManualShifts(d);
         }
 
@@ -557,16 +570,68 @@ public class AnnouncementScheduleSyncService {
         return days != null ? days.size() : 0;
     }
 
-    private int exemptLeaveDaysOnDate(LocalDate date, String payType) {
+    /**
+     * Non-Destructive: KHÔNG ghi đè {@code payType} gốc của {@code LeaveRequestDay}.
+     * Chỉ đánh dấu {@code countsAgainstPeriod = false} và gắn {@code exemptedByExceptionId}
+     * (lọc chặt theo phạm vi {@code branchId}/{@code departmentId} nếu có) để có thể hoàn tác nguyên trạng.
+     */
+    private int exemptLeaveDaysOnDate(LocalDate date, CalendarException sourceException) {
         if (leaveRequestDayRepository == null) return 0;
         List<LeaveRequestDay> overlapping = leaveRequestDayRepository.findActiveDaysBetween(date, date);
         if (overlapping == null || overlapping.isEmpty()) return 0;
+        List<LeaveRequestDay> matched = new ArrayList<>();
         for (LeaveRequestDay day : overlapping) {
+            if (sourceException != null && !matchesExceptionScope(day, sourceException)) {
+                continue;
+            }
             day.setCountsAgainstPeriod(false);
-            day.setPayType(payType);
+            if (sourceException != null && sourceException.getId() != null) {
+                day.setExemptedByExceptionId(sourceException.getId());
+            }
+            matched.add(day);
         }
-        leaveRequestDayRepository.saveAll(overlapping);
-        return overlapping.size();
+        if (matched.isEmpty()) return 0;
+        leaveRequestDayRepository.saveAll(matched);
+        return matched.size();
+    }
+
+    private boolean matchesExceptionScope(LeaveRequestDay day, CalendarException exception) {
+        if (exception == null) return true;
+        if (day == null || day.getLeaveRequest() == null || day.getLeaveRequest().getUser() == null) {
+            return exception.getBranchId() == null && exception.getDepartmentId() == null;
+        }
+        User u = day.getLeaveRequest().getUser();
+        Long branchId = u.getBranch() != null ? u.getBranch().getId() : null;
+        return exception.matchesScope(branchId, u.getDepartmentId(), null);
+    }
+
+    private int restoreExemptedLeaveDays(List<Long> deletedExceptionIds, List<String> warnings) {
+        if (leaveRequestDayRepository == null || deletedExceptionIds == null || deletedExceptionIds.isEmpty()) {
+            return 0;
+        }
+        List<LeaveRequestDay> exempted = leaveRequestDayRepository.findByExemptedByExceptionIdIn(deletedExceptionIds);
+        if (exempted == null || exempted.isEmpty()) {
+            return 0;
+        }
+        Set<LocalDate> candidateDates = exempted.stream()
+                .map(LeaveRequestDay::getLeaveDate)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<LocalDate> lockedSet = new LinkedHashSet<>(findLockedDates(candidateDates));
+        List<LeaveRequestDay> toRestore = new ArrayList<>();
+        for (LeaveRequestDay day : exempted) {
+            if (day.getLeaveDate() != null && lockedSet.contains(day.getLeaveDate())) {
+                continue;
+            }
+            day.setCountsAgainstPeriod(true);
+            day.setExemptedByExceptionId(null);
+            toRestore.add(day);
+        }
+        if (!toRestore.isEmpty()) {
+            leaveRequestDayRepository.saveAll(toRestore);
+            warnings.add("Đã khôi phục nguyên trạng " + toRestore.size() + " ngày nghỉ phép trước đó được miễn trừ.");
+        }
+        return toRestore.size();
     }
 
     private Set<LocalDate> intersect(Set<LocalDate> a, Set<LocalDate> b) {

@@ -22,12 +22,25 @@ public class StopWorkShiftStrategy implements ShiftDayStrategy {
     public ShiftEvaluation evaluate(ShiftDayEvaluationContext context) {
         EffectiveDayRule rule = context.rule();
         long base = rule.baseMinutes();
-        long paid = context.ruleService().calculatePaidMinutes(rule, 0L);
+        long stopWorkPaid = context.ruleService().calculatePaidMinutes(rule, 0L);
+
+        // Nếu chính sách ngừng việc KHÔNG miễn trừ phép năm (exemptAnnualLeave=false) và nhân viên
+        // đã có đơn phép hưởng 100% cao hơn mức ngừng việc (VD 70%), giữ nguyên quyền lợi 100% của đơn phép.
+        String leavePayType = context.leavePayType();
+        if (!rule.exemptAnnualLeave() && leavePayType != null && base > stopWorkPaid) {
+            if ("PAID_ANNUAL".equals(leavePayType)) {
+                return new ShiftEvaluation(base, 0L, base, 0L, 0, 0, "PAID_LEAVE", "Nghỉ phép đã duyệt");
+            }
+            if ("PAID_PERSONAL".equals(leavePayType)) {
+                return new ShiftEvaluation(base, 0L, base, 0L, 0, 0, "PAID_PERSONAL_LEAVE", "Nghỉ phép đã duyệt");
+            }
+        }
+
         return new ShiftEvaluation(
                 base,
                 0L,
-                paid,
-                Math.max(0L, base - paid),
+                stopWorkPaid,
+                Math.max(0L, base - stopWorkPaid),
                 0,
                 0,
                 "EXCUSED_STOP_WORK",
