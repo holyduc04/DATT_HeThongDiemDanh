@@ -13,6 +13,7 @@ import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.repository.CalendarExceptionRepository;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
+import com.attendance.module.leave.service.EffectiveDayRuleService;
 import com.attendance.module.leave.service.WorkingDayService;
 import com.attendance.module.payroll.repository.EmploymentProfileRepository;
 import com.attendance.module.schedule.model.Shift;
@@ -54,14 +55,25 @@ class TimesheetDraftServiceTest {
     @Mock private WorkingDayService workingDayService;
     @Mock private EmployeeRequestRepository employeeRequestRepository;
     @Mock private ShiftRepository shiftRepository;
-    @InjectMocks private TimesheetDraftService draftService;
+    private TimesheetDraftService draftService;
 
     @BeforeEach
     void setUp() {
+        EffectiveDayRuleService effectiveDayRuleService = new EffectiveDayRuleService(calendarExceptionRepository, workingDayService);
+        draftService = new TimesheetDraftService(
+                scheduleRepository,
+                attendanceRepository,
+                userRepository,
+                employmentProfileRepository,
+                calendarExceptionRepository,
+                workingDayService,
+                effectiveDayRuleService
+        );
         ReflectionTestUtils.setField(draftService, "employeeRequestRepository", employeeRequestRepository);
         ReflectionTestUtils.setField(draftService, "shiftRepository", shiftRepository);
         lenient().when(employmentProfileRepository.findAll()).thenReturn(List.of());
         lenient().when(calendarExceptionRepository.findAllByOrderByStartDateAsc()).thenReturn(List.of());
+        lenient().when(workingDayService.isWorkingDay(any(LocalDate.class))).thenReturn(true);
         lenient().when(workingDayService.isEffectiveWorkingDay(any(LocalDate.class))).thenReturn(true);
         lenient().when(employeeRequestRepository.findOverlappingPeriod(any(), any(), any())).thenReturn(List.of());
     }

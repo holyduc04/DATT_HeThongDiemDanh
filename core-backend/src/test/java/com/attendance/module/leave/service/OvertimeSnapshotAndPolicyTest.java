@@ -93,9 +93,9 @@ class OvertimeSnapshotAndPolicyTest {
 
             EmployeeRequest approvedOt = buildOtRequest(801L, workDate, 1L, startOt, endOt);
 
-            when(policyService.resolve(eq(workDate), eq("NIGHT")))
+            when(policyService.resolve(any(User.class), eq(workDate), eq("NIGHT")))
                     .thenReturn(new OvertimePolicyService.Rate(1L, "WORKDAY", "NIGHT", BigDecimal.valueOf(2.0)));
-            when(policyService.resolve(eq(workDate.plusDays(1)), eq("NIGHT")))
+            when(policyService.resolve(any(User.class), eq(workDate.plusDays(1)), eq("NIGHT")))
                     .thenReturn(new OvertimePolicyService.Rate(2L, "WORKDAY", "NIGHT", BigDecimal.valueOf(2.0)));
 
             List<OvertimeSnapshotService.Slice> slices = overtimeSnapshotService.capture(
@@ -144,9 +144,9 @@ class OvertimeSnapshotAndPolicyTest {
 
             EmployeeRequest approvedOt = buildOtRequest(802L, workDate, 1L, startOt, endOt);
 
-            when(policyService.resolve(eq(workDate), eq("DAY")))
+            when(policyService.resolve(any(User.class), eq(workDate), eq("DAY")))
                     .thenReturn(new OvertimePolicyService.Rate(10L, "WORKDAY", "DAY", BigDecimal.valueOf(1.5)));
-            when(policyService.resolve(eq(workDate), eq("NIGHT")))
+            when(policyService.resolve(any(User.class), eq(workDate), eq("NIGHT")))
                     .thenReturn(new OvertimePolicyService.Rate(11L, "WORKDAY", "NIGHT", BigDecimal.valueOf(2.0)));
 
             List<OvertimeSnapshotService.Slice> slices = overtimeSnapshotService.capture(
@@ -196,9 +196,9 @@ class OvertimeSnapshotAndPolicyTest {
 
             EmployeeRequest approvedOt = buildOtRequest(803L, workDate, 2L, startOt, endOt);
 
-            when(policyService.resolve(eq(workDate), eq("NIGHT")))
+            when(policyService.resolve(any(User.class), eq(workDate), eq("NIGHT")))
                     .thenReturn(new OvertimePolicyService.Rate(21L, "WORKDAY", "NIGHT", BigDecimal.valueOf(2.0)));
-            when(policyService.resolve(eq(workDate), eq("DAY")))
+            when(policyService.resolve(any(User.class), eq(workDate), eq("DAY")))
                     .thenReturn(new OvertimePolicyService.Rate(22L, "WORKDAY", "DAY", BigDecimal.valueOf(1.5)));
 
             List<OvertimeSnapshotService.Slice> slices = overtimeSnapshotService.capture(
@@ -233,7 +233,7 @@ class OvertimeSnapshotAndPolicyTest {
                     LocalDateTime.of(2026, 11, 10, 22, 0),
                     LocalDateTime.of(2026, 11, 10, 23, 0)); // Chỉ có 60 phút
 
-            when(policyService.resolve(any(), any()))
+            when(policyService.resolve(any(), any(), any()))
                     .thenReturn(new OvertimePolicyService.Rate(1L, "WORKDAY", "NIGHT", BigDecimal.valueOf(2.0)));
 
             assertThatThrownBy(() -> overtimeSnapshotService.capture(
@@ -268,7 +268,7 @@ class OvertimeSnapshotAndPolicyTest {
                     LocalDateTime.of(2026, 11, 10, 22, 30), // Chồng 30 phút
                     LocalDateTime.of(2026, 11, 10, 23, 30));
 
-            when(policyService.resolve(any(), any()))
+            when(policyService.resolve(any(), any(), any()))
                     .thenReturn(new OvertimePolicyService.Rate(1L, "WORKDAY", "NIGHT", BigDecimal.valueOf(2.0)));
 
             assertThatThrownBy(() -> overtimeSnapshotService.capture(
@@ -298,7 +298,7 @@ class OvertimeSnapshotAndPolicyTest {
 
             EmployeeRequest approvedOt = buildOtRequest(807L, anchorDate, 1L, startOt, endOt);
 
-            when(policyService.resolve(any(LocalDate.class), anyString()))
+            when(policyService.resolve(any(User.class), any(LocalDate.class), anyString()))
                     .thenReturn(new OvertimePolicyService.Rate(99L, "WORKDAY", "NIGHT", BigDecimal.valueOf(2.0)));
 
             // Bảng công cũ đã ghi nhận overtime_hours > 0 nhưng chưa có timesheet_overtime_segments

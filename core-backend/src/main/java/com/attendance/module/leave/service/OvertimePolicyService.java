@@ -4,6 +4,7 @@ import com.attendance.enums.AccountStatus;
 import com.attendance.enums.CalendarExceptionDayType;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
+import com.attendance.module.auth.model.User;
 import com.attendance.module.leave.model.CalendarException;
 import com.attendance.module.leave.repository.CalendarExceptionRepository;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,9 @@ public class OvertimePolicyService {
     private final JdbcTemplate jdbc;
     private final CalendarExceptionRepository calendarExceptionRepository;
     private final WorkingDayService workingDayService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private EffectiveDayRuleService effectiveDayRuleService;
 
     public record Rate(long id, String dayType, String timeBand, BigDecimal multiplier) { }
 
@@ -73,6 +77,20 @@ public class OvertimePolicyService {
         return workingDayService.isWorkingDay(date) ? "WORKDAY" : "REST_DAY";
     }
 
+    public String dayType(User user, LocalDate date) {
+        if (effectiveDayRuleService != null) {
+            return effectiveDayRuleService.resolve(user, date, null).otDayType();
+        }
+        return dayType(date);
+    }
+
+    public String dayType(Long branchId, Long departmentId, LocalDate date) {
+        if (effectiveDayRuleService != null) {
+            return effectiveDayRuleService.resolve(branchId, departmentId, date, null).otDayType();
+        }
+        return dayType(date);
+    }
+
     private boolean applies(CalendarException holiday, LocalDate date) {
         return holiday != null && holiday.isPublicHoliday() && holiday.matchesDate(date);
     }
@@ -82,10 +100,21 @@ public class OvertimePolicyService {
     }
 
     public Rate resolve(LocalDate date, String timeBand) {
+        return resolveByDayType(date, dayType(date), timeBand);
+    }
+
+    public Rate resolve(User user, LocalDate date, String timeBand) {
+        return resolveByDayType(date, dayType(user, date), timeBand);
+    }
+
+    public Rate resolve(Long branchId, Long departmentId, LocalDate date, String timeBand) {
+        return resolveByDayType(date, dayType(branchId, departmentId, date), timeBand);
+    }
+
+    private Rate resolveByDayType(LocalDate date, String type, String timeBand) {
         if (timeBand == null || !List.of("DAY", "NIGHT").contains(timeBand)) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Khung giờ tăng ca không hợp lệ");
         }
-        String type = dayType(date);
         List<Rate> rates = jdbc.query("""
                 SELECT id, day_type, time_band, multiplier FROM overtime_rate_policies
                 WHERE day_type = ? AND time_band = ? AND effective_from <= ?

@@ -48,6 +48,9 @@ public class ScheduleController {
     private com.attendance.module.leave.service.WorkingDayService workingDayService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.leave.service.EffectiveDayRuleService effectiveDayRuleService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.leave.repository.LeaveRequestDayRepository leaveRequestDayRepository;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -113,6 +116,16 @@ public class ScheduleController {
                     sh.put("shiftName", s.getShift().getShiftName());
                     sh.put("startTime", s.getShift().getStartTime() != null ? s.getShift().getStartTime().toString().substring(0, 5) : "");
                     sh.put("endTime", s.getShift().getEndTime() != null ? s.getShift().getEndTime().toString().substring(0, 5) : "");
+                    if (effectiveDayRuleService != null) {
+                        var shiftRule = effectiveDayRuleService.resolve(currentUser, cur, s.getShift());
+                        if (shiftRule.isWorkingDay() && shiftRule.effectiveStart() != null && shiftRule.effectiveEnd() != null) {
+                            sh.put("effectiveStartTime", shiftRule.effectiveStart().format(hmFmt));
+                            sh.put("effectiveEndTime", shiftRule.effectiveEnd().format(hmFmt));
+                        }
+                        sh.put("allowRemoteWithoutGps", shiftRule.allowRemoteWithoutGps());
+                        sh.put("waiveLate", shiftRule.waiveLate());
+                        sh.put("waiveEarlyLeave", shiftRule.waiveEarlyLeave());
+                    }
                     sh.put("isOvertime", false);
                     sh.put("note", s.getNote());
                     shifts.add(sh);
@@ -157,6 +170,47 @@ public class ScheduleController {
                 row.put("dayStatus", shifts.isEmpty() ? "WEEKLY_REST" : "ASSIGNED_WORKDAY");
                 row.put("isDayOff", shifts.isEmpty());
                 row.put("label", shifts.isEmpty() ? "Ngày nghỉ" : "Ngày làm việc");
+            }
+            if (effectiveDayRuleService != null) {
+                Shift primaryShift = !dayList.isEmpty() ? dayList.get(0).getShift() : null;
+                var rule = effectiveDayRuleService.resolve(currentUser, cur, primaryShift);
+                boolean hasTimeOverride = primaryShift != null
+                        && rule.isWorkingDay()
+                        && rule.effectiveStart() != null
+                        && rule.effectiveEnd() != null
+                        && (!rule.effectiveStart().equals(primaryShift.getStartTime())
+                        || !rule.effectiveEnd().equals(primaryShift.getEndTime()));
+                if (rule.effectiveStart() != null) {
+                    row.put("effectiveStartTime", rule.effectiveStart().format(hmFmt));
+                }
+                if (rule.effectiveEnd() != null) {
+                    row.put("effectiveEndTime", rule.effectiveEnd().format(hmFmt));
+                }
+                row.put("allowRemoteWithoutGps", rule.allowRemoteWithoutGps());
+                row.put("waiveLate", rule.waiveLate());
+                row.put("waiveEarlyLeave", rule.waiveEarlyLeave());
+
+                List<String> extraNotes = new java.util.ArrayList<>();
+                String existingNote = row.get("note") != null ? row.get("note").toString() : "";
+                if (rule.title() != null && !rule.title().isBlank() && !existingNote.contains(rule.title())) {
+                    extraNotes.add(rule.title());
+                }
+                if (hasTimeOverride) {
+                    extraNotes.add("Giờ hiệu lực: " + rule.effectiveStart().format(hmFmt) + " - " + rule.effectiveEnd().format(hmFmt));
+                }
+                if (rule.allowRemoteWithoutGps()) {
+                    extraNotes.add("Cho phép chấm công không cần GPS");
+                }
+                if (rule.waiveLate()) {
+                    extraNotes.add("Miễn phạt đi muộn");
+                }
+                if (rule.waiveEarlyLeave()) {
+                    extraNotes.add("Miễn phạt về sớm");
+                }
+                if (!extraNotes.isEmpty()) {
+                    String appended = String.join("; ", extraNotes);
+                    row.put("note", existingNote.isBlank() ? appended : existingNote + " | " + appended);
+                }
             }
             row.put("shifts", shifts);
             days.add(row);

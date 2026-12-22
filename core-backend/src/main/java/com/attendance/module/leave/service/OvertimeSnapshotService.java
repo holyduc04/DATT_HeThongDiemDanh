@@ -95,7 +95,7 @@ public class OvertimeSnapshotService {
                     if (!date.isBefore(first) && !date.isAfter(last)) {
                         if (anchor.isBefore(first)) carriesIntoPeriod = true;
                         String band = night ? "NIGHT" : "DAY";
-                        OvertimePolicyService.Rate rate = policyService.resolve(date, band);
+                        OvertimePolicyService.Rate rate = policyService.resolve(attendance.getUser(), date, band);
                         captured.add(new Slice(attendance.getUser().getId(), date, anchor,
                                 entry.request.getId(), attendance.getId(), start, sliceEnd, minutes,
                                 rate.dayType(), band, rate.id()));

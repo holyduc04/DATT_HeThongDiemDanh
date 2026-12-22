@@ -69,6 +69,9 @@ public class CheckInController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.attendance.verification.VerificationNotifier verificationNotifier;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.leave.service.EffectiveDayRuleService effectiveDayRuleService;
+
     @PostMapping("/presign-frames")
     public ResponseEntity<ApiResponse<Map<String, Object>>> presignVerificationFrames(
             @RequestBody(required = false) Map<String, Object> payload) {
@@ -124,7 +127,8 @@ public class CheckInController {
         }
         User user = authenticatedUserService.getCurrentUser();
         Map<String, String> gps = extractGps(payload);
-        String gpsError = validateLocationForUser(user, gps, clientIp, "Check-in");
+        Long syncShiftId = payload.get("shiftId") == null ? null : Long.valueOf(payload.get("shiftId").toString());
+        String gpsError = validateLocationForUser(user, syncShiftId, gps, clientIp, "Check-in");
         if (gpsError != null) {
             throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
         }
@@ -227,7 +231,8 @@ public class CheckInController {
         }
         User user = authenticatedUserService.getCurrentUser();
         Map<String, String> gpsOut = extractGps(payload);
-        String gpsError = validateLocationForUser(user, gpsOut, clientIp, "Check-out");
+        Long syncOutShiftId = payload.get("shiftId") == null ? null : Long.valueOf(payload.get("shiftId").toString());
+        String gpsError = validateLocationForUser(user, syncOutShiftId, gpsOut, clientIp, "Check-out");
         if (gpsError != null) {
             throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
         }
@@ -473,6 +478,13 @@ public class CheckInController {
      * LocationService).
      */
     private String validateLocationForUser(User user, Map<String, String> gps, String clientIp, String actionName) {
+        return validateLocationForUser(user, null, gps, clientIp, actionName);
+    }
+
+    private String validateLocationForUser(User user, Long shiftId, Map<String, String> gps, String clientIp, String actionName) {
+        if (isRemoteWithoutGpsAllowed(user, shiftId)) {
+            return null;
+        }
         if (user != null
                 && user.getBranch() != null
                 && user.getBranch().getLatitude() != null
@@ -480,6 +492,20 @@ public class CheckInController {
             return locationService.validateBranchLocation(user.getBranch(), gps, clientIp, actionName);
         }
         return locationService.validateGps(gps, actionName);
+    }
+
+    private boolean isRemoteWithoutGpsAllowed(User user, Long shiftId) {
+        if (effectiveDayRuleService == null || user == null) {
+            return false;
+        }
+        java.time.LocalDate today = java.time.LocalDate.now();
+        Shift shift = null;
+        try {
+            shift = attendanceService.getScheduledShift(user, java.sql.Date.valueOf(today), shiftId);
+        } catch (Exception ignored) {
+            // Fallback về quy tắc cấp ngày/chi nhánh khi chưa phân giải được ca cụ thể
+        }
+        return effectiveDayRuleService.resolve(user, today, shift).allowRemoteWithoutGps();
     }
 
     private String extractClientIp(jakarta.servlet.http.HttpServletRequest request) {

@@ -1,4 +1,13 @@
 
+2026-12-21 ; Feat - Đợt A (`IL-131`): Triển khai tầng `EffectiveDayRule` (`V121`) và nối đồng bộ Timesheet, Chấm công/GPS, Lịch làm, Báo cáo & Scheduler
+
+#### Mô tả:
+- `core-backend`: bổ sung migration `V121__extend_calendar_exceptions_with_composable_rules.sql`, `EffectiveDayRuleService` (tổ hợp quy tắc theo chi nhánh/phòng ban/ca, không tạo enum mới, bảo vệ ca đêm, `provenanceSignature()` V62), nối đồng bộ `DailyTimesheetSnapshotService`, `TimesheetDraftService`, `OvertimePolicyService`, `AttendanceService`, `CheckInController`, `AttendanceIntakeService`, `ScheduleController`, `ReportController`, `ReportService` và `AttendanceScheduler`; giữ nguyên 100% công thức `PayrollWorkflowService.java`.
+- Kiểm thử: bổ sung `EffectiveDayRuleServiceTest` (9/9) và `EffectiveDayRuleTimesheetTest` (4/4); xác minh tổng hợp qua Docker Maven (`-o -DforkCount=0`) đạt **61/61 PASS (`BUILD SUCCESS`)**.
+- `.agent/ISSUE_LOOP/issue-log.md`: cập nhật kết quả Đợt A và xác minh Maven test vào mục `IL-131`.
+
+---
+
 2026-12-21 ; Refactor & Feat - Xử lý Giai đoạn 1 `IL-131` (bỏ 100% regex hardcode, Preview/Chỉnh sửa/Nhập tay & đồng bộ 2 chiều Thông báo) và lưu nghiên cứu Odoo/Frappe
 
 #### Mô tả:

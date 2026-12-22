@@ -11,7 +11,9 @@ import org.hibernate.annotations.UpdateTimestamp;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.MonthDay;
+import java.util.Objects;
 
 @Entity
 @Table(name = "calendar_exceptions")
@@ -59,6 +61,53 @@ public class CalendarException {
     @Column(name = "source_policy_id")
     private Long sourcePolicyId;
 
+    @Column(name = "branch_id")
+    private Long branchId;
+
+    @Column(name = "department_id")
+    private Long departmentId;
+
+    @Column(name = "shift_id")
+    private Long shiftId;
+
+    @Builder.Default
+    @Column(name = "is_working_day", nullable = false)
+    private Boolean isWorkingDay = false;
+
+    @Column(name = "override_start_time")
+    private LocalTime overrideStartTime;
+
+    @Column(name = "override_end_time")
+    private LocalTime overrideEndTime;
+
+    @Builder.Default
+    @Column(name = "counts_in_nominal_workdays", nullable = false)
+    private Boolean countsInNominalWorkdays = false;
+
+    @Builder.Default
+    @Column(name = "excuse_pay_rate", nullable = false, precision = 4, scale = 2)
+    private BigDecimal excusePayRate = new BigDecimal("1.00");
+
+    @Builder.Default
+    @Column(name = "exempt_annual_leave", nullable = false)
+    private Boolean exemptAnnualLeave = false;
+
+    @Builder.Default
+    @Column(name = "ot_day_type", nullable = false, length = 20)
+    private String otDayType = "WORKDAY";
+
+    @Builder.Default
+    @Column(name = "waive_late", nullable = false)
+    private Boolean waiveLate = false;
+
+    @Builder.Default
+    @Column(name = "waive_early_leave", nullable = false)
+    private Boolean waiveEarlyLeave = false;
+
+    @Builder.Default
+    @Column(name = "allow_remote_without_gps", nullable = false)
+    private Boolean allowRemoteWithoutGps = false;
+
     @Builder.Default
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
@@ -103,5 +152,40 @@ public class CalendarException {
                     : val.compareTo(start) >= 0 || val.compareTo(end) <= 0;
         }
         return !date.isBefore(startDate) && !date.isAfter(endDate);
+    }
+
+    /**
+     * Kiểm tra phạm vi áp dụng của bản ghi có khớp với (branchId, departmentId, shiftId) hay không.
+     * Trường null trên bản ghi nghĩa là áp dụng rộng cho mọi giá trị ở chiều đó.
+     */
+    public boolean matchesScope(Long targetBranchId, Long targetDepartmentId, Long targetShiftId) {
+        if (this.branchId != null && !Objects.equals(this.branchId, targetBranchId)) {
+            return false;
+        }
+        if (this.departmentId != null && !Objects.equals(this.departmentId, targetDepartmentId)) {
+            return false;
+        }
+        if (this.shiftId != null && !Objects.equals(this.shiftId, targetShiftId)) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Điểm đặc hiệu phạm vi để giải xung đột khi nhiều ngoại lệ cùng phủ một ngày:
+     * shiftId (+4), departmentId (+2), branchId (+1), toàn công ty (0).
+     */
+    public int specificityScore() {
+        int score = 0;
+        if (this.shiftId != null) {
+            score += 4;
+        }
+        if (this.departmentId != null) {
+            score += 2;
+        }
+        if (this.branchId != null) {
+            score += 1;
+        }
+        return score;
     }
 }

@@ -1,0 +1,584 @@
+package com.attendance.module.leave.service;
+
+import com.attendance.module.auth.model.User;
+import com.attendance.module.leave.model.CalendarException;
+import com.attendance.module.leave.repository.CalendarExceptionRepository;
+import com.attendance.module.leave.service.strategy.DayOffShiftStrategy;
+import com.attendance.module.leave.service.strategy.ShiftDayEvaluationContext;
+import com.attendance.module.leave.service.strategy.ShiftDayStrategy;
+import com.attendance.module.leave.service.strategy.StopWorkShiftStrategy;
+import com.attendance.module.leave.service.strategy.WorkingDayShiftStrategy;
+import com.attendance.module.schedule.model.Shift;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Tầng nền tảng phân giải quy tắc ngày & khung giờ hiệu lực (EffectiveDayRule) cho từng nhân sự/phạm vi.
+ *
+ * <p>Kết hợp bảng {@code calendar_exceptions} (có phạm vi chi nhánh/phòng ban/ca, quy tắc giờ hiệu lực,
+ * tỷ lệ hưởng lương phần miễn trừ, loại ngày tăng ca và các cờ miễn phạt) với lịch làm việc tiêu chuẩn
+ * từ {@link WorkingDayService}.</p>
+ */
+@Service
+public class EffectiveDayRuleService {
+
+    private static final BigDecimal DEFAULT_EXCUSE_PAY_RATE = new BigDecimal("1.00");
+    private static final BigDecimal ZERO_PAY_RATE = new BigDecimal("0.00");
+    private static final Set<String> VALID_OT_DAY_TYPES = Set.of("WORKDAY", "REST_DAY", "HOLIDAY");
+    private static final long MINUTES_PER_DAY = 24L * 60L;
+    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
+
+    private final CalendarExceptionRepository calendarExceptionRepository;
+    private final WorkingDayService workingDayService;
+    private final List<ShiftDayStrategy> shiftDayStrategies;
+
+    @Autowired
+    public EffectiveDayRuleService(
+            CalendarExceptionRepository calendarExceptionRepository,
+            WorkingDayService workingDayService,
+            List<ShiftDayStrategy> shiftDayStrategies
+    ) {
+        this.calendarExceptionRepository = calendarExceptionRepository;
+        this.workingDayService = workingDayService;
+        this.shiftDayStrategies = (shiftDayStrategies == null || shiftDayStrategies.isEmpty())
+                ? defaultStrategies()
+                : List.copyOf(shiftDayStrategies);
+    }
+
+    public EffectiveDayRuleService(
+            CalendarExceptionRepository calendarExceptionRepository,
+            WorkingDayService workingDayService
+    ) {
+        this(calendarExceptionRepository, workingDayService, defaultStrategies());
+    }
+
+    private static List<ShiftDayStrategy> defaultStrategies() {
+        return List.of(
+                new DayOffShiftStrategy(),
+                new StopWorkShiftStrategy(),
+                new WorkingDayShiftStrategy()
+        );
+    }
+
+    /**
+     * Kết quả phân giải quy tắc hiệu lực cho một ngày cụ thể.
+     */
+    public record EffectiveDayRule(
+            Long exceptionId,
+            String title,
+            boolean isWorkingDay,
+            boolean countsInNominalWorkdays,
+            LocalTime effectiveStart,
+            LocalTime effectiveEnd,
+            long baseMinutes,
+            long requiredMinutes,
+            long excusedMinutes,
+            BigDecimal excusePayRate,
+            boolean exemptAnnualLeave,
+            String otDayType,
+            boolean waiveLate,
+            boolean waiveEarlyLeave,
+            boolean allowRemoteWithoutGps
+    ) {
+        /**
+         * Chuỗi chữ ký nguồn gốc ổn định để đưa vào hash bản chụp chấm công (V62).
+         */
+        public String provenanceSignature() {
+            return String.join("|",
+                    exceptionId == null ? "NONE" : String.valueOf(exceptionId),
+                    String.valueOf(isWorkingDay),
+                    String.valueOf(countsInNominalWorkdays),
+                    effectiveStart == null ? "NONE" : effectiveStart.toString(),
+                    effectiveEnd == null ? "NONE" : effectiveEnd.toString(),
+                    excusePayRate == null ? "1.00" : excusePayRate.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                    otDayType == null ? "WORKDAY" : otDayType,
+                    String.valueOf(waiveLate),
+                    String.valueOf(waiveEarlyLeave),
+                    String.valueOf(allowRemoteWithoutGps)
+            );
+        }
+    }
+
+    /**
+     * Kết quả đánh giá công chuẩn, công hưởng lương và đi muộn/về sớm của 1 ca trong 1 ngày.
+     * Nguồn sự thật duy nhất dùng chung cho cả {@code DailyTimesheetSnapshotService} và {@code TimesheetDraftService}.
+     */
+    public record ShiftEvaluation(
+            long standardMinutes,
+            long actualMinutes,
+            long paidMinutes,
+            long unpaidMinutes,
+            int lateMinutes,
+            int earlyMinutes,
+            String outcomeStatus,
+            String draftNote
+    ) {
+    }
+
+    /**
+     * Đánh giá thống nhất 1 ca làm việc trong ngày bằng Strategy Pattern ({@link ShiftDayStrategy}).
+     */
+    public ShiftEvaluation evaluateShift(
+            LocalDate date,
+            Shift shift,
+            EffectiveDayRule rule,
+            LocalDateTime checkIn,
+            LocalDateTime checkOut,
+            boolean absent,
+            String leavePayType,
+            Boolean leaveIsPaid,
+            BigDecimal leaveSalaryRate
+    ) {
+        ShiftDayEvaluationContext context = new ShiftDayEvaluationContext(
+                date, shift, rule, checkIn, checkOut, absent, leavePayType, leaveIsPaid, leaveSalaryRate, this);
+        return shiftDayStrategies.stream()
+                .filter(strategy -> strategy.supports(rule))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("Không tìm thấy ShiftDayStrategy phù hợp cho rule: " + rule))
+                .evaluate(context);
+    }
+
+    public String buildStopWorkNote(EffectiveDayRule rule) {
+        if (rule == null) return "Nghỉ ngừng việc";
+        int percent = rule.excusePayRate() == null ? 100
+                : rule.excusePayRate().multiply(BigDecimal.valueOf(100)).setScale(0, RoundingMode.HALF_UP).intValue();
+        String base = "Nghỉ ngừng việc (hưởng " + percent + "%)";
+        return (rule.title() != null && !rule.title().isBlank()) ? base + " - " + rule.title() : base;
+    }
+
+    public String buildAdjustedWindowNote(EffectiveDayRule rule) {
+        String range = (rule.effectiveStart() != null ? rule.effectiveStart().format(TIME_FORMATTER) : "..")
+                + "-" + (rule.effectiveEnd() != null ? rule.effectiveEnd().format(TIME_FORMATTER) : "..");
+        return "Điều chỉnh khung giờ (" + range + ")";
+    }
+
+    /**
+     * Phân giải quy tắc ngày hiệu lực cho một nhân viên cụ thể và ca làm việc tương ứng.
+     */
+    public EffectiveDayRule resolve(User user, LocalDate date, Shift shift) {
+        Long branchId = (user != null && user.getBranch() != null) ? user.getBranch().getId() : null;
+        Long departmentId = user != null ? user.getDepartmentId() : null;
+        return resolve(branchId, departmentId, date, shift);
+    }
+
+    /**
+     * Phân giải quy tắc ngày hiệu lực theo phạm vi (chi nhánh, phòng ban, ngày, ca làm việc).
+     */
+    public EffectiveDayRule resolve(Long branchId, Long departmentId, LocalDate date, Shift shift) {
+        List<CalendarException> allExceptions = loadAllExceptions();
+        return resolveWithExceptions(branchId, departmentId, date, shift, allExceptions);
+    }
+
+    /**
+     * Đếm số ngày công chuẩn (mẫu số nominalWorkdays) trong tháng của nhân viên theo phạm vi chi nhánh/phòng ban.
+     */
+    public int countNominalWorkdaysInMonth(User user, int month, int year) {
+        Long branchId = (user != null && user.getBranch() != null) ? user.getBranch().getId() : null;
+        Long departmentId = user != null ? user.getDepartmentId() : null;
+        List<CalendarException> allExceptions = loadAllExceptions();
+
+        YearMonth ym = YearMonth.of(year, month);
+        int count = 0;
+        for (LocalDate d = ym.atDay(1); !d.isAfter(ym.atEndOfMonth()); d = d.plusDays(1)) {
+            EffectiveDayRule rule = resolveWithExceptions(branchId, departmentId, d, null, allExceptions);
+            if (rule.countsInNominalWorkdays()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Tính số phút làm việc tiêu chuẩn trong khung giờ hiệu lực {@code [effectiveStart, effectiveEnd]}
+     * (đã kẹp checkIn/checkOut và trừ phần giao với giờ nghỉ giữa ca).
+     */
+    public int calculateRegularWorkedMinutes(
+            LocalDate date,
+            LocalDateTime checkIn,
+            LocalDateTime checkOut,
+            Shift shift,
+            EffectiveDayRule rule
+    ) {
+        if (date == null || checkIn == null || checkOut == null || rule == null
+                || !rule.isWorkingDay()
+                || rule.effectiveStart() == null || rule.effectiveEnd() == null
+                || !checkOut.isAfter(checkIn)) {
+            return 0;
+        }
+
+        LocalDateTime windowStart = date.atTime(rule.effectiveStart());
+        boolean overnightWindow = !rule.effectiveEnd().isAfter(rule.effectiveStart());
+        LocalDateTime windowEnd = overnightWindow
+                ? date.plusDays(1).atTime(rule.effectiveEnd())
+                : date.atTime(rule.effectiveEnd());
+
+        LocalDateTime clampedStart = checkIn.isAfter(windowStart) ? checkIn : windowStart;
+        LocalDateTime clampedEnd = checkOut.isBefore(windowEnd) ? checkOut : windowEnd;
+        if (!clampedEnd.isAfter(clampedStart)) {
+            return 0;
+        }
+
+        long workedMinutes = Duration.between(clampedStart, clampedEnd).toMinutes();
+        if (shift != null) {
+            if (shift.getBreakStartTime() != null && shift.getBreakEndTime() != null) {
+                LocalDateTime[] breakWindow = resolveBreakDateTimeWindow(
+                        date, rule.effectiveStart(), overnightWindow, shift.getBreakStartTime(), shift.getBreakEndTime()
+                );
+                long breakOverlap = overlapMinutes(clampedStart, clampedEnd, breakWindow[0], breakWindow[1]);
+                workedMinutes = Math.max(0L, workedMinutes - breakOverlap);
+            } else if (shift.getBreakDurationMinutes() != null && shift.getBreakDurationMinutes() > 0) {
+                boolean unchangedWindow = shift.getStartTime() != null && shift.getEndTime() != null
+                        && shift.getStartTime().equals(rule.effectiveStart())
+                        && shift.getEndTime().equals(rule.effectiveEnd());
+                if (unchangedWindow) {
+                    workedMinutes = Math.max(0L, workedMinutes - shift.getBreakDurationMinutes());
+                }
+            }
+        }
+        return (int) Math.max(0L, workedMinutes);
+    }
+
+    /**
+     * Tính tổng số phút được hưởng lương của ngày dựa trên {@link EffectiveDayRule} và số phút làm thực tế trong khung.
+     */
+    public long calculatePaidMinutes(EffectiveDayRule rule, long regularWorkedMinutes) {
+        if (rule == null) {
+            return 0L;
+        }
+        long worked = Math.max(0L, regularWorkedMinutes);
+        BigDecimal rate = normalizePayRate(rule.excusePayRate());
+
+        if (!rule.isWorkingDay()) {
+            if (!rule.countsInNominalWorkdays()) {
+                // Nghỉ lễ / nghỉ hoán đổi đã trừ mẫu số nominalWorkdays -> không cộng vào tử số
+                return 0L;
+            }
+            // Ngừng việc (bão lũ, sự cố...) vẫn tính vào mẫu số nominalWorkdays -> hưởng theo excusePayRate
+            return roundMinutes(rule.baseMinutes(), rate);
+        }
+
+        // Ngày có đi làm nhưng bắt buộc phải có mặt mà nhân viên vắng hoàn toàn -> không cộng khống excusedMinutes
+        if (rule.requiredMinutes() > 0L && worked <= 0L) {
+            return 0L;
+        }
+
+        long paidExcused = roundMinutes(rule.excusedMinutes(), rate);
+        long total = worked + paidExcused;
+        return rule.baseMinutes() > 0L ? Math.min(rule.baseMinutes(), total) : total;
+    }
+
+    /**
+     * Tính số phút đi muộn theo khung giờ hiệu lực và thời gian ân hạn.
+     */
+    public int calculateLateMinutes(
+            LocalDate date,
+            LocalDateTime checkIn,
+            EffectiveDayRule rule,
+            int gracePeriodMinutes
+    ) {
+        if (date == null || checkIn == null || rule == null
+                || !rule.isWorkingDay()
+                || rule.effectiveStart() == null
+                || rule.waiveLate()) {
+            return 0;
+        }
+        int grace = Math.max(0, gracePeriodMinutes);
+        LocalDateTime expectedStart = date.atTime(rule.effectiveStart());
+        LocalDateTime graceDeadline = expectedStart.plusMinutes(grace);
+        if (!checkIn.isAfter(graceDeadline)) {
+            return 0;
+        }
+        return (int) Math.max(0L, Duration.between(expectedStart, checkIn).toMinutes());
+    }
+
+    /**
+     * Tính số phút về sớm theo khung giờ hiệu lực.
+     */
+    public int calculateEarlyMinutes(
+            LocalDate date,
+            LocalDateTime checkOut,
+            EffectiveDayRule rule
+    ) {
+        if (date == null || checkOut == null || rule == null
+                || !rule.isWorkingDay()
+                || rule.effectiveStart() == null
+                || rule.effectiveEnd() == null
+                || rule.waiveEarlyLeave()) {
+            return 0;
+        }
+        boolean overnightWindow = !rule.effectiveEnd().isAfter(rule.effectiveStart());
+        LocalDateTime expectedEnd = overnightWindow
+                ? date.plusDays(1).atTime(rule.effectiveEnd())
+                : date.atTime(rule.effectiveEnd());
+        if (!checkOut.isBefore(expectedEnd)) {
+            return 0;
+        }
+        return (int) Math.max(0L, Duration.between(checkOut, expectedEnd).toMinutes());
+    }
+
+    private List<CalendarException> loadAllExceptions() {
+        if (calendarExceptionRepository == null) {
+            return List.of();
+        }
+        List<CalendarException> list = calendarExceptionRepository.findAllByOrderByStartDateAsc();
+        return list == null ? List.of() : list;
+    }
+
+    private EffectiveDayRule resolveWithExceptions(
+            Long branchId,
+            Long departmentId,
+            LocalDate date,
+            Shift shift,
+            List<CalendarException> allExceptions
+    ) {
+        Long shiftId = shift != null ? shift.getId() : null;
+        long baseMinutes = calculateShiftBaseMinutes(shift);
+
+        CalendarException matched = findWinningException(allExceptions, date, branchId, departmentId, shiftId);
+        if (matched == null) {
+            boolean isWorkingDay = workingDayService != null && workingDayService.isWorkingDay(date);
+            LocalTime effectiveStart = (isWorkingDay && shift != null) ? shift.getStartTime() : null;
+            LocalTime effectiveEnd = (isWorkingDay && shift != null) ? shift.getEndTime() : null;
+            long requiredMinutes = isWorkingDay ? baseMinutes : 0L;
+            long excusedMinutes = Math.max(0L, baseMinutes - requiredMinutes);
+            return new EffectiveDayRule(
+                    null,
+                    null,
+                    isWorkingDay,
+                    isWorkingDay,
+                    effectiveStart,
+                    effectiveEnd,
+                    baseMinutes,
+                    requiredMinutes,
+                    excusedMinutes,
+                    DEFAULT_EXCUSE_PAY_RATE,
+                    false,
+                    isWorkingDay ? "WORKDAY" : "REST_DAY",
+                    false,
+                    false,
+                    false
+            );
+        }
+
+        boolean isWorkingDay = Boolean.TRUE.equals(matched.getIsWorkingDay());
+        boolean countsInNominalWorkdays = Boolean.TRUE.equals(matched.getCountsInNominalWorkdays());
+        BigDecimal excusePayRate = normalizePayRate(matched.getExcusePayRate());
+        boolean exemptAnnualLeave = Boolean.TRUE.equals(matched.getExemptAnnualLeave());
+        String otDayType = normalizeOtDayType(matched.getOtDayType(), isWorkingDay);
+        boolean waiveLate = Boolean.TRUE.equals(matched.getWaiveLate());
+        boolean waiveEarlyLeave = Boolean.TRUE.equals(matched.getWaiveEarlyLeave());
+        boolean allowRemoteWithoutGps = Boolean.TRUE.equals(matched.getAllowRemoteWithoutGps());
+
+        if (!isWorkingDay || shift == null || shift.getStartTime() == null || shift.getEndTime() == null) {
+            long requiredMinutes = 0L;
+            long excusedMinutes = Math.max(0L, baseMinutes - requiredMinutes);
+            return new EffectiveDayRule(
+                    matched.getId(),
+                    matched.getTitle(),
+                    isWorkingDay,
+                    countsInNominalWorkdays,
+                    null,
+                    null,
+                    baseMinutes,
+                    requiredMinutes,
+                    excusedMinutes,
+                    excusePayRate,
+                    exemptAnnualLeave,
+                    otDayType,
+                    waiveLate,
+                    waiveEarlyLeave,
+                    allowRemoteWithoutGps
+            );
+        }
+
+        LocalTime effectiveStart = shift.getStartTime();
+        LocalTime effectiveEnd = shift.getEndTime();
+        boolean isOvernightShift = isOvernightShift(shift);
+
+        // Bảo vệ ca đêm / lệch khung giờ: chỉ áp dụng override giờ cho ca không qua đêm
+        // và khi [candidateStart, candidateEnd] hợp lệ (start < end) nằm gọn trong [shiftStart, shiftEnd].
+        if (!isOvernightShift
+                && (matched.getOverrideStartTime() != null || matched.getOverrideEndTime() != null)) {
+            LocalTime candidateStart = matched.getOverrideStartTime() != null
+                    ? matched.getOverrideStartTime()
+                    : shift.getStartTime();
+            LocalTime candidateEnd = matched.getOverrideEndTime() != null
+                    ? matched.getOverrideEndTime()
+                    : shift.getEndTime();
+            if (candidateStart.isBefore(candidateEnd)
+                    && !candidateStart.isBefore(shift.getStartTime())
+                    && !candidateEnd.isAfter(shift.getEndTime())) {
+                effectiveStart = candidateStart;
+                effectiveEnd = candidateEnd;
+            }
+        }
+
+        long requiredMinutes = isOvernightShift
+                ? baseMinutes
+                : calculateDayWindowMinutes(effectiveStart, effectiveEnd, shift);
+        long excusedMinutes = Math.max(0L, baseMinutes - requiredMinutes);
+
+        return new EffectiveDayRule(
+                matched.getId(),
+                matched.getTitle(),
+                true,
+                countsInNominalWorkdays,
+                effectiveStart,
+                effectiveEnd,
+                baseMinutes,
+                requiredMinutes,
+                excusedMinutes,
+                excusePayRate,
+                exemptAnnualLeave,
+                otDayType,
+                waiveLate,
+                waiveEarlyLeave,
+                allowRemoteWithoutGps
+        );
+    }
+
+    private CalendarException findWinningException(
+            List<CalendarException> allExceptions,
+            LocalDate date,
+            Long branchId,
+            Long departmentId,
+            Long shiftId
+    ) {
+        if (allExceptions == null || allExceptions.isEmpty() || date == null) {
+            return null;
+        }
+        return allExceptions.stream()
+                .filter(ex -> ex != null && ex.matchesDate(date) && ex.matchesScope(branchId, departmentId, shiftId))
+                .max(Comparator
+                        .comparingInt(CalendarException::specificityScore)
+                        .thenComparingLong(ex -> ex.getId() != null ? ex.getId() : Long.MIN_VALUE))
+                .orElse(null);
+    }
+
+    private long calculateShiftBaseMinutes(Shift shift) {
+        if (shift == null || shift.getStartTime() == null || shift.getEndTime() == null) {
+            return 0L;
+        }
+        boolean overnight = isOvernightShift(shift);
+        if (!overnight) {
+            return calculateDayWindowMinutes(shift.getStartTime(), shift.getEndTime(), shift);
+        }
+        long span = Duration.between(shift.getStartTime(), shift.getEndTime()).toMinutes();
+        if (span <= 0) {
+            span += MINUTES_PER_DAY;
+        }
+        long breakMinutes = 0L;
+        if (shift.getBreakStartTime() != null && shift.getBreakEndTime() != null) {
+            LocalDate refDate = LocalDate.of(2000, 1, 1);
+            LocalDateTime shiftStartDt = refDate.atTime(shift.getStartTime());
+            LocalDateTime shiftEndDt = refDate.plusDays(1).atTime(shift.getEndTime());
+            LocalDateTime[] breakWindow = resolveBreakDateTimeWindow(
+                    refDate, shift.getStartTime(), true, shift.getBreakStartTime(), shift.getBreakEndTime()
+            );
+            breakMinutes = overlapMinutes(shiftStartDt, shiftEndDt, breakWindow[0], breakWindow[1]);
+        } else if (shift.getBreakDurationMinutes() != null && shift.getBreakDurationMinutes() > 0) {
+            breakMinutes = shift.getBreakDurationMinutes();
+        }
+        return Math.max(0L, span - breakMinutes);
+    }
+
+    private long calculateDayWindowMinutes(LocalTime start, LocalTime end, Shift shift) {
+        if (start == null || end == null || !end.isAfter(start)) {
+            return 0L;
+        }
+        long span = Duration.between(start, end).toMinutes();
+        long breakOverlap = 0L;
+        if (shift != null && shift.getBreakStartTime() != null && shift.getBreakEndTime() != null
+                && shift.getBreakEndTime().isAfter(shift.getBreakStartTime())) {
+            LocalTime overlapStart = start.isAfter(shift.getBreakStartTime()) ? start : shift.getBreakStartTime();
+            LocalTime overlapEnd = end.isBefore(shift.getBreakEndTime()) ? end : shift.getBreakEndTime();
+            if (overlapEnd.isAfter(overlapStart)) {
+                breakOverlap = Duration.between(overlapStart, overlapEnd).toMinutes();
+            }
+        } else if (shift != null && shift.getBreakDurationMinutes() != null && shift.getBreakDurationMinutes() > 0
+                && start.equals(shift.getStartTime()) && end.equals(shift.getEndTime())) {
+            breakOverlap = shift.getBreakDurationMinutes();
+        }
+        return Math.max(0L, span - breakOverlap);
+    }
+
+    private boolean isOvernightShift(Shift shift) {
+        if (shift == null || shift.getStartTime() == null || shift.getEndTime() == null) {
+            return false;
+        }
+        return Boolean.TRUE.equals(shift.getIsOvernight()) || !shift.getEndTime().isAfter(shift.getStartTime());
+    }
+
+    private LocalDateTime[] resolveBreakDateTimeWindow(
+            LocalDate date,
+            LocalTime windowStart,
+            boolean overnightWindow,
+            LocalTime breakStart,
+            LocalTime breakEnd
+    ) {
+        LocalDate breakStartDate = (overnightWindow && breakStart.isBefore(windowStart))
+                ? date.plusDays(1)
+                : date;
+        LocalDateTime breakStartDt = breakStartDate.atTime(breakStart);
+        LocalDateTime breakEndDt = breakEnd.isAfter(breakStart)
+                ? breakStartDate.atTime(breakEnd)
+                : breakStartDate.plusDays(1).atTime(breakEnd);
+        return new LocalDateTime[]{breakStartDt, breakEndDt};
+    }
+
+    private long overlapMinutes(
+            LocalDateTime startA,
+            LocalDateTime endA,
+            LocalDateTime startB,
+            LocalDateTime endB
+    ) {
+        LocalDateTime maxStart = startA.isAfter(startB) ? startA : startB;
+        LocalDateTime minEnd = endA.isBefore(endB) ? endA : endB;
+        if (!minEnd.isAfter(maxStart)) {
+            return 0L;
+        }
+        return Duration.between(maxStart, minEnd).toMinutes();
+    }
+
+    private BigDecimal normalizePayRate(BigDecimal raw) {
+        if (raw == null) {
+            return DEFAULT_EXCUSE_PAY_RATE;
+        }
+        if (raw.compareTo(ZERO_PAY_RATE) < 0) {
+            return ZERO_PAY_RATE;
+        }
+        if (raw.compareTo(DEFAULT_EXCUSE_PAY_RATE) > 0) {
+            return DEFAULT_EXCUSE_PAY_RATE;
+        }
+        return raw.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private String normalizeOtDayType(String raw, boolean isWorkingDay) {
+        if (raw != null && VALID_OT_DAY_TYPES.contains(raw.trim().toUpperCase())) {
+            return raw.trim().toUpperCase();
+        }
+        return isWorkingDay ? "WORKDAY" : "REST_DAY";
+    }
+
+    private long roundMinutes(long minutes, BigDecimal rate) {
+        if (minutes <= 0L || rate == null || rate.compareTo(ZERO_PAY_RATE) <= 0) {
+            return 0L;
+        }
+        return BigDecimal.valueOf(minutes)
+                .multiply(rate)
+                .setScale(0, RoundingMode.HALF_UP)
+                .longValue();
+    }
+}

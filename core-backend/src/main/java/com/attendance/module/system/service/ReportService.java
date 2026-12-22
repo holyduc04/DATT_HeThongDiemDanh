@@ -1,5 +1,6 @@
 package com.attendance.module.system.service;
 
+import com.attendance.module.leave.service.EffectiveDayRuleService;
 import com.attendance.module.leave.service.WorkingDayService;
 
 import com.attendance.enums.ErrorCode;
@@ -55,6 +56,9 @@ public class ReportService {
     private final ExcelExportService excelExportService;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
     private final SystemMetadataService systemMetadataService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private EffectiveDayRuleService effectiveDayRuleService;
 
     @Value("${attendance.policy.penalty-per-incident:50000}")
     private long penaltyPerIncident;
@@ -137,7 +141,7 @@ public class ReportService {
         LocalDate endLocalDate = startLocalDate.withDayOfMonth(startLocalDate.lengthOfMonth());
         int standardDays = 0;
         for (LocalDate date = startLocalDate; !date.isAfter(endLocalDate); date = date.plusDays(1)) {
-            if (workingDayService.isWorkingDay(date)) {
+            if (workingDayService.isEffectiveWorkingDay(date)) {
                 standardDays++;
             }
         }
@@ -251,8 +255,11 @@ public class ReportService {
             // 1. Tổng thu nhập định mức (Cột J = Cột D Lương CB + Cột F Phụ cấp trách nhiệm)
             Long totalIncome = baseSalary + responsibilityAllowance;
 
-            // 2. Đơn giá công ngày (chuẩn 26 ngày công theo mẫu bl.xlsx)
-            double dailyRateExact = (double) totalIncome / standardDays;
+            // 2. Đơn giá công ngày (theo số ngày công chuẩn thực tế của từng nhân viên/chi nhánh)
+            int userStandardDays = effectiveDayRuleService != null
+                    ? Math.max(1, effectiveDayRuleService.countNominalWorkdaysInMonth(u, month, year))
+                    : standardDays;
+            double dailyRateExact = (double) totalIncome / userStandardDays;
             Long dailyRate = Math.round(dailyRateExact);
             double hourlyRate = dailyRateExact / getEffectiveStandardWorkHoursPerDay();
 
@@ -284,7 +291,7 @@ public class ReportService {
                     .responsibilityAllowance(responsibilityAllowance)
                     .otherAllowance(otherAllowance)
                     .totalIncome(totalIncome)
-                    .standardDays(standardDays)
+                    .standardDays(userStandardDays)
                     .paidDays(paidDays)
                     .sundayWorkDays(sundayWorkDays)
                     .sundaySalary(sundaySalary)

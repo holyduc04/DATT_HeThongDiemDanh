@@ -10,6 +10,7 @@ import com.attendance.enums.AccountStatus;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.system.service.EmailService;
+import com.attendance.module.leave.service.EffectiveDayRuleService;
 import com.attendance.module.leave.service.WorkingDayService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -39,6 +40,9 @@ public class AttendanceScheduler {
     private final WorkingDayService workingDayService;
     private final AttendanceService attendanceService;
     private final com.attendance.module.schedule.repository.UserShiftScheduleRepository scheduleRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private EffectiveDayRuleService effectiveDayRuleService;
 
     /**
      * Quét bù ngay khi ứng dụng khởi động xong để chốt mọi ca mở quá hạn từ các ngày trước
@@ -121,7 +125,7 @@ public class AttendanceScheduler {
 
         LocalDate todayLocalDate = LocalDate.now();
 
-        if (!workingDayService.isWorkingDay(todayLocalDate)) {
+        if (effectiveDayRuleService == null && !workingDayService.isEffectiveWorkingDay(todayLocalDate)) {
             int closed = sweepOverdueForgotCheckouts(true);
             System.out.println("-> Hôm nay là ngày nghỉ, bỏ qua sinh vắng mặt; đã chốt " + closed + " ca quên Check-out.");
             System.out.println("=== [CRON JOB] KẾT THÚC QUÉT DỮ LIỆU ===\n");
@@ -150,6 +154,12 @@ public class AttendanceScheduler {
             for (var schedule : schedules) {
                 Shift shift = schedule.getShift();
                 if (shift.getEndTime().isBefore(shift.getStartTime())) continue;
+                boolean isWorkingForUserShift = effectiveDayRuleService != null
+                        ? effectiveDayRuleService.resolve(user, todayLocalDate, shift).isWorkingDay()
+                        : workingDayService.isEffectiveWorkingDay(todayLocalDate);
+                if (!isWorkingForUserShift) {
+                    continue;
+                }
                 boolean present = todayAttendances.stream().anyMatch(a -> a.getUser().getId().equals(user.getId())
                         && a.getShift() != null && a.getShift().getId().equals(shift.getId()));
                 if (!present) {

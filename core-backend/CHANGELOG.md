@@ -1,4 +1,38 @@
 
+2026-12-22 ; Refactor, Fix & Test - Gom `EffectiveDayRuleService.evaluateShift`, xóa `if/else` legacy, sửa 2 bug OT & mở rộng bộ test trọn tháng (`IL-131`)
+
+#### Mô tả:
+- **Refactor chuẩn GoF Strategy Pattern (Open/Closed Principle) & xóa `if/else` legacy:**
+  - Tạo package `com.attendance.module.leave.service.strategy`: `ShiftDayStrategy`, `ShiftDayEvaluationContext`, và 3 `@Component` chiến lược độc lập theo `@Order` (`DayOffShiftStrategy`, `StopWorkShiftStrategy`, `WorkingDayShiftStrategy`). Khi mở rộng chính sách ngày mới chỉ cần thêm 1 `@Component` mới mà không sửa các chiến lược cũ.
+  - `EffectiveDayRuleService.java`: bổ sung `ShiftEvaluation` và `evaluateShift(...)` dispatch qua `List<ShiftDayStrategy>` được Spring tự inject.
+  - `DailyTimesheetSnapshotService.java` (-105 dòng ròng) & `TimesheetDraftService.java` (-56 dòng ròng): chuyển `EffectiveDayRuleService` sang constructor injection bắt buộc (`private final`), xóa sạch toàn bộ nhánh `if (effectiveDayRuleService != null) ... else { legacy }` trùng lặp.
+- **Sửa 2 lỗi nghiệp vụ phát hiện qua review độc lập:**
+  - `OvertimeSnapshotService.java` (L94): đổi `policyService.resolve(date, band)` sang `policyService.resolve(attendance.getUser(), date, band)` để OT tôn trọng ngoại lệ cấp chi nhánh/phòng ban (lễ riêng Đà Nẵng 300%) và ngày làm bù Thứ 7 (`WORKDAY` 150% thay vì nhầm `REST_DAY` 200%).
+  - `TimesheetDraftService.java`: loại ca ngày nghỉ lễ/nghỉ hoán đổi khỏi `scheduledKeys` để vòng `approvedOtKeys` hiển thị đúng giờ OT đã duyệt trên bản nháp (không bị nuốt về `0.00h`).
+- **Kiểm thử tổng hợp đa kịch bản:**
+  - Mở rộng `EffectiveDayRuleFullMonthTimesheetTest.java` lên 4 bộ test chuyên sâu: (1) bảng công trọn tháng 07/2025 cho 1 nhân viên với 18 tình huống + OT đa bậc (làm bù T7 150%, lễ chi nhánh 300%, OT qua ranh giới `DAY/NIGHT`) + đối chiếu công thức lương cơ bản (`19,127,500 VND`) & lương OT (`2,312,500 VND`) + đồng bộ bản nháp; (2) bảng công trọn tháng ca đêm `22:00–06:00`; (3) đa nhân viên cùng kỳ công (độ đặc hiệu 4 tầng + nhân viên vào/nghỉ giữa tháng + hash V62 khác nhau); (4) negative guardrails (chặn chấm công ngày lễ không có đơn OT, thiếu chấm công ngày thường, xung đột đơn nghỉ phép).
+  - Cập nhật constructor/mock tương ứng ở `EffectiveDayRuleTimesheetTest.java`, `TimesheetDraftServiceTest.java`, `OvertimeSnapshotAndPolicyTest.java`.
+  - Chạy toàn bộ 11 bộ test qua Docker Maven (`-o -DforkCount=0`): **65/65 PASS, 0 Failures, 0 Errors (`BUILD SUCCESS`)**.
+
+---
+
+2026-12-21 ; Feat - Đợt A (`IL-131`): Tầng `EffectiveDayRule` tổ hợp (`V121`), nối đồng bộ Timesheet, Chấm công/GPS, Lịch làm, Báo cáo và Scheduler
+
+#### Mô tả:
+- **Tầng nền tảng quy tắc ngày & khung giờ hiệu lực (không tạo enum mới):**
+  - `V121__extend_calendar_exceptions_with_composable_rules.sql`: migration MySQL 8 idempotent bổ sung 13 cột quy tắc tổ hợp (`branch_id`, `department_id`, `shift_id`, `is_working_day`, `override_start_time`, `override_end_time`, `counts_in_nominal_workdays`, `excuse_pay_rate`, `exempt_annual_leave`, `ot_day_type`, `waive_late`, `waive_early_leave`, `allow_remote_without_gps`), index/FK/CHECK và backfill 100% tương thích ngược.
+  - `CalendarException.java`: bổ sung 13 trường JPA, `matchesScope(...)` và `specificityScore()` (`shift +4`, `department +2`, `branch +1`, toàn công ty `0`).
+  - `EffectiveDayRuleService.java`: phân giải `EffectiveDayRule` (có `provenanceSignature()` cho hash V62), bảo vệ ca đêm khi override giờ, trừ nghỉ trưa, kẹp khung giờ làm việc, không cộng khống `excusedMinutes` khi `ABSENT`, tính `countNominalWorkdaysInMonth` theo từng nhân viên.
+- **Tầng tổng hợp công ngày & OT (giữ nguyên 100% `PayrollWorkflowService.java`):**
+  - `DailyTimesheetSnapshotService.java`: tính `nominalWorkdays` theo nhân viên, xử lý đủ 3 nhánh ngày (nghỉ lễ/hoán đổi, ngừng việc hưởng theo `excusePayRate`, ngày làm việc/điều chỉnh khung giờ) và đưa `provenanceSignature()` vào `calendarSnapshotSha256` (V62).
+  - `TimesheetDraftService.java` & `OvertimePolicyService.java`: đồng bộ tính công nháp, ghi chú tiếng Việt cho điều chỉnh giờ/ngừng việc và bổ sung overload `dayType`/`resolve` theo phạm vi nhân viên.
+- **Tầng tiêu thụ Chấm công, Lịch làm, Báo cáo & Scheduler:**
+  - `AttendanceService.java`, `CheckInController.java`, `AttendanceIntakeService.java`: xét `LATE`/`EARLY_LEAVE`/`workedMinutes` theo `EffectiveDayRule`, bỏ qua kiểm tra GPS/Geofence khi `allowRemoteWithoutGps = true`.
+  - `ScheduleController.java`, `ReportController.java`, `ReportService.java`, `AttendanceScheduler.java`: hiển thị giờ hiệu lực & cờ miễn phạt/GPS trên `/my-calendar`; chuẩn hóa kiểm tra ngày làm việc theo `EffectiveDayRuleService` / `isEffectiveWorkingDay` để báo cáo & scheduler không bỏ sót ngày lễ hoặc ngoại lệ chi nhánh.
+- **Kiểm thử:** bổ sung `EffectiveDayRuleServiceTest.java` (9 test) và `EffectiveDayRuleTimesheetTest.java` (4 test); chạy qua Docker Maven (`-o -DforkCount=0`) đạt **61/61 PASS (`BUILD SUCCESS`)**.
+
+---
+
 2026-12-21 ; Refactor & Feat - Loại bỏ toàn bộ regex hardcode lịch/Thứ 7, xây `AnnouncementScheduleSyncService` và API xem trước tác động (`IL-131`)
 
 #### Mô tả:

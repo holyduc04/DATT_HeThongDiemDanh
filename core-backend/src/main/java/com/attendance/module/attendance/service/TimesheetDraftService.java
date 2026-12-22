@@ -14,7 +14,9 @@ import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.model.CalendarException;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.repository.CalendarExceptionRepository;
+import com.attendance.module.leave.service.EffectiveDayRuleService;
 import com.attendance.module.leave.service.WorkingDayService;
+import com.attendance.module.auth.model.User;
 import com.attendance.module.schedule.repository.ShiftRepository;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import com.attendance.module.auth.repository.UserRepository;
@@ -54,6 +56,7 @@ public class TimesheetDraftService {
         private final EmploymentProfileRepository employmentProfileRepository;
         private final CalendarExceptionRepository calendarExceptionRepository;
         private final WorkingDayService workingDayService;
+        private final EffectiveDayRuleService effectiveDayRuleService;
         @org.springframework.beans.factory.annotation.Autowired(required = false)
         private EmployeeRequestRepository employeeRequestRepository;
         @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -112,6 +115,9 @@ public class TimesheetDraftService {
                 .collect(Collectors.toMap(user -> user.getId(), user -> user.getFullName(), (firstName, ignored) -> firstName));
         allSchedules.forEach(schedule -> employeeNames.putIfAbsent(
                 schedule.getUser().getId(), schedule.getUser().getFullName()));
+        Map<Long, User> usersById = new HashMap<>();
+        departmentUsers.forEach(user -> usersById.put(user.getId(), user));
+        allSchedules.forEach(schedule -> usersById.putIfAbsent(schedule.getUser().getId(), schedule.getUser()));
         Map<EmployeeDateKey, DailyTotals> totalsByEmployeeDate = new TreeMap<>(
                 java.util.Comparator.comparing(EmployeeDateKey::date)
                         .thenComparing(EmployeeDateKey::userId));
@@ -131,12 +137,6 @@ public class TimesheetDraftService {
                 .filter(item -> item.getUser() != null && item.getDate() != null
                         && isWithinEmploymentPeriod(item.getUser().getId(), item.getDate().toLocalDate(), employmentProfiles))
                 .toList();
-        Set<LocalDate> effectiveWorkingDates = new LinkedHashSet<>();
-        if (asOf != null) {
-            for (LocalDate date = first; !date.isAfter(asOf); date = date.plusDays(1)) {
-                if (workingDayService.isEffectiveWorkingDay(date)) effectiveWorkingDates.add(date);
-            }
-        }
         List<EmployeeRequest> requests = employeeRequestRepository == null || userIds.isEmpty() || asOf == null
                 ? List.of()
                 : employeeRequestRepository.findOverlappingPeriod(
@@ -165,14 +165,23 @@ public class TimesheetDraftService {
                         item.getUser().getId(), item.getDate().toLocalDate())));
         List<UserShiftSchedule> schedules = allSchedules.stream().filter(schedule -> {
             LocalDate date = schedule.getScheduleDate().toLocalDate();
-            if (effectiveWorkingDates.contains(date)) return true;
+            EffectiveDayRuleService.EffectiveDayRule rule = effectiveDayRuleService.resolve(
+                    schedule.getUser(), date, schedule.getShift());
+            if (rule.isWorkingDay() || rule.countsInNominalWorkdays()) return true;
             EmployeeDateKey dayKey = new EmployeeDateKey(schedule.getUser().getId(), date);
             boolean hasAttendance = !attendancesByEmployeeDate.getOrDefault(dayKey, List.of()).isEmpty();
             boolean hasApprovedOvertime = approvedOtKeys.stream().anyMatch(ot ->
                     ot.userId().equals(schedule.getUser().getId()) && ot.date().equals(date));
             return hasAttendance || hasApprovedOvertime;
         }).toList();
+        // Chỉ đưa ca thực sự có công chuẩn/đi làm vào scheduledKeys; ca ngày lễ/nghỉ hoán đổi (DayOff)
+        // không nằm trong scheduledKeys để vòng approvedOtKeys bên dưới ghi nhận đúng giờ OT đã duyệt.
         Set<ShiftKey> scheduledKeys = schedules.stream()
+                .filter(schedule -> {
+                    EffectiveDayRuleService.EffectiveDayRule rule = effectiveDayRuleService.resolve(
+                            schedule.getUser(), schedule.getScheduleDate().toLocalDate(), schedule.getShift());
+                    return rule.isWorkingDay() || rule.countsInNominalWorkdays();
+                })
                 .map(schedule -> new ShiftKey(schedule.getUser().getId(),
                         schedule.getScheduleDate().toLocalDate(), schedule.getShift().getId()))
                 .collect(Collectors.toSet());
@@ -224,7 +233,25 @@ public class TimesheetDraftService {
             Long shiftId = shift != null ? shift.getId() : null;
             String shiftName = shift != null && shift.getShiftName() != null && !shift.getShiftName().isBlank()
                     ? shift.getShiftName() : "Ca làm việc";
-            long plannedMins = plannedMinutes(shift);
+            EffectiveDayRuleService.EffectiveDayRule rule = effectiveDayRuleService.resolve(user, date, shift);
+            if (!rule.countsInNominalWorkdays()) {
+                // Ngày nghỉ lễ / nghỉ hoán đổi: không tính công chuẩn; OT (nếu có) được xử lý ở vòng approvedOtKeys
+                continue;
+            }
+            if (!rule.isWorkingDay()) {
+                EffectiveDayRuleService.ShiftEvaluation stopEval = effectiveDayRuleService.evaluateShift(
+                        date, shift, rule, null, null, false, null, null, null);
+                daily.scheduledShifts++;
+                daily.scheduledMinutes += stopEval.standardMinutes();
+                daily.recordedShifts++;
+                daily.recordedMinutes += stopEval.paidMinutes();
+                daily.notes.add(stopEval.draftNote());
+                daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
+                        shiftId, shiftName, "MAIN", "EXCUSED_STOP_WORK",
+                        null, null, hours(stopEval.standardMinutes()), hours(stopEval.paidMinutes()), zeroHours, stopEval.draftNote()));
+                continue;
+            }
+            long plannedMins = rule.baseMinutes();
             BigDecimal schedHours = hours(plannedMins);
 
             daily.scheduledShifts++;
@@ -284,12 +311,23 @@ public class TimesheetDraftService {
             }
             int otMins = Math.max(0, item.getOvertimeMinutes() == null ? 0 : item.getOvertimeMinutes());
             daily.recordedShifts++;
-            daily.recordedMinutes += item.getWorkedMinutes();
+            EffectiveDayRuleService.ShiftEvaluation eval = effectiveDayRuleService.evaluateShift(
+                    date, shift, rule,
+                    item.getCheckInTime() != null ? item.getCheckInTime().toLocalDateTime() : null,
+                    item.getCheckOutTime() != null ? item.getCheckOutTime().toLocalDateTime() : null,
+                    false, null, null, null);
+            long effectivePaidMins = (item.getCheckInTime() != null && item.getCheckOutTime() != null)
+                    ? eval.paidMinutes()
+                    : effectiveDayRuleService.calculatePaidMinutes(rule, Math.max(0, item.getWorkedMinutes() - otMins));
+            if (rule.exceptionId() != null && rule.excusedMinutes() > 0) {
+                daily.notes.add(effectiveDayRuleService.buildAdjustedWindowNote(rule));
+            }
+            daily.recordedMinutes += effectivePaidMins;
             daily.overtimeMinutes += otMins;
             daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
                     shiftId, shiftName, "MAIN", "RECORDED",
                     formatTime(item.getCheckInTime()), formatTime(item.getCheckOutTime()),
-                    schedHours, hours(item.getWorkedMinutes()), hours(otMins), recordedNote(item.getStatus())));
+                    schedHours, hours(effectivePaidMins), hours(otMins), eval.draftNote()));
         }
         for (ShiftKey otKey : approvedOtKeys) {
             if (scheduledKeys.contains(otKey) || asOf == null || otKey.date().isAfter(asOf)) continue;
@@ -397,7 +435,7 @@ public class TimesheetDraftService {
 
         List<TimesheetDepartmentDraftDTO.DailyLine> dailyLines = new ArrayList<>();
         totalsByEmployeeDate.forEach((key, daily) -> {
-            addExplanations(daily, key, schedulesByEmployeeDate.getOrDefault(key, List.of()),
+            addExplanations(daily, key, usersById.get(key.userId()), schedulesByEmployeeDate.getOrDefault(key, List.of()),
                     attendancesByEmployeeDate.getOrDefault(key, List.of()),
                     requestsByEmployeeDate.getOrDefault(key, List.of()), calendarExceptions);
             dailyLines.add(new TimesheetDepartmentDraftDTO.DailyLine(
@@ -429,13 +467,25 @@ public class TimesheetDraftService {
                 && (profile.getEndDate() == null || !date.isAfter(profile.getEndDate()));
     }
 
-    private void addExplanations(DailyTotals daily, EmployeeDateKey key,
+    private void addExplanations(DailyTotals daily, EmployeeDateKey key, User user,
                                  List<UserShiftSchedule> schedules, List<Attendance> attendances,
                                  List<EmployeeRequest> requests, List<CalendarException> exceptions) {
         LocalDate date = key.date();
-        List<CalendarException> activeExceptions = exceptions.stream().filter(item -> item.matchesDate(date)).toList();
+        Long branchId = (user != null && user.getBranch() != null) ? user.getBranch().getId() : null;
+        Long userDepartmentId = user != null ? user.getDepartmentId() : null;
+        List<CalendarException> activeExceptions = exceptions.stream()
+                .filter(item -> item.matchesDate(date)
+                        && (effectiveDayRuleService == null || item.matchesScope(branchId, userDepartmentId, null)))
+                .toList();
         activeExceptions.forEach(item -> {
-            if (item.isPublicHoliday()) daily.notes.add("Nghỉ lễ");
+            if (Boolean.FALSE.equals(item.getIsWorkingDay()) && Boolean.TRUE.equals(item.getCountsInNominalWorkdays())) {
+                daily.notes.add(buildStopWorkNote(item.getTitle(), item.getExcusePayRate()));
+            } else if (Boolean.TRUE.equals(item.getIsWorkingDay())
+                    && (item.getOverrideStartTime() != null || item.getOverrideEndTime() != null)) {
+                String range = (item.getOverrideStartTime() != null ? item.getOverrideStartTime().format(TIME_FORMATTER) : "..")
+                        + "-" + (item.getOverrideEndTime() != null ? item.getOverrideEndTime().format(TIME_FORMATTER) : "..");
+                daily.notes.add("Điều chỉnh khung giờ (" + range + ")");
+            } else if (item.isPublicHoliday()) daily.notes.add("Nghỉ lễ");
             else if (item.isCompensatoryOff()) daily.notes.add("Nghỉ hoán đổi");
             else if (item.isCompensatoryWorkday()) daily.notes.add("Ngày làm bù");
         });
@@ -527,13 +577,14 @@ public class TimesheetDraftService {
                 return "Đơn OT chưa hoàn tất";
         }
 
-        private String recordedNote(AttendanceStatus status) {
-                if (status == null) return "";
-                return switch (status) {
-                        case LATE -> "Đi muộn";
-                        case EARLY_LEAVE -> "Về sớm";
-                        case LATE_AND_EARLY_LEAVE -> "Đi muộn & về sớm";
-                        default -> "";
-                };
+        public int resolveNominalWorkdays(User user, int month, int year) {
+                return effectiveDayRuleService.countNominalWorkdaysInMonth(user, month, year);
+        }
+
+        private String buildStopWorkNote(String title, BigDecimal excusePayRate) {
+                int percent = excusePayRate == null ? 100
+                        : excusePayRate.multiply(BigDecimal.valueOf(100)).setScale(0, RoundingMode.HALF_UP).intValue();
+                String base = "Nghỉ ngừng việc (hưởng " + percent + "%)";
+                return (title != null && !title.isBlank()) ? base + " - " + title : base;
         }
 }

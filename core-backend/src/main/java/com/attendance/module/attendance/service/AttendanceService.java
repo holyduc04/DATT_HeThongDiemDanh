@@ -1,5 +1,6 @@
 package com.attendance.module.attendance.service;
 
+import com.attendance.module.leave.service.EffectiveDayRuleService;
 import com.attendance.module.leave.service.OvertimePolicyService;
 import com.attendance.module.system.service.FileStorageService;
 import com.attendance.module.system.service.SystemMetadataService;
@@ -51,6 +52,9 @@ public class AttendanceService {
     private final OvertimePolicyService overtimePolicyService;
     private final FileStorageService fileStorageService;
     private final SystemMetadataService systemMetadataService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private EffectiveDayRuleService effectiveDayRuleService;
 
     @Value("${attendance.policy.grace-period-minutes:5}")
     private int gracePeriodMinutes;
@@ -120,6 +124,20 @@ public class AttendanceService {
 
     public record CheckInWindowStatus(boolean outsideShiftWindow, String message, Shift referenceShift) {}
 
+    private EffectiveDayRuleService.EffectiveDayRule resolveDayRule(User user, Date workDate, Shift shift) {
+        if (effectiveDayRuleService == null || workDate == null) {
+            return null;
+        }
+        return effectiveDayRuleService.resolve(user, workDate.toLocalDate(), shift);
+    }
+
+    public boolean isRemoteWithoutGpsAllowed(User user, LocalDate date, Shift shift) {
+        if (effectiveDayRuleService == null || user == null || date == null) {
+            return false;
+        }
+        return effectiveDayRuleService.resolve(user, date, shift).allowRemoteWithoutGps();
+    }
+
     public boolean isOutsideShiftCheckInWindow(Shift shift, User user, LocalDateTime capturedAt, Date workDate) {
         if (shift == null || shift.getStartTime() == null || shift.getEndTime() == null) {
             return false;
@@ -128,6 +146,11 @@ public class AttendanceService {
         LocalTime checkInTime = effectiveTime.toLocalTime();
         LocalTime workingStart = shift.getStartTime();
         LocalTime workingEnd = shift.getEndTime();
+        EffectiveDayRuleService.EffectiveDayRule rule = resolveDayRule(user, workDate, shift);
+        if (rule != null && rule.isWorkingDay() && rule.effectiveStart() != null && rule.effectiveEnd() != null) {
+            workingStart = rule.effectiveStart();
+            workingEnd = rule.effectiveEnd();
+        }
         boolean isOvernight = workingEnd.isBefore(workingStart);
         boolean pastShiftEnd = isOvernight
                 ? (checkInTime.isAfter(workingEnd) && checkInTime.isBefore(workingStart))
@@ -309,6 +332,28 @@ public class AttendanceService {
             return hasActiveApprovedOvertime(effectiveShift, user, workDate, checkInAt)
                     ? AttendanceStatus.ON_TIME
                     : AttendanceStatus.OUT_TIME;
+        }
+        EffectiveDayRuleService.EffectiveDayRule rule = resolveDayRule(user, workDate, effectiveShift);
+        if (rule != null && rule.isWorkingDay() && rule.effectiveStart() != null && rule.effectiveEnd() != null) {
+            LocalTime checkInTime = checkInAt.toLocalTime();
+            LocalTime workingStart = rule.effectiveStart();
+            LocalTime workingEnd = rule.effectiveEnd();
+            boolean isOvernight = workingEnd.isBefore(workingStart);
+            if (!isOvernight) {
+                if (checkInTime.isAfter(workingEnd)) {
+                    return AttendanceStatus.OUT_TIME;
+                }
+            } else {
+                if (checkInTime.isAfter(workingEnd) && checkInTime.isBefore(workingStart)) {
+                    return AttendanceStatus.OUT_TIME;
+                }
+            }
+            if (rule.waiveLate()) {
+                return AttendanceStatus.ON_TIME;
+            }
+            int lateMinutes = effectiveDayRuleService.calculateLateMinutes(
+                    workDate.toLocalDate(), checkInAt, rule, getEffectiveGracePeriodMinutes());
+            return lateMinutes > 0 ? AttendanceStatus.LATE : AttendanceStatus.ON_TIME;
         }
         return evaluateScheduledShiftCheckInStatus(effectiveShift, checkInAt);
     }
@@ -500,15 +545,23 @@ public class AttendanceService {
         if (isOvertimeOnlyShift(user, today, effectiveShift)) {
             return;
         }
-        LocalTime checkOutTime = now.toLocalTime();
-        LocalTime workingEnd = effectiveShift.getEndTime();
-        LocalTime workingStart = effectiveShift.getStartTime();
 
         boolean isEarly = false;
-        if (!workingEnd.isBefore(workingStart)) {
-            if (checkOutTime.isBefore(workingEnd)) isEarly = true;
+        EffectiveDayRuleService.EffectiveDayRule rule = resolveDayRule(user, today, effectiveShift);
+        if (rule != null && rule.isWorkingDay() && rule.effectiveStart() != null && rule.effectiveEnd() != null) {
+            if (!rule.waiveEarlyLeave()) {
+                isEarly = effectiveDayRuleService.calculateEarlyMinutes(today.toLocalDate(), now, rule) > 0;
+            }
         } else {
-            if (checkOutTime.isAfter(workingStart)) isEarly = true;
+            LocalTime checkOutTime = now.toLocalTime();
+            LocalTime workingEnd = effectiveShift.getEndTime();
+            LocalTime workingStart = effectiveShift.getStartTime();
+
+            if (!workingEnd.isBefore(workingStart)) {
+                if (checkOutTime.isBefore(workingEnd)) isEarly = true;
+            } else {
+                if (checkOutTime.isAfter(workingStart)) isEarly = true;
+            }
         }
 
         if (isEarly && attendance.getStatus() == AttendanceStatus.ON_TIME) {
@@ -523,6 +576,17 @@ public class AttendanceService {
 
         if (shift == null) {
             return Math.max((int) java.time.Duration.between(inTime, outTime).toMinutes(), 0);
+        }
+
+        EffectiveDayRuleService.EffectiveDayRule rule = resolveDayRule(user, today, shift);
+        if (rule != null) {
+            int regularMinutes = 0;
+            if (rule.isWorkingDay() && !isOvertimeOnlyShift(user, today, shift)) {
+                regularMinutes = effectiveDayRuleService.calculateRegularWorkedMinutes(
+                        today.toLocalDate(), inTime, outTime, shift, rule);
+            }
+            return Math.max(regularMinutes, 0)
+                    + calculateApprovedOvertimeMinutes(shift, user, today, inTime, outTime);
         }
 
         LocalTime shiftStart = shift.getStartTime();

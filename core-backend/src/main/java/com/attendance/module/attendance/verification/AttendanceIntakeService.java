@@ -61,6 +61,23 @@ public class AttendanceIntakeService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private TransactionTemplate transactionTemplate;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.leave.service.EffectiveDayRuleService effectiveDayRuleService;
+
+    private boolean isRemoteWithoutGpsAllowed(User user, Long requestedShiftId) {
+        if (effectiveDayRuleService == null || user == null) {
+            return false;
+        }
+        java.time.LocalDate today = java.time.LocalDate.now();
+        Shift shift = null;
+        try {
+            shift = attendanceService.getScheduledShift(user, Date.valueOf(today), requestedShiftId);
+        } catch (Exception ignored) {
+            // Fallback về quy tắc cấp ngày/chi nhánh khi chưa phân giải được ca cụ thể
+        }
+        return effectiveDayRuleService.resolve(user, today, shift).allowRemoteWithoutGps();
+    }
+
     @Value("${attendance.ai.queue.request:verify.request.q}")
     private String requestQueueName = "verify.request.q";
 
@@ -96,13 +113,15 @@ public class AttendanceIntakeService {
         if (longitude != null) gpsMap.put("lng", String.valueOf(longitude));
         if (accuracy != null) gpsMap.put("accuracy", String.valueOf(accuracy));
         String actionName = eventType == AttendanceLogEventType.CHECK_OUT ? "Check-out" : "Check-in";
-        String gpsError = (user.getBranch() != null
-                && user.getBranch().getLatitude() != null
-                && user.getBranch().getLongitude() != null)
-                ? locationService.validateBranchLocation(user.getBranch(), gpsMap, clientIp, actionName)
-                : locationService.validateGps(gpsMap, actionName);
-        if (gpsError != null) {
-            throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
+        if (!isRemoteWithoutGpsAllowed(user, requestedShiftId)) {
+            String gpsError = (user.getBranch() != null
+                    && user.getBranch().getLatitude() != null
+                    && user.getBranch().getLongitude() != null)
+                    ? locationService.validateBranchLocation(user.getBranch(), gpsMap, clientIp, actionName)
+                    : locationService.validateGps(gpsMap, actionName);
+            if (gpsError != null) {
+                throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
+            }
         }
 
         if (frames == null || frames.isEmpty()) {
@@ -272,13 +291,15 @@ public class AttendanceIntakeService {
         if (longitude != null) gpsMap.put("lng", String.valueOf(longitude));
         if (accuracy != null) gpsMap.put("accuracy", String.valueOf(accuracy));
         String actionName = eventType == AttendanceLogEventType.CHECK_OUT ? "Check-out" : "Check-in";
-        String gpsError = (user.getBranch() != null
-                && user.getBranch().getLatitude() != null
-                && user.getBranch().getLongitude() != null)
-                ? locationService.validateBranchLocation(user.getBranch(), gpsMap, clientIp, actionName)
-                : locationService.validateGps(gpsMap, actionName);
-        if (gpsError != null) {
-            throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
+        if (!isRemoteWithoutGpsAllowed(user, requestedShiftId)) {
+            String gpsError = (user.getBranch() != null
+                    && user.getBranch().getLatitude() != null
+                    && user.getBranch().getLongitude() != null)
+                    ? locationService.validateBranchLocation(user.getBranch(), gpsMap, clientIp, actionName)
+                    : locationService.validateGps(gpsMap, actionName);
+            if (gpsError != null) {
+                throw new AppException(ErrorCode.OUT_OF_GEOFENCE, gpsError);
+            }
         }
 
         if (frameKeys == null || frameKeys.isEmpty() || frameKeys.size() > 3) {

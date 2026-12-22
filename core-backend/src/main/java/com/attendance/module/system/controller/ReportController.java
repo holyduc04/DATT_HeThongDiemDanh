@@ -23,6 +23,7 @@ import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.system.service.ReportService;
+import com.attendance.module.leave.service.EffectiveDayRuleService;
 import com.attendance.module.leave.service.WorkingDayService;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.payroll.model.EmploymentProfile;
@@ -58,6 +59,16 @@ public class ReportController {
     private final com.attendance.module.auth.service.RbacService rbacService;
     private final AnnualLeaveService annualLeaveService;
     private final EmploymentProfileRepository employmentProfileRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private EffectiveDayRuleService effectiveDayRuleService;
+
+    private boolean isUserWorkingDay(User user, LocalDate date) {
+        if (effectiveDayRuleService != null && user != null) {
+            return effectiveDayRuleService.resolve(user, date, null).isWorkingDay();
+        }
+        return workingDayService.isEffectiveWorkingDay(date);
+    }
 
     @GetMapping("/download")
     public ResponseEntity<InputStreamResource> downloadReport(
@@ -214,7 +225,7 @@ public class ReportController {
         int workingDaysUntilToday = 0;
         for (int i = 1; i <= currentDay; i++) {
             LocalDate dateToCheck = now.withDayOfMonth(i);
-            if (workingDayService.isWorkingDay(dateToCheck)) {
+            if (isUserWorkingDay(user, dateToCheck)) {
                 workingDaysUntilToday++;
             }
         }
@@ -263,7 +274,7 @@ public class ReportController {
                         .filter(day -> "PAID_ANNUAL".equals(day.getPayType()))
                         .filter(day -> !day.getLeaveDate().isBefore(firstDay) && !day.getLeaveDate().isAfter(lastDay))
                         .filter(day -> Boolean.TRUE.equals(day.getCountsAgainstPeriod())
-                                || workingDayService.isWorkingDay(day.getLeaveDate()))
+                                || isUserWorkingDay(user, day.getLeaveDate()))
                         .count();
                 continue;
             }
@@ -276,7 +287,7 @@ public class ReportController {
 
             LocalDate temp = start;
             while (!temp.isAfter(end)) {
-                if (workingDayService.isWorkingDay(temp)) {
+                if (isUserWorkingDay(user, temp)) {
                     leavesTaken++;
                 }
                 temp = temp.plusDays(1);
@@ -339,7 +350,7 @@ public class ReportController {
 
         if (!effectiveStart.isAfter(effectiveEnd)) {
             for (LocalDate d = effectiveEnd; !d.isBefore(effectiveStart); d = d.minusDays(1)) {
-                boolean isWorking = workingDayService.isWorkingDay(d);
+                boolean isWorking = isUserWorkingDay(loggedInUser, d);
                 List<Attendance> dayRecords = byDate.get(d);
                 if (dayRecords != null && !dayRecords.isEmpty()) {
                     dayRecords.sort(recordComparator);
