@@ -6,13 +6,6 @@ import { Plus, Pencil, Trash2, ShieldCheck, Clock, MapPinOff } from 'lucide-reac
 import { Modal, Form, Select, DatePicker, TimePicker, Input, InputNumber, Switch, Popconfirm, App } from 'antd';
 import dayjs from 'dayjs';
 
-const PAY_RATE_PRESETS = [
-  { value: 1.0, label: '100% (Nguyên lương)' },
-  { value: 0.7, label: '70% (Ngừng việc bão lũ)' },
-  { value: 0.5, label: '50% (Hưởng một nửa)' },
-  { value: 0.0, label: '0% (Không hưởng lương)' },
-];
-
 const formatTimeShort = (t) => {
   if (!t) return null;
   return String(t).slice(0, 5);
@@ -68,7 +61,7 @@ export const CalendarExceptionRulesPanel = ({
     form.setFieldsValue({
       isWorkingDay: true,
       countsInNominalWorkdays: true,
-      excusePayRate: 1.0,
+      excusePayRatePercent: 100,
       exemptAnnualLeave: false,
       otDayType: 'WORKDAY',
       waiveLate: false,
@@ -93,7 +86,7 @@ export const CalendarExceptionRulesPanel = ({
       overrideStartTime: item.overrideStartTime ? dayjs(formatTimeShort(item.overrideStartTime), 'HH:mm') : null,
       overrideEndTime: item.overrideEndTime ? dayjs(formatTimeShort(item.overrideEndTime), 'HH:mm') : null,
       countsInNominalWorkdays: item.countsInNominalWorkdays ?? working,
-      excusePayRate: item.excusePayRate != null ? Number(item.excusePayRate) : 1.0,
+      excusePayRatePercent: item.excusePayRate != null ? Math.round(Number(item.excusePayRate) * 100) : 100,
       exemptAnnualLeave: item.exemptAnnualLeave ?? !working,
       otDayType: item.otDayType || (working ? 'WORKDAY' : 'REST_DAY'),
       waiveLate: Boolean(item.waiveLate),
@@ -141,7 +134,9 @@ export const CalendarExceptionRulesPanel = ({
         overrideStartTime: working && values.overrideStartTime ? values.overrideStartTime.format('HH:mm:ss') : null,
         overrideEndTime: working && values.overrideEndTime ? values.overrideEndTime.format('HH:mm:ss') : null,
         countsInNominalWorkdays: values.countsInNominalWorkdays ?? working,
-        excusePayRate: values.excusePayRate != null ? Number(values.excusePayRate) : 1.0,
+        excusePayRate: values.excusePayRatePercent != null
+          ? Math.max(0, Math.min(100, Number(values.excusePayRatePercent))) / 100
+          : 1.0,
         exemptAnnualLeave: values.exemptAnnualLeave ?? !working,
         otDayType: values.otDayType || (working ? 'WORKDAY' : 'REST_DAY'),
         waiveLate: working ? Boolean(values.waiveLate) : false,
@@ -444,10 +439,13 @@ export const CalendarExceptionRulesPanel = ({
                 ]}
               />
             </Form.Item>
-            <Form.Item name="excusePayRate" label="Tỷ lệ hưởng phần miễn trừ / ngừng việc" className="!mb-2">
-              <Select
-                options={PAY_RATE_PRESETS}
-                placeholder="Chọn tỷ lệ"
+            <Form.Item name="excusePayRatePercent" label="Tỷ lệ hưởng phần miễn trừ / ngừng việc" className="!mb-2">
+              <InputNumber
+                className="!w-full"
+                min={0}
+                max={100}
+                step={5}
+                addonAfter="%"
               />
             </Form.Item>
             <Form.Item name="otDayType" label="Loại ngày tính hệ số OT" className="!mb-2">
@@ -459,17 +457,17 @@ export const CalendarExceptionRulesPanel = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-amber-50/60 p-3 rounded-xl border border-amber-200/80">
               <Form.Item
                 name="overrideStartTime"
-                label="Giờ vào hiệu lực (để trống nếu giữ nguyên ca)"
+                label="Giờ vào hiệu lực"
                 className="!mb-1"
               >
-                <TimePicker className="w-full" format="HH:mm" minuteStep={5} placeholder="VD: 09:00" />
+                <TimePicker className="w-full" format="HH:mm" minuteStep={5} placeholder="Chọn giờ vào" />
               </Form.Item>
               <Form.Item
                 name="overrideEndTime"
-                label="Giờ ra hiệu lực (để trống nếu giữ nguyên ca)"
+                label="Giờ ra hiệu lực"
                 className="!mb-1"
               >
-                <TimePicker className="w-full" format="HH:mm" minuteStep={5} placeholder="VD: 15:00" />
+                <TimePicker className="w-full" format="HH:mm" minuteStep={5} placeholder="Chọn giờ ra" />
               </Form.Item>
             </div>
           )}
@@ -505,7 +503,7 @@ export const CalendarExceptionRulesPanel = ({
             <Input.TextArea
               rows={2}
               maxLength={500}
-              placeholder="VD: Về sớm 15:00 nguyên lương dịp lễ / Chi nhánh Đà Nẵng ngừng việc bão hưởng 70%..."
+              placeholder="Nhập lý do hoặc căn cứ điều chỉnh lịch"
             />
           </Form.Item>
 

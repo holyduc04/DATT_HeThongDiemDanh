@@ -114,14 +114,57 @@ export const EmployeeSchedule = () => {
                   </div>
                 ) : shifts.length > 0 ? (
                   <div className="space-y-1.5">
-                    {shifts.map((item, idx) => (
-                      <div key={item.id ?? `${key}-${idx}`} className={`rounded-lg border bg-white p-2 text-xs font-semibold ${dayInfo?.isMakeupWorkday ? 'border-amber-200 text-amber-800' : 'border-indigo-100 text-indigo-800'}`}>
-                        <div>{item.shiftName || 'Ca hành chính'}</div>
-                        <div className="mt-0.5 text-[11px] font-medium text-slate-600">{item.startTime} – {item.endTime}</div>
-                        {dayInfo?.isMakeupWorkday && <div className="mt-1 text-[10px] font-medium text-amber-700">Đi làm bù</div>}
-                        {item.note && <div className="mt-1 break-words text-[11px] font-normal text-slate-500">{item.note}</div>}
-                      </div>
-                    ))}
+                    {shifts.map((item, idx) => {
+                      const effStart = item.effectiveStartTime ? String(item.effectiveStartTime).slice(0, 5) : null;
+                      const effEnd = item.effectiveEndTime ? String(item.effectiveEndTime).slice(0, 5) : null;
+                      const baseStart = item.startTime ? String(item.startTime).slice(0, 5) : '';
+                      const baseEnd = item.endTime ? String(item.endTime).slice(0, 5) : '';
+                      const hasAdjustedWindow = Boolean((effStart && effStart !== baseStart) || (effEnd && effEnd !== baseEnd));
+                      const displayEffStart = effStart || baseStart;
+                      const displayEffEnd = effEnd || baseEnd;
+                      const allowRemote = Boolean(item.allowRemoteWithoutGps ?? dayInfo?.allowRemoteWithoutGps);
+                      const waiveLate = Boolean(item.waiveLate ?? dayInfo?.waiveLate);
+                      const waiveEarly = Boolean(item.waiveEarlyLeave ?? dayInfo?.waiveEarlyLeave);
+
+                      return (
+                        <div key={item.id ?? `${key}-${idx}`} className={`rounded-lg border bg-white p-2 text-xs font-semibold ${dayInfo?.isMakeupWorkday ? 'border-amber-200 text-amber-800' : 'border-indigo-100 text-indigo-800'}`}>
+                          <div>{item.shiftName || 'Ca hành chính'}</div>
+                          {hasAdjustedWindow ? (
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="font-bold text-amber-700">{displayEffStart} – {displayEffEnd}</span>
+                              <span className="font-normal text-slate-400 line-through">{baseStart} – {baseEnd}</span>
+                            </div>
+                          ) : (
+                            <div className="mt-0.5 text-[11px] font-medium text-slate-600">{baseStart} – {baseEnd}</div>
+                          )}
+                          {(dayInfo?.isMakeupWorkday || allowRemote || waiveLate || waiveEarly) && (
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {dayInfo?.isMakeupWorkday && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-100 text-amber-800">
+                                  Đi làm bù
+                                </span>
+                              )}
+                              {allowRemote && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-violet-100 text-violet-800">
+                                  Miễn GPS
+                                </span>
+                              )}
+                              {waiveLate && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-teal-100 text-teal-800">
+                                  Miễn đi muộn
+                                </span>
+                              )}
+                              {waiveEarly && (
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-teal-100 text-teal-800">
+                                  Miễn về sớm
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          {item.note && <div className="mt-1 break-words text-[11px] font-normal text-slate-500">{item.note}</div>}
+                        </div>
+                      );
+                    })}
                   </div>
                 ) : (
                   <span className="text-xs text-slate-400">{dayInfo?.label || 'Ngày nghỉ hàng tuần'}</span>

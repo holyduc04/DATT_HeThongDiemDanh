@@ -19,6 +19,7 @@ import {
   Switch,
   Table,
   Tag,
+  TimePicker,
   Tooltip,
   Typography,
   Upload,
@@ -40,6 +41,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { policyApi } from '../../api/policyApi';
+import { branchApi } from '../../api/branchApi';
+import { shiftApi } from '../../api/shiftApi';
 import { useAuth } from '../../context/AuthContext';
 import {
   ANNOUNCEMENT_CATEGORY_OPTIONS,
@@ -134,6 +137,9 @@ export const EmployeePolicies = () => {
   const [hasAnalyzedContent, setHasAnalyzedContent] = useState(false);
   const [pendingReviewPrompt, setPendingReviewPrompt] = useState(false);
   const [announcementStep, setAnnouncementStep] = useState(0);
+  const [extractionWarnings, setExtractionWarnings] = useState([]);
+  const [branches, setBranches] = useState([]);
+  const [shifts, setShifts] = useState([]);
 
   const visibility = Form.useWatch('visibility', form);
   const selectedCategory = Form.useWatch('category', form);
@@ -167,12 +173,16 @@ export const EmployeePolicies = () => {
 
   const openManagement = async () => {
     try {
-      const [permissions, departments] = await Promise.all([
+      const [permissions, departments, branchList, shiftList] = await Promise.all([
         policyApi.getPermissionOptions(),
         policyApi.getDepartmentOptions(),
+        branchApi.getAllBranches(true).catch(() => []),
+        shiftApi.getAllShifts().catch(() => []),
       ]);
       setPermissionOptions(permissions || []);
       setDepartmentOptions(departments || []);
+      setBranches(Array.isArray(branchList) ? branchList : []);
+      setShifts(Array.isArray(shiftList) ? shiftList : []);
     } catch (err) {
       message.error(getErrorMessage(err, 'Không tải được danh mục phạm vi phân quyền.'));
     }
@@ -189,6 +199,7 @@ export const EmployeePolicies = () => {
     setSyncOverrides(false);
     setSyncOvertimeRates(false);
     setSchedulePreview(null);
+    setExtractionWarnings([]);
     setHasAnalyzedContent(false);
     setPendingReviewPrompt(false);
     setAnnouncementStep(0);
@@ -219,8 +230,23 @@ export const EmployeePolicies = () => {
     })) : [];
     const existingOverrides = Array.isArray(policy.workingDayOverrides) ? policy.workingDayOverrides.map((o) => ({
       workDate: o.workDate || null,
+      endDate: o.endDate || o.workDate || null,
       isWorkingDay: o.isWorkingDay !== false,
       reason: o.reason || '',
+      branchId: o.branchId ?? null,
+      departmentId: o.departmentId ?? null,
+      shiftId: o.shiftId ?? null,
+      overrideStartTime: o.overrideStartTime ? String(o.overrideStartTime).slice(0, 5) : null,
+      overrideEndTime: o.overrideEndTime ? String(o.overrideEndTime).slice(0, 5) : null,
+      countsInNominalWorkdays: o.countsInNominalWorkdays ?? (o.isWorkingDay !== false),
+      excusePayRate: o.excusePayRate != null ? Number(o.excusePayRate) : 1.0,
+      exemptAnnualLeave: o.exemptAnnualLeave ?? (o.isWorkingDay === false),
+      otDayType: o.otDayType || (o.isWorkingDay !== false ? 'WORKDAY' : 'REST_DAY'),
+      waiveLate: Boolean(o.waiveLate),
+      waiveEarlyLeave: Boolean(o.waiveEarlyLeave),
+      allowRemoteWithoutGps: Boolean(o.allowRemoteWithoutGps),
+      scopeWarning: o.scopeWarning || null,
+      sourceSnippet: o.sourceSnippet || null,
     })) : [];
     const existingOvertimeRates = Array.isArray(policy.overtimeRatePolicies)
       ? policy.overtimeRatePolicies.map((o) => ({
@@ -236,6 +262,7 @@ export const EmployeePolicies = () => {
     setSyncOverrides(existingOverrides.length > 0);
     setSyncOvertimeRates(existingOvertimeRates.length > 0);
     setSchedulePreview(null);
+    setExtractionWarnings([]);
     setHasAnalyzedContent(existingHolidays.length > 0 || existingOverrides.length > 0);
     setPendingReviewPrompt(false);
     setAnnouncementStep(0);
@@ -277,10 +304,23 @@ export const EmployeePolicies = () => {
         }))
       : [];
     const validOverrides = syncOverrides
-      ? reviewedOverrides.filter((o) => o.workDate).map((o) => ({
-          workDate: o.workDate,
+      ? reviewedOverrides.map((o) => ({
+          workDate: o.workDate || null,
+          endDate: o.endDate || o.workDate || null,
           isWorkingDay: o.isWorkingDay !== false,
           reason: o.reason || (o.isWorkingDay !== false ? DEFAULT_OVERRIDE_REASONS.working : DEFAULT_OVERRIDE_REASONS.dayOff),
+          branchId: o.branchId ?? null,
+          departmentId: o.departmentId ?? null,
+          shiftId: o.shiftId ?? null,
+          overrideStartTime: o.overrideStartTime ? `${String(o.overrideStartTime).slice(0, 5)}:00` : null,
+          overrideEndTime: o.overrideEndTime ? `${String(o.overrideEndTime).slice(0, 5)}:00` : null,
+          countsInNominalWorkdays: o.countsInNominalWorkdays ?? (o.isWorkingDay !== false),
+          excusePayRate: o.excusePayRate != null ? Number(o.excusePayRate) : 1.0,
+          exemptAnnualLeave: o.exemptAnnualLeave ?? (o.isWorkingDay === false),
+          otDayType: o.otDayType || (o.isWorkingDay !== false ? 'WORKDAY' : 'REST_DAY'),
+          waiveLate: Boolean(o.waiveLate),
+          waiveEarlyLeave: Boolean(o.waiveEarlyLeave),
+          allowRemoteWithoutGps: Boolean(o.allowRemoteWithoutGps),
         }))
       : [];
 
@@ -353,19 +393,39 @@ export const EmployeePolicies = () => {
       });
       setSyncHolidays(true);
     }
+    if (Array.isArray(res?.warnings) && res.warnings.length > 0) {
+      setExtractionWarnings((prev) => Array.from(new Set([...prev, ...res.warnings.filter(Boolean)])));
+    }
     if (Array.isArray(res?.suggestedWorkingDayOverrides) && res.suggestedWorkingDayOverrides.length > 0) {
       setReviewedOverrides((prev) => {
-        const seen = new Set(prev.map((o) => o.workDate || ''));
+        const seen = new Set(prev.map((o) => `${o.workDate || ''}|${o.endDate || ''}|${o.branchId ?? ''}|${o.departmentId ?? ''}|${o.shiftId ?? ''}|${o.reason || ''}`));
         const next = [...prev];
         for (const o of res.suggestedWorkingDayOverrides) {
-          if (!o?.workDate || seen.has(o.workDate)) continue;
-          seen.add(o.workDate);
+          if (!o) continue;
           const isWorking = o.isWorkingDay !== false;
+          const reason = o.reason || (isWorking ? DEFAULT_OVERRIDE_REASONS.working : DEFAULT_OVERRIDE_REASONS.dayOff);
+          const key = `${o.workDate || ''}|${o.endDate || o.workDate || ''}|${o.branchId ?? ''}|${o.departmentId ?? ''}|${o.shiftId ?? ''}|${reason}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
           next.push({
-            workDate: o.workDate,
+            workDate: o.workDate || null,
+            endDate: o.endDate || o.workDate || null,
             isWorkingDay: isWorking,
-            reason: o.reason || (isWorking ? DEFAULT_OVERRIDE_REASONS.working : DEFAULT_OVERRIDE_REASONS.dayOff),
+            reason,
             sourceSnippet: o.sourceSnippet || null,
+            branchId: o.branchId ?? null,
+            departmentId: o.departmentId ?? null,
+            shiftId: o.shiftId ?? null,
+            overrideStartTime: o.overrideStartTime ? String(o.overrideStartTime).slice(0, 5) : null,
+            overrideEndTime: o.overrideEndTime ? String(o.overrideEndTime).slice(0, 5) : null,
+            countsInNominalWorkdays: o.countsInNominalWorkdays ?? isWorking,
+            excusePayRate: o.excusePayRate != null ? Number(o.excusePayRate) : 1.0,
+            exemptAnnualLeave: o.exemptAnnualLeave ?? !isWorking,
+            otDayType: o.otDayType || (isWorking ? 'WORKDAY' : 'REST_DAY'),
+            waiveLate: Boolean(o.waiveLate),
+            waiveEarlyLeave: Boolean(o.waiveEarlyLeave),
+            allowRemoteWithoutGps: Boolean(o.allowRemoteWithoutGps),
+            scopeWarning: o.scopeWarning || null,
           });
           addedCount += 1;
         }
@@ -517,6 +577,11 @@ export const EmployeePolicies = () => {
       const isPolicyOt = !isAnnouncementModal && values.category === 'LÀM THÊM GIỜ (OT)';
       const effectiveSyncHolidays = !skipScheduleSync && isAnnouncementModal && Boolean(syncHolidays);
       const effectiveSyncOverrides = !skipScheduleSync && isAnnouncementModal && Boolean(syncOverrides);
+      if (effectiveSyncOverrides && reviewedOverrides.some((o) => !o.workDate)) {
+        message.error('Vui lòng chọn ngày áp dụng cho tất cả quy tắc điều chỉnh lịch trước khi lưu.');
+        setSaving(false);
+        return;
+      }
 
       const payload = {
         ...values,
@@ -549,13 +614,24 @@ export const EmployeePolicies = () => {
           : [],
         syncWorkingDayOverrides: effectiveSyncOverrides,
         workingDayOverrides: effectiveSyncOverrides
-          ? reviewedOverrides
-              .filter((o) => o.workDate)
-              .map((o) => ({
-                workDate: o.workDate,
-                isWorkingDay: o.isWorkingDay !== false,
-                reason: o.reason || `Đổi lịch làm từ ${values.title}`,
-              }))
+          ? reviewedOverrides.map((o) => ({
+              workDate: o.workDate,
+              endDate: o.endDate || o.workDate,
+              isWorkingDay: o.isWorkingDay !== false,
+              reason: o.reason || `Đổi lịch làm từ ${values.title}`,
+              branchId: o.branchId ?? null,
+              departmentId: o.departmentId ?? null,
+              shiftId: o.shiftId ?? null,
+              overrideStartTime: o.isWorkingDay !== false && o.overrideStartTime ? `${String(o.overrideStartTime).slice(0, 5)}:00` : null,
+              overrideEndTime: o.isWorkingDay !== false && o.overrideEndTime ? `${String(o.overrideEndTime).slice(0, 5)}:00` : null,
+              countsInNominalWorkdays: o.countsInNominalWorkdays ?? (o.isWorkingDay !== false),
+              excusePayRate: o.excusePayRate != null ? Number(o.excusePayRate) : 1.0,
+              exemptAnnualLeave: o.exemptAnnualLeave ?? (o.isWorkingDay === false),
+              otDayType: o.otDayType || (o.isWorkingDay !== false ? 'WORKDAY' : 'REST_DAY'),
+              waiveLate: o.isWorkingDay !== false && Boolean(o.waiveLate),
+              waiveEarlyLeave: o.isWorkingDay !== false && Boolean(o.waiveEarlyLeave),
+              allowRemoteWithoutGps: o.isWorkingDay !== false && Boolean(o.allowRemoteWithoutGps),
+            }))
           : [],
         syncRoleCompensationPolicies: false,
         roleCompensationPolicies: [],
@@ -1585,32 +1661,57 @@ export const EmployeePolicies = () => {
                   </div>
                 </div>
 
+                {extractionWarnings.length > 0 && (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    className="mb-2"
+                    message="Cảnh báo từ phân tích AI (vui lòng kiểm tra trước khi ban hành)"
+                    description={
+                      <ul className="list-disc pl-4 space-y-0.5 text-xs">
+                        {extractionWarnings.map((w, i) => (
+                          <li key={`ai-warn-${i}`}>{w}</li>
+                        ))}
+                      </ul>
+                    }
+                  />
+                )}
+
                 {reviewedOverrides.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-2 text-[11px] font-medium text-slate-500">
-                      <div className="sm:col-span-3">Ngày áp dụng</div>
-                      <div className="sm:col-span-3">Loại điều chỉnh</div>
-                      <div className="sm:col-span-5">Lý do đổi lịch</div>
-                      <div className="sm:col-span-1" />
-                    </div>
+                  <div className="space-y-2.5">
                     {reviewedOverrides.map((item, idx) => {
                       const isWorking = item.isWorkingDay !== false;
+                      const missingDate = !item.workDate;
                       return (
                         <div
                           key={`ov-${idx}`}
-                          className="bg-white p-2.5 rounded-lg border border-slate-200/80 space-y-1.5"
+                          className={`p-3 rounded-xl border space-y-2 ${missingDate ? 'bg-amber-50/50 border-amber-400' : 'bg-white border-slate-200/80'}`}
                         >
                           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
                             <div className="sm:col-span-3">
                               <DatePicker
                                 size="small"
+                                status={missingDate ? 'error' : undefined}
                                 style={{ width: '100%' }}
                                 format="DD/MM/YYYY"
-                                placeholder="Chọn ngày"
+                                placeholder="Từ ngày"
                                 value={item.workDate ? dayjs(item.workDate) : null}
                                 onChange={(d) => {
                                   const str = d ? d.format('YYYY-MM-DD') : null;
-                                  setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, workDate: str } : row)));
+                                  setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, workDate: str, endDate: row.endDate || str } : row)));
+                                }}
+                              />
+                            </div>
+                            <div className="sm:col-span-3">
+                              <DatePicker
+                                size="small"
+                                style={{ width: '100%' }}
+                                format="DD/MM/YYYY"
+                                placeholder="Đến ngày"
+                                value={item.endDate ? dayjs(item.endDate) : (item.workDate ? dayjs(item.workDate) : null)}
+                                onChange={(d) => {
+                                  const str = d ? d.format('YYYY-MM-DD') : null;
+                                  setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, endDate: str } : row)));
                                 }}
                               />
                             </div>
@@ -1620,52 +1721,32 @@ export const EmployeePolicies = () => {
                                 style={{ width: '100%' }}
                                 value={isWorking}
                                 options={[
-                                  {
-                                    value: true,
-                                    label: (
-                                      <span className="inline-flex items-center gap-1.5">
-                                        <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
-                                        <span>Đi làm bù</span>
-                                      </span>
-                                    ),
-                                  },
-                                  {
-                                    value: false,
-                                    label: (
-                                      <span className="inline-flex items-center gap-1.5">
-                                        <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-                                        <span>Nghỉ hoán đổi</span>
-                                      </span>
-                                    ),
-                                  },
+                                  { value: true, label: 'Đi làm / Điều chỉnh giờ' },
+                                  { value: false, label: 'Nghỉ hoán đổi / Ngừng việc' },
                                 ]}
                                 onChange={(val) => {
-                                  setReviewedOverrides((prev) => prev.map((row, i) => {
-                                    if (i !== idx) return row;
-                                    const trimmed = (row.reason || '').trim();
-                                    let nextReason = row.reason;
-                                    if (val && trimmed === DEFAULT_OVERRIDE_REASONS.dayOff) {
-                                      nextReason = DEFAULT_OVERRIDE_REASONS.working;
-                                    } else if (!val && trimmed === DEFAULT_OVERRIDE_REASONS.working) {
-                                      nextReason = DEFAULT_OVERRIDE_REASONS.dayOff;
-                                    }
-                                    return { ...row, isWorkingDay: val, reason: nextReason };
-                                  }));
+                                  setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? {
+                                    ...row,
+                                    isWorkingDay: val,
+                                    countsInNominalWorkdays: val ? true : (row.countsInNominalWorkdays ?? false),
+                                    exemptAnnualLeave: !val,
+                                    otDayType: val ? 'WORKDAY' : 'REST_DAY',
+                                  } : row)));
                                 }}
                               />
                             </div>
-                            <div className="sm:col-span-5">
-                              <Input
+                            <div className="sm:col-span-2">
+                              <InputNumber
                                 size="small"
-                                value={item.reason}
-                                placeholder={
-                                  isWorking
-                                    ? 'VD: Đi làm bù cho ngày nghỉ hoán đổi'
-                                    : 'VD: Nghỉ hoán đổi liền kề ngày lễ'
-                                }
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, reason: val } : row)));
+                                style={{ width: '100%' }}
+                                min={0}
+                                max={100}
+                                step={5}
+                                addonAfter="%"
+                                value={item.excusePayRate != null ? Math.round(Number(item.excusePayRate) * 100) : 100}
+                                onChange={(val) => {
+                                  const rate = val != null ? Math.max(0, Math.min(100, Number(val))) / 100 : 1.0;
+                                  setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, excusePayRate: rate } : row)));
                                 }}
                               />
                             </div>
@@ -1683,6 +1764,130 @@ export const EmployeePolicies = () => {
                               />
                             </div>
                           </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                            <div className="sm:col-span-3">
+                              <Select
+                                size="small"
+                                allowClear
+                                style={{ width: '100%' }}
+                                placeholder="Toàn công ty"
+                                value={item.branchId ?? null}
+                                options={branches.map((b) => ({ value: b.id, label: b.branchName || b.name }))}
+                                onChange={(val) => {
+                                  setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, branchId: val ?? null } : row)));
+                                }}
+                              />
+                            </div>
+                            <div className="sm:col-span-3">
+                              <Select
+                                size="small"
+                                allowClear
+                                style={{ width: '100%' }}
+                                placeholder="Tất cả ca"
+                                value={item.shiftId ?? null}
+                                options={shifts.map((s) => ({ value: s.id, label: s.shiftName || s.name }))}
+                                onChange={(val) => {
+                                  setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, shiftId: val ?? null } : row)));
+                                }}
+                              />
+                            </div>
+                            {isWorking ? (
+                              <>
+                                <div className="sm:col-span-3">
+                                  <TimePicker
+                                    size="small"
+                                    style={{ width: '100%' }}
+                                    format="HH:mm"
+                                    placeholder="Giờ vào hiệu lực"
+                                    value={item.overrideStartTime ? dayjs(item.overrideStartTime, 'HH:mm') : null}
+                                    onChange={(t) => {
+                                      setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, overrideStartTime: t ? t.format('HH:mm') : null } : row)));
+                                    }}
+                                  />
+                                </div>
+                                <div className="sm:col-span-3">
+                                  <TimePicker
+                                    size="small"
+                                    style={{ width: '100%' }}
+                                    format="HH:mm"
+                                    placeholder="Giờ ra hiệu lực"
+                                    value={item.overrideEndTime ? dayjs(item.overrideEndTime, 'HH:mm') : null}
+                                    onChange={(t) => {
+                                      setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, overrideEndTime: t ? t.format('HH:mm') : null } : row)));
+                                    }}
+                                  />
+                                </div>
+                              </>
+                            ) : (
+                              <div className="sm:col-span-6 flex flex-wrap items-center gap-3 text-xs">
+                                <Checkbox
+                                  checked={Boolean(item.countsInNominalWorkdays)}
+                                  onChange={(e) => {
+                                    setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, countsInNominalWorkdays: e.target.checked } : row)));
+                                  }}
+                                >
+                                  Tính công chuẩn (ngừng việc)
+                                </Checkbox>
+                                <Checkbox
+                                  checked={Boolean(item.exemptAnnualLeave)}
+                                  onChange={(e) => {
+                                    setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, exemptAnnualLeave: e.target.checked } : row)));
+                                  }}
+                                >
+                                  Hoàn phép năm
+                                </Checkbox>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                            <div className="sm:col-span-6">
+                              <Input
+                                size="small"
+                                value={item.reason}
+                                placeholder="Lý do / ghi chú điều chỉnh..."
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, reason: val } : row)));
+                                }}
+                              />
+                            </div>
+                            {isWorking && (
+                              <div className="sm:col-span-6 flex flex-wrap items-center gap-2 text-[11px]">
+                                <Checkbox
+                                  checked={Boolean(item.allowRemoteWithoutGps)}
+                                  onChange={(e) => {
+                                    setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, allowRemoteWithoutGps: e.target.checked } : row)));
+                                  }}
+                                >
+                                  Miễn GPS
+                                </Checkbox>
+                                <Checkbox
+                                  checked={Boolean(item.waiveLate)}
+                                  onChange={(e) => {
+                                    setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, waiveLate: e.target.checked } : row)));
+                                  }}
+                                >
+                                  Miễn đi muộn
+                                </Checkbox>
+                                <Checkbox
+                                  checked={Boolean(item.waiveEarlyLeave)}
+                                  onChange={(e) => {
+                                    setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, waiveEarlyLeave: e.target.checked } : row)));
+                                  }}
+                                >
+                                  Miễn về sớm
+                                </Checkbox>
+                              </div>
+                            )}
+                          </div>
+
+                          {item.scopeWarning && (
+                            <div className="text-[11px] font-medium text-amber-700">
+                              ⚠ {item.scopeWarning}
+                            </div>
+                          )}
                           {item.sourceSnippet && (
                             <div className="text-[11px] text-slate-400 italic truncate">
                               Trích từ: &ldquo;{item.sourceSnippet}&rdquo;

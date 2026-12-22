@@ -1,4 +1,16 @@
 
+2026-12-22 ; Feat - Hiển thị giờ hiệu lực trên `/schedule` (`FE-2`) & nâng cấp Xem trước đề xuất AI 13 trường `V121` trong `/policies` (`FE-3`)
+
+#### Mô tả:
+- `frontend/src/pages/employee/EmployeeSchedule.jsx` (`FE-2`): hiển thị nổi bật khung giờ hiệu lực (`effectiveStartTime–effectiveEndTime`, gạch nhẹ giờ gốc khi có điều chỉnh) và các badge *Miễn GPS*, *Miễn đi muộn*, *Miễn về sớm* từ `/schedules/my-calendar`.
+- `frontend/src/pages/employee/EmployeePolicies.jsx` (`FE-3`):
+  - Hiển thị hộp cảnh báo `warnings` từ AI MCP (`org_graph_inspect`), giữ lại các quy tắc thiếu `workDate` (tô cảnh báo) và chặn lưu khi còn dòng chưa điền ngày áp dụng.
+  - Cho phép xem & chỉnh sửa trực tiếp đầy đủ 13 trường `V121` + `endDate` (Chi nhánh, Ca, Giờ vào/ra hiệu lực, Tỷ lệ hưởng `0–100%` bằng `InputNumber`, *Miễn GPS*, *Miễn đi muộn*, *Miễn về sớm*, *Tính công chuẩn*, *Hoàn phép năm*) trước khi gọi `preview-schedule-sync` và ban hành.
+- `frontend/src/components/schedule/CalendarExceptionRulesPanel.jsx`: bỏ `PAY_RATE_PRESETS` và các placeholder hardcode lý do, thay bằng `InputNumber` `0–100%` linh hoạt.
+- Xác minh build trong Docker (`vite build`): **PASS (0 lỗi)**.
+
+---
+
 2026-12-22 ; Feat - Chuyển & nâng cấp Quản trị Ngoại lệ lịch 13 trường `V121` sang tab riêng trong `/schedules` (`FE-1`)
 
 #### Mô tả:
