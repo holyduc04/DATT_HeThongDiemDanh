@@ -375,63 +375,6 @@ export const ManageMetadata = () => {
   };
 
   // ==========================================
-  // TAB 3B: WORKING DAY OVERRIDES (LÀM BÙ / HOÁN ĐỔI)
-  // ==========================================
-  const [overrides, setOverrides] = useState([]);
-  const [loadingOverrides, setLoadingOverrides] = useState(false);
-  const [overrideModalVisible, setOverrideModalVisible] = useState(false);
-  const [overrideForm] = Form.useForm();
-  const [overrideSubmitting, setOverrideSubmitting] = useState(false);
-
-  const loadOverrides = async () => {
-    setLoadingOverrides(true);
-    try {
-      const data = await metadataApi.getAllWorkingDayOverrides();
-      setOverrides(Array.isArray(data) ? data : []);
-    } catch {
-      setOverrides([]);
-    } finally {
-      setLoadingOverrides(false);
-    }
-  };
-
-  const openCreateOverrideModal = () => {
-    overrideForm.resetFields();
-    overrideForm.setFieldsValue({ isWorkingDay: true });
-    setOverrideModalVisible(true);
-  };
-
-  const handleSaveOverride = async () => {
-    try {
-      const values = await overrideForm.validateFields();
-      setOverrideSubmitting(true);
-      await metadataApi.upsertWorkingDayOverride({
-        workDate: values.workDate,
-        isWorkingDay: values.isWorkingDay !== false,
-        reason: values.reason?.trim() || '',
-      });
-      message.success('Đã lưu ngày điều chỉnh lịch làm việc');
-      setOverrideModalVisible(false);
-      loadOverrides();
-    } catch (err) {
-      if (err.errorFields) return;
-      message.error(getErrorMessage(err, 'Không lưu được ngày điều chỉnh lịch làm việc'));
-    } finally {
-      setOverrideSubmitting(false);
-    }
-  };
-
-  const handleDeleteOverride = async (id) => {
-    try {
-      await metadataApi.deleteWorkingDayOverride(id);
-      message.success('Đã xóa ngày điều chỉnh lịch làm việc');
-      loadOverrides();
-    } catch (err) {
-      message.error(getErrorMessage(err, 'Không xóa được ngày điều chỉnh lịch làm việc'));
-    }
-  };
-
-  // ==========================================
   // TAB 4: OVERTIME RATE POLICIES (HỆ SỐ TĂNG CA)
   // ==========================================
   const [overtimePolicies, setOvertimePolicies] = useState([]);
@@ -496,7 +439,6 @@ export const ManageMetadata = () => {
       loadActivePolicies();
     }
     if (canManageHolidays) loadHolidays();
-    if (canManageHolidays || canAssignSchedule) loadOverrides();
     if (canManageOvertimePolicies) loadOvertimePolicies();
   }, []);
 
@@ -695,46 +637,6 @@ export const ManageMetadata = () => {
     },
   ];
 
-  const overrideColumns = [
-    {
-      title: 'Ngày áp dụng',
-      dataIndex: 'workDate',
-      key: 'workDate',
-      render: (val) => <span className="font-mono font-medium text-slate-800">{val}</span>,
-    },
-    {
-      title: 'Loại điều chỉnh',
-      dataIndex: 'isWorkingDay',
-      key: 'isWorkingDay',
-      align: 'center',
-      render: (isWorking) => (
-        isWorking ? <Tag color="blue">Đi làm bù</Tag> : <Tag color="orange">Nghỉ hoán đổi</Tag>
-      ),
-    },
-    {
-      title: 'Lý do / Ghi chú',
-      dataIndex: 'reason',
-      key: 'reason',
-      render: (val) => <span className="text-slate-600 text-xs">{val || '—'}</span>,
-    },
-    ...(canAssignSchedule ? [{
-      title: 'Hành động',
-      key: 'actions',
-      align: 'center',
-      render: (_, record) => (
-        <Popconfirm
-          title="Xác nhận xóa ngày điều chỉnh lịch này?"
-          onConfirm={() => handleDeleteOverride(record.id)}
-          okText="Xóa"
-          cancelText="Hủy"
-          okButtonProps={{ danger: true }}
-        >
-          <Button type="text" aria-label={`Xóa ngày điều chỉnh ${record.workDate}`} icon={<Trash2 size={15} className="text-rose-500" />} />
-        </Popconfirm>
-      ),
-    }] : []),
-  ];
-
   const overtimePolicyColumns = [
     {
       title: 'Loại ngày',
@@ -796,7 +698,6 @@ export const ManageMetadata = () => {
             onClick={() => {
               if (canConfig) { loadMetadata(); loadJobTitles(); }
               if (canManageHolidays) loadHolidays();
-              if (canManageHolidays || canAssignSchedule) loadOverrides();
               if (canManageOvertimePolicies) loadOvertimePolicies();
             }}
           >
@@ -1081,7 +982,7 @@ export const ManageMetadata = () => {
                 <span className="flex items-center gap-2 px-1">
                   <CalendarDays size={16} />
                   <span>Lịch nghỉ Lễ &amp; Đổi lịch làm</span>
-                  <Badge count={holidays.length + overrides.length} style={{ backgroundColor: '#ec4899' }} />
+                  <Badge count={holidays.length} style={{ backgroundColor: '#ec4899' }} />
                 </span>
               ),
               children: (
@@ -1113,11 +1014,6 @@ export const ManageMetadata = () => {
                       pagination={{ pageSize: 10 }}
                       size="middle"
                     />
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs text-indigo-800">
-                    Quản trị <strong>Ngày làm bù / Nghỉ hoán đổi / Ngoại lệ khung giờ & Miễn GPS</strong> đã được chuyển về mục{' '}
-                    <strong>Chấm công &amp; Ca kíp → Phân công ca làm việc → tab Ngoại lệ lịch &amp; Điều chỉnh giờ</strong>.
                   </div>
                 </div>
               ),
