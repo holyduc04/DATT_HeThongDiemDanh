@@ -1,4 +1,17 @@
 
+2026-12-22 ; Feat - Mở rộng CRUD API `/api/v1/working-day-overrides` cho 13 trường quy tắc tổ hợp `V121` & phân quyền phạm vi
+
+#### Mô tả:
+- `WorkingDayOverrideService.java` & `WorkingDayOverrideController.java`:
+  - Mở rộng `UpsertRequest`, `ComposableRuleCommand`, `WorkingDayOverrideResponse` và bổ sung `PUT /api/v1/working-day-overrides/{id}` hỗ trợ đầy đủ 13 trường `V121` (`branchId`, `departmentId`, `shiftId`, `isWorkingDay`, `overrideStartTime`, `overrideEndTime`, `countsInNominalWorkdays`, `excusePayRate`, `exemptAnnualLeave`, `otDayType`, `waiveLate`, `waiveEarlyLeave`, `allowRemoteWithoutGps`) kèm `endDate` (tương thích ngược 100% với payload cũ).
+  - Validate chặt ở Backend: `endDate >= workDate`, `overrideStartTime < overrideEndTime`, `excusePayRate ∈ [0.00..1.00]`, `otDayType ∈ {WORKDAY, REST_DAY, HOLIDAY}`, kiểm tra tồn tại chi nhánh/phòng ban/ca và phòng ban thuộc đúng chi nhánh.
+  - Chặn tạo/sửa/xóa ngoại lệ rơi vào kỳ công `LOCKED` (`timesheet_periods`).
+  - Không ghi đè quy tắc toàn công ty khi tạo quy tắc riêng cho chi nhánh cùng ngày.
+  - Thực thi phân quyền phạm vi chi nhánh/phòng ban qua `DataScopeService.authorize("schedule:assign", ...)` (HR chi nhánh bị chặn `403` nếu thao tác ngoài chi nhánh mình; `listAll()` chỉ hiển thị quy tắc toàn công ty + phạm vi được cấp).
+- **Kiểm thử:** tạo mới `WorkingDayOverrideServiceTest.java` (5 test); chạy toàn bộ 14 bộ test qua Docker Maven (`-o -DforkCount=0`): **82/82 PASS (`BUILD SUCCESS`)**.
+
+---
+
 2026-12-22 ; Refactor & Fix - Kiến trúc Non-Destructive Overlay & Hoàn tác miễn trừ đơn nghỉ (`V122`)
 
 #### Mô tả:
