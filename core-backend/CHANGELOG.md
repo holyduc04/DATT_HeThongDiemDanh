@@ -9,7 +9,7 @@
 - **Đối soát thống nhất giữa miễn trừ phép, bản ghi giả `APPROVED_LEAVE` và `StopWorkShiftStrategy`:**
   - `DailyTimesheetSnapshotService.java` & `TimesheetDraftService.java`: chỉ lấy `LeaveRequestDay` còn hiệu lực (`countsAgainstPeriod == true`) và tự bỏ qua bản ghi giả `Attendance(APPROVED_LEAVE)` trên ngày lễ/hoán đổi đã miễn trừ (không còn chặn chốt công).
   - `StopWorkShiftStrategy.java`: khi `exemptAnnualLeave = false`, giữ nguyên quyền lợi 100% của `PAID_ANNUAL`/`PAID_PERSONAL` nếu cao hơn mức ngừng việc (VD 70%), đồng thời vẫn nâng `UNPAID` (0%) lên mức ngừng việc (`EXCUSED_STOP_WORK`, `unpaidLeaveWorkday = false`).
-- **Kiểm thử:** tạo mới `NonDestructiveOverlayReconciliationTest.java` (3 test) và cập nhật `AnnouncementScheduleSyncServiceTest.java` (5 test); chạy toàn bộ 12 bộ test qua Docker Maven (`-o -DforkCount=0`): **68/68 PASS (`BUILD SUCCESS`)**.
+- **Kiểm thử:** tạo mới `AttendanceRuleAndSchedulerTest.java` (5 test chạy thật trên `AttendanceService` & `AttendanceScheduler`), `NonDestructiveOverlayReconciliationTest.java` (6 test phủ đơn nghỉ nhiều ngày bị bão cắt ngang, đội trực sự cố bão + OT 3h, `PublicHolidayService` khoanh vùng chi nhánh), và cập nhật `AnnouncementScheduleSyncServiceTest.java` (6 test gồm chặn hoàn tác kỳ công `LOCKED`); chạy toàn bộ 13 bộ test qua Docker Maven (`-o -DforkCount=0`): **77/77 PASS (`BUILD SUCCESS`)**.
 
 ---
 

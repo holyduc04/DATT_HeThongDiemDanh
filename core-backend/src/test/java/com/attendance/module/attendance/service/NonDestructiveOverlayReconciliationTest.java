@@ -26,7 +26,11 @@ import com.attendance.module.leave.repository.LeaveRequestDayRepository;
 import com.attendance.module.leave.service.EffectiveDayRuleService;
 import com.attendance.module.leave.service.OvertimePolicyService;
 import com.attendance.module.leave.service.OvertimeSnapshotService;
+import com.attendance.module.leave.service.PublicHolidayService;
 import com.attendance.module.leave.service.WorkingDayService;
+import com.attendance.module.system.model.Policy;
+import com.attendance.module.system.model.PolicyDocumentType;
+import org.springframework.jdbc.core.RowMapper;
 import com.attendance.module.payroll.model.EmploymentProfile;
 import com.attendance.module.payroll.repository.ContractSalaryVersionRepository;
 import com.attendance.module.payroll.repository.EmploymentProfileRepository;
@@ -337,6 +341,167 @@ class NonDestructiveOverlayReconciliationTest {
                 .findFirst().orElseThrow();
         assertThat(draftPaid.recordedHours()).isEqualByComparingTo("8.00");
         assertThat(draftUnpaid.recordedHours()).isEqualByComparingTo("5.60");
+    }
+
+    @Test
+    @DisplayName("4. Đơn nghỉ 3 ngày (10-12/07) bị 1 ngày bão cắt ngang ở giữa (11/07): chỉ miễn trừ đúng 11/07, giữ nguyên 10/07 & 12/07 và payType gốc")
+    void multiDayLeaveSplitByMidStorm_exemptsOnlyOverlappingDay() {
+        LocalDate d10 = LocalDate.of(2025, 7, 10);
+        LocalDate d11 = LocalDate.of(2025, 7, 11);
+        LocalDate d12 = LocalDate.of(2025, 7, 12);
+        User danangUser = User.builder().id(401L).fullName("NV Đà Nẵng").branch(danangBranch).departmentEntity(engDept).build();
+
+        EmployeeRequest multiDayReq = EmployeeRequest.builder()
+                .id(950L).user(danangUser).requestType(EmployeeRequestType.LEAVE).status(ApprovalStatus.APPROVED)
+                .startDate(Date.valueOf(d10)).endDate(Date.valueOf(d12)).payloadJson("{}").build();
+        LeaveRequestDay day10 = buildLeaveDay(9501L, multiDayReq, d10, "PAID_ANNUAL", true);
+        LeaveRequestDay day11 = buildLeaveDay(9502L, multiDayReq, d11, "PAID_ANNUAL", true);
+        LeaveRequestDay day12 = buildLeaveDay(9503L, multiDayReq, d12, "PAID_ANNUAL", true);
+        multiDayReq.setDays(List.of(day10, day11, day12));
+
+        CalendarException midStorm = CalendarException.builder()
+                .id(803L).title("Bão Đà Nẵng 11/07")
+                .dayType(CalendarExceptionDayType.COMPENSATORY_OFF)
+                .branchId(danangBranch.getId())
+                .startDate(d11).endDate(d11)
+                .isWorkingDay(false).countsInNominalWorkdays(true)
+                .excusePayRate(BigDecimal.ONE).exemptAnnualLeave(true)
+                .otDayType("REST_DAY").status(AccountStatus.ACTIVE).build();
+
+        when(leaveRequestDayRepository.findActiveDaysBetween(d11, d11)).thenReturn(List.of(day11));
+
+        syncService.reconcileSingleException(midStorm, 1L);
+
+        assertThat(day10.getCountsAgainstPeriod()).isTrue();
+        assertThat(day10.getExemptedByExceptionId()).isNull();
+        assertThat(day10.getPayType()).isEqualTo("PAID_ANNUAL");
+
+        assertThat(day11.getCountsAgainstPeriod()).isFalse();
+        assertThat(day11.getExemptedByExceptionId()).isEqualTo(803L);
+        assertThat(day11.getPayType()).isEqualTo("PAID_ANNUAL");
+
+        assertThat(day12.getCountsAgainstPeriod()).isTrue();
+        assertThat(day12.getExemptedByExceptionId()).isNull();
+        assertThat(day12.getPayType()).isEqualTo("PAID_ANNUAL");
+    }
+
+    @Test
+    @DisplayName("5. Đội trực sự cố ngày ngừng việc bão (StopWorkDay 70% + đơn OT đã duyệt 3h): chốt công ghi nhận đủ cả công ngừng việc 5.6h lẫn OT 3.0h (REST_DAY)")
+    void stopWorkDayWithApprovedOvertime_allowsEmergencyCrew() {
+        YearMonth ym = YearMonth.of(2025, 7);
+        LocalDate stormDate = LocalDate.of(2025, 7, 11);
+        User crewUser = User.builder().id(501L).fullName("NV Trực Bão").branch(danangBranch).departmentEntity(engDept).build();
+
+        CalendarException storm70 = CalendarException.builder()
+                .id(804L).title("Ngừng việc bão 70%")
+                .dayType(CalendarExceptionDayType.COMPENSATORY_OFF)
+                .branchId(danangBranch.getId())
+                .startDate(stormDate).endDate(stormDate)
+                .isWorkingDay(false).countsInNominalWorkdays(true)
+                .excusePayRate(new BigDecimal("0.70")).exemptAnnualLeave(true)
+                .otDayType("REST_DAY").status(AccountStatus.ACTIVE).build();
+
+        EmployeeRequest otReq = EmployeeRequest.builder()
+                .id(960L).user(crewUser).requestType(EmployeeRequestType.OVERTIME).status(ApprovalStatus.APPROVED)
+                .startDate(Date.valueOf(stormDate)).endDate(Date.valueOf(stormDate))
+                .payloadJson("{\"otShiftId\":1,\"otStartAt\":\"2025-07-11T09:00:00\",\"otEndAt\":\"2025-07-11T12:00:00\"}")
+                .build();
+
+        when(jdbc.query(any(String.class), any(RowMapper.class), any(), any(), any(), any())).thenAnswer(inv -> {
+            String dayType = inv.getArgument(2);
+            String timeBand = inv.getArgument(3);
+            return List.of(new OvertimePolicyService.Rate(21L, dayType, timeBand, new BigDecimal("2.00")));
+        });
+
+        List<UserShiftSchedule> schedules = new ArrayList<>();
+        List<Attendance> attendances = new ArrayList<>();
+        long sid = 1, aid = 1;
+        for (LocalDate d = ym.atDay(1); !d.isAfter(ym.atEndOfMonth()); d = d.plusDays(1)) {
+            if (d.getDayOfWeek() == DayOfWeek.SATURDAY || d.getDayOfWeek() == DayOfWeek.SUNDAY) continue;
+            schedules.add(UserShiftSchedule.builder().id(sid++).user(crewUser).department(engDept)
+                    .shift(officeShift).scheduleDate(Date.valueOf(d)).build());
+            if (d.equals(stormDate)) {
+                attendances.add(Attendance.builder().id(aid++).user(crewUser).shift(officeShift)
+                        .date(Date.valueOf(d))
+                        .checkInTime(Timestamp.valueOf(d.atTime(9, 0)))
+                        .checkOutTime(Timestamp.valueOf(d.atTime(12, 0)))
+                        .workedMinutes(180).overtimeMinutes(180).status(AttendanceStatus.ON_TIME).build());
+            } else {
+                attendances.add(workedAttendance(aid++, crewUser, d));
+            }
+        }
+
+        when(calendarExceptionRepository.findAllByOrderByStartDateAsc()).thenReturn(List.of(storm70));
+        when(userRepository.findAll()).thenReturn(List.of(crewUser));
+        when(employmentProfileRepository.findAll()).thenReturn(List.of(activeProfile(20L, crewUser.getId())));
+        when(scheduleRepository.findByScheduleDateBetween(any(), any())).thenReturn(schedules);
+        when(attendanceRepository.findByDateBetweenOrderByDateAsc(any(), any())).thenReturn(attendances);
+        when(employeeRequestRepository.findOverlappingPeriod(any(), any(), any())).thenReturn(List.of(otReq));
+        when(attendanceService.calculateActualWorkingMinutes(any(), any(), any(), any(), any())).thenAnswer(inv -> {
+            LocalDate wd = ((Date) inv.getArgument(4)).toLocalDate();
+            return wd.equals(stormDate) ? 180 : 480;
+        });
+        when(attendanceService.calculateApprovedOvertimeMinutes(any(), any(), any(), any(), any())).thenAnswer(inv -> {
+            LocalDate wd = ((Date) inv.getArgument(2)).toLocalDate();
+            return wd.equals(stormDate) ? 180 : 0;
+        });
+
+        snapshotService.snapshot(70L, 1, ym.getMonthValue(), ym.getYear());
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<TimesheetDailyLine>> dailyCaptor = ArgumentCaptor.forClass(List.class);
+        verify(dailyRepository).saveAll(dailyCaptor.capture());
+
+        TimesheetDailyLine stormRow = dailyCaptor.getValue().stream()
+                .filter(r -> r.getWorkDate().equals(stormDate)).findFirst().orElseThrow();
+        assertThat(stormRow.getStandardHours()).isEqualByComparingTo("8.00");
+        assertThat(stormRow.getPaidHours()).isEqualByComparingTo("5.60");
+        assertThat(stormRow.getOvertimeHours()).isEqualByComparingTo("3.00");
+        assertThat(stormRow.getSourceStatus()).isEqualTo("EXCUSED_STOP_WORK");
+    }
+
+    @Test
+    @DisplayName("6. PublicHolidayService.exemptOverlappingLeaveDays: lễ riêng chi nhánh chỉ miễn trừ đúng chi nhánh đó và giữ nguyên payType gốc")
+    void publicHolidayService_branchScopedAndPreservesPayType() {
+        PublicHolidayService holidayService = new PublicHolidayService(calendarExceptionRepository);
+        ReflectionTestUtils.setField(holidayService, "leaveRequestDayRepository", leaveRequestDayRepository);
+
+        LocalDate holDate = LocalDate.of(2025, 7, 15);
+        User danangUser = User.builder().id(601L).fullName("NV Đà Nẵng").branch(danangBranch).departmentEntity(engDept).build();
+        User hanoiUser = User.builder().id(602L).fullName("NV Hà Nội").branch(hanoiBranch).departmentEntity(engDept).build();
+
+        LeaveRequestDay danangDay = leaveRequest(971L, danangUser, holDate, "PAID_ANNUAL", true).getDays().get(0);
+        LeaveRequestDay hanoiDay = leaveRequest(972L, hanoiUser, holDate, "PAID_ANNUAL", true).getDays().get(0);
+
+        CalendarException danangHol = CalendarException.builder()
+                .id(805L).title("Lễ riêng Đà Nẵng").dayType(CalendarExceptionDayType.PUBLIC_HOLIDAY)
+                .branchId(danangBranch.getId()).startDate(holDate).endDate(holDate)
+                .isWorkingDay(false).countsInNominalWorkdays(false).exemptAnnualLeave(true)
+                .otDayType("HOLIDAY").status(AccountStatus.ACTIVE).build();
+
+        when(leaveRequestDayRepository.findActiveDaysBetween(holDate, holDate)).thenReturn(List.of(danangDay, hanoiDay));
+
+        int exempted = holidayService.exemptOverlappingLeaveDays(danangHol);
+
+        assertThat(exempted).isEqualTo(1);
+        assertThat(danangDay.getCountsAgainstPeriod()).isFalse();
+        assertThat(danangDay.getExemptedByExceptionId()).isEqualTo(805L);
+        assertThat(danangDay.getPayType()).isEqualTo("PAID_ANNUAL");
+
+        assertThat(hanoiDay.getCountsAgainstPeriod()).isTrue();
+        assertThat(hanoiDay.getExemptedByExceptionId()).isNull();
+        assertThat(hanoiDay.getPayType()).isEqualTo("PAID_ANNUAL");
+    }
+
+    private LeaveRequestDay buildLeaveDay(long id, EmployeeRequest req, LocalDate date, String payType, boolean countsAgainstPeriod) {
+        LeaveRequestDay day = new LeaveRequestDay();
+        day.setId(id);
+        day.setLeaveRequest(req);
+        day.setLeaveDate(date);
+        day.setPayType(payType);
+        day.setLeaveYear(date.getYear());
+        day.setCountsAgainstPeriod(countsAgainstPeriod);
+        return day;
     }
 
     private EmploymentProfile activeProfile(Long id, Long userId) {

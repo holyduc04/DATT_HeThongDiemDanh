@@ -247,4 +247,30 @@ class AnnouncementScheduleSyncServiceTest {
         assertTrue(summary.getWarnings().stream().anyMatch(w -> w.contains("Giữ nguyên lịch sử")));
         assertTrue(summary.getWarnings().stream().anyMatch(w -> w.contains("khôi phục nguyên trạng 1 ngày nghỉ phép")));
     }
+
+    @Test
+    void deactivateNeverDeletesOrRestoresLeaveInsideLockedPeriod() {
+        LocalDate lockedFuture = LocalDate.now().plusMonths(1).withDayOfMonth(10);
+        jdbc.update("INSERT INTO timesheet_periods (`year`, `month`, status) VALUES (?, ?, 'LOCKED')",
+                lockedFuture.getYear(), lockedFuture.getMonthValue());
+
+        CalendarException lockedEx = CalendarException.builder()
+                .id(99L).title("Lễ thuộc kỳ đã khóa").dayType(CalendarExceptionDayType.PUBLIC_HOLIDAY)
+                .startDate(lockedFuture).endDate(lockedFuture).status(AccountStatus.ACTIVE).sourcePolicyId(60L).build();
+        LeaveRequestDay lockedLeave = new LeaveRequestDay();
+        lockedLeave.setLeaveDate(lockedFuture);
+        lockedLeave.setPayType("PAID_ANNUAL");
+        lockedLeave.setCountsAgainstPeriod(false);
+        lockedLeave.setExemptedByExceptionId(99L);
+
+        when(calendarRepo.findBySourcePolicyId(60L)).thenReturn(List.of(lockedEx));
+
+        Policy policy = Policy.builder().id(60L).documentType(PolicyDocumentType.ANNOUNCEMENT).build();
+        var summary = syncService.rollbackFutureUnlockedOnDeactivate(policy, User.builder().id(1L).build());
+
+        verify(calendarRepo, never()).deleteAll(any());
+        assertFalse(lockedLeave.getCountsAgainstPeriod());
+        assertEquals(99L, lockedLeave.getExemptedByExceptionId());
+        assertTrue(summary.getWarnings().stream().anyMatch(w -> w.contains("kỳ công đã khóa")));
+    }
 }
