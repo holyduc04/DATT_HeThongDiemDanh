@@ -1,4 +1,14 @@
 
+2026-12-22 ; Polish - Cải thiện UI/UX khối Xem trước Đổi lịch làm AI trong `EmployeePolicies.jsx`
+
+#### Mô tả:
+- `frontend/src/pages/employee/EmployeePolicies.jsx`:
+  - Thêm nhãn (`<label>`) rõ ràng phía trên từng trường (*Từ ngày*, *Đến ngày*, *Chế độ*, *Phạm vi chi nhánh*, *Lý do / Nội dung điều chỉnh*) và rút gọn nhãn dropdown chế độ (`Đi làm` / `Nghỉ / Ngừng`) tránh cắt chữ.
+  - Thu gọn nhóm tùy chọn nâng cao (*Ca áp dụng*, *Hưởng phần miễn trừ %*, *Giờ vào/ra hiệu lực*, *Miễn GPS*, *Miễn đi muộn*, *Miễn về sớm*, *Tính vào công chuẩn tháng*, *Miễn trừ / hoàn phép năm*) vào panel mở rộng theo từng dòng (tự mở khi có dữ liệu nâng cao hoặc cảnh báo thiếu giờ).
+  - Khử trùng cảnh báo giữa hộp `<Alert>` tổng và cảnh báo cấp từng dòng (`scopeWarning`).
+
+---
+
 2026-12-22 ; Feat - Hiển thị giờ hiệu lực trên `/schedule` (`FE-2`) & nâng cấp Xem trước đề xuất AI 13 trường `V121` trong `/policies` (`FE-3`)
 
 #### Mô tả:

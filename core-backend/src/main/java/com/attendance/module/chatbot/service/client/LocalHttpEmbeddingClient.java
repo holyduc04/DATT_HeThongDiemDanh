@@ -40,8 +40,8 @@ public class LocalHttpEmbeddingClient implements EmbeddingClient {
     public LocalHttpEmbeddingClient(
             @Value("${attendance.chatbot.embedding.local.base-url:}") String baseUrl,
             @Value("${attendance.chatbot.embedding.local.model:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}") String modelName,
-            @Value("${attendance.chatbot.embedding.local.connect-timeout-ms:1000}") int connectTimeoutMs,
-            @Value("${attendance.chatbot.embedding.local.read-timeout-ms:5000}") int readTimeoutMs,
+            @Value("${attendance.chatbot.embedding.local.connect-timeout-ms:3000}") int connectTimeoutMs,
+            @Value("${attendance.chatbot.embedding.local.read-timeout-ms:15000}") int readTimeoutMs,
             ObjectMapper objectMapper) {
         this.baseUrl = baseUrl != null ? baseUrl.trim().replaceAll("/+$", "") : "";
         this.modelName = modelName != null && !modelName.isBlank() ? modelName.trim() : "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2";
@@ -104,7 +104,7 @@ public class LocalHttpEmbeddingClient implements EmbeddingClient {
             try {
                 HttpRequest req = HttpRequest.newBuilder()
                         .uri(URI.create(baseUrl + "/embed/health"))
-                        .timeout(Duration.ofMillis(1200))
+                        .timeout(Duration.ofMillis(5000))
                         .GET()
                         .build();
                 HttpResponse<String> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));

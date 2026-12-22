@@ -1,5 +1,6 @@
 package com.attendance.module.chatbot.service;
 
+import com.attendance.enums.AccountStatus;
 import com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry;
 import com.attendance.module.chatbot.engine.tool.OrgGraphInspectTool;
 import com.attendance.module.chatbot.service.client.AgentMessage;
@@ -7,6 +8,8 @@ import com.attendance.module.chatbot.service.client.ChatModelClient;
 import com.attendance.module.chatbot.service.client.ModelTurnResult;
 import com.attendance.module.chatbot.service.client.ToolCall;
 import com.attendance.module.chatbot.service.client.ToolSpec;
+import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.schedule.repository.ShiftRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -242,5 +245,67 @@ class DocumentParserServiceTest {
         assertEquals(LocalTime.of(15, 0), flexible.overrideEndTime());
         assertEquals(Boolean.TRUE, flexible.waiveLate());
         assertEquals(Boolean.TRUE, flexible.allowRemoteWithoutGps());
+    }
+
+    @Test
+    void resolvesSessionScopeFromRealShiftAndStripsRedundantCompanyWideWarning() {
+        ChatModelClient llm = mock(ChatModelClient.class);
+        when(llm.isAvailable()).thenReturn(true);
+        when(llm.generateResponse(anyString(), anyString())).thenReturn("""
+                {
+                  "category": "CHẤM CÔNG",
+                  "warnings": ["Văn bản không nêu rõ phạm vi chi nhánh, hệ thống mặc định áp dụng toàn công ty."],
+                  "holidays": [],
+                  "workingDayOverrides": [
+                    {
+                      "workDate": "2026-12-26",
+                      "endDate": "2026-12-26",
+                      "isWorkingDay": true,
+                      "reason": "Làm 1 buổi thứ 7 ngày 26",
+                      "sessionScope": "HALF_DAY_UNSPECIFIED",
+                      "scopeWarning": "Không nêu rõ chi nhánh, áp dụng toàn công ty."
+                    },
+                    {
+                      "workDate": "2026-12-27",
+                      "endDate": "2026-12-27",
+                      "isWorkingDay": true,
+                      "reason": "Làm buổi sáng Chủ Nhật",
+                      "sessionScope": "MORNING"
+                    }
+                  ],
+                  "overtimeRatePolicies": []
+                }
+                """);
+
+        ShiftRepository shiftRepo = mock(ShiftRepository.class);
+        Shift officeShift = Shift.builder()
+                .id(1L)
+                .shiftName("Ca hành chính")
+                .startTime(LocalTime.of(8, 30))
+                .breakStartTime(LocalTime.of(12, 0))
+                .breakEndTime(LocalTime.of(13, 30))
+                .endTime(LocalTime.of(17, 30))
+                .isOvernight(false)
+                .status(AccountStatus.ACTIVE)
+                .build();
+        when(shiftRepo.findAll()).thenReturn(List.of(officeShift));
+
+        DocumentParserService parser = new DocumentParserService(llm, new ObjectMapper());
+        ReflectionTestUtils.setField(parser, "shiftRepository", shiftRepo);
+
+        var res = parser.extractParameters("Tháng này sẽ làm 1 buổi thứ 7 là ngày 26");
+        assertTrue(res.warnings().isEmpty(), "Cảnh báo thừa 'áp dụng toàn công ty' phải bị loại bỏ");
+        assertEquals(2, res.suggestedWorkingDayOverrides().size());
+
+        var sat = res.suggestedWorkingDayOverrides().get(0);
+        assertNull(sat.overrideStartTime());
+        assertNull(sat.overrideEndTime());
+        assertNotNull(sat.scopeWarning());
+        assertTrue(sat.scopeWarning().contains("chưa rõ buổi sáng hay chiều"));
+
+        var sun = res.suggestedWorkingDayOverrides().get(1);
+        assertEquals(LocalTime.of(8, 30), sun.overrideStartTime());
+        assertEquals(LocalTime.of(12, 0), sun.overrideEndTime());
+        assertNull(sun.scopeWarning());
     }
 }

@@ -1,5 +1,6 @@
 package com.attendance.module.chatbot.service;
 
+import com.attendance.enums.AccountStatus;
 import com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry;
 import com.attendance.module.chatbot.engine.tool.OrgGraphInspectTool;
 import com.attendance.module.chatbot.engine.tool.ToolExecutionContext;
@@ -12,6 +13,8 @@ import com.attendance.module.chatbot.service.client.GeminiChatClient;
 import com.attendance.module.chatbot.service.client.ModelTurnResult;
 import com.attendance.module.chatbot.service.client.ToolCall;
 import com.attendance.module.chatbot.service.client.ToolSpec;
+import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.schedule.repository.ShiftRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -53,6 +56,9 @@ public class DocumentParserService {
 
     @Autowired(required = false)
     private ChatbotToolRegistry toolRegistry;
+
+    @Autowired(required = false)
+    private ShiftRepository shiftRepository;
 
     public DocumentParserService() {
         this((ChatModelClient) null, new ObjectMapper());
@@ -264,60 +270,55 @@ public class DocumentParserService {
     private ExtractedParameters extractWithLlm(String text) {
         String todayStr = LocalDate.now().toString();
         String systemInstruction = """
-            Bạn là chuyên gia phân tích chính sách nhân sự, lịch làm việc và chấm công doanh nghiệp.
+            Bạn là bộ trích xuất dữ liệu có cấu trúc (NLU) cho văn bản Thông báo / Quy chế nhân sự.
             Ngày hiện tại: %s.
-            Nhiệm vụ: Đọc văn bản Thông báo / Quy chế và trích xuất JSON đề xuất (người dùng sẽ xem trước, chỉnh sửa và xác nhận trước khi lưu):
-            1. Tham số vận hành: gracePeriodMinutes, standardWorkHours, otRateNormal (nếu văn bản không nêu rõ thì để null).
-            2. Lịch nghỉ Lễ / Tết hưởng nguyên lương (mảng "holidays"):
-               - CHỈ đưa các ngày/khoảng ngày thực sự là NGHỈ LỄ / NGHỈ TẾT hưởng nguyên lương có ngày cụ thể.
-               - Mỗi kỳ nghỉ tách thành 1 phần tử riêng với đúng tên kỳ nghỉ trong văn bản.
-               - TUYỆT ĐỐI KHÔNG đưa ngày "đi làm trở lại / đi làm bình thường", ngày "đi làm bù", ngày "nghỉ hoán đổi / nghỉ bù", ngày ban hành văn bản, ngày sự kiện nội bộ (tiệc, họp, khám sức khỏe, hạn nộp báo cáo), hay câu quy định hệ số OT chung vào "holidays".
-            3. Đổi lịch làm việc & quy tắc ngày tổ hợp (mảng "workingDayOverrides"):
-               - Hỗ trợ đầy đủ: làm bù Thứ 7/Chủ Nhật, nghỉ hoán đổi, ngừng việc bão lũ hưởng %% lương (isWorkingDay=false, countsInNominalWorkdays=true, excusePayRate=0.70/1.00), điều chỉnh giờ vào/ra (overrideStartTime/overrideEndTime), miễn phạt đi muộn (waiveLate), miễn phạt về sớm (waiveEarlyLeave), làm việc từ xa/remote không cần GPS (allowRemoteWithoutGps=true).
-               - Nếu văn bản nhắc phạm vi chi nhánh, khu vực địa lý (VD "các chi nhánh miền Trung"), phòng ban hoặc ca làm việc: HÃY GỌI tool `org_graph_inspect` (type=BRANCH/DEPARTMENT/SHIFT) để lấy đúng ID thật (`branchIds` hoặc `branchId`, `departmentId`, `shiftId`). Nếu phạm vi là suy luận vùng miền, ghi rõ vào `scopeWarning`.
-               - Nếu văn bản KHÔNG nêu rõ ngày áp dụng: tuyệt đối KHÔNG bịa ngày — để `workDate: null`, `endDate: null` và ghi cảnh báo vào `scopeWarning` + `warnings`.
-            4. Hệ số làm thêm giờ (mảng "overtimeRatePolicies"): dayType (WORKDAY | REST_DAY | HOLIDAY), timeBand (DAY | NIGHT), multiplier.
-            5. Mỗi mục trong "holidays" và "workingDayOverrides" cần kèm "sourceSnippet" là câu gốc ngắn gọn trong văn bản đã dùng để trích xuất.
-            Nếu văn bản không ghi năm cho ngày tháng năm mới khi đang ở cuối năm, hãy suy luận năm hợp lý theo ngày hiện tại.
-            Chỉ trả về JSON thuần túy, KHÔNG markdown ```json, KHÔNG giải thích.
+            Nguyên tắc:
+            - Chỉ trích xuất đúng thông tin văn bản thực sự nêu; trường nào không nêu để null. Không bịa ngày hoặc giờ.
+            - Chỉ gọi tool `org_graph_inspect` (type=BRANCH/DEPARTMENT/SHIFT) khi văn bản có nhắc tên chi nhánh, vùng miền, phòng ban hoặc ca cụ thể; không nhắc thì để null (mặc định toàn công ty).
+            - "holidays": chỉ gồm kỳ nghỉ Lễ / Tết hưởng nguyên lương có ngày cụ thể (không đưa ngày đi làm lại, làm bù, nghỉ hoán đổi, sự kiện nội bộ).
+            - "workingDayOverrides": gồm làm bù, nghỉ hoán đổi, ngừng việc, đổi giờ làm, miễn phạt đi muộn/về sớm, làm từ xa không cần GPS.
+              * Chỉ điền overrideStartTime/overrideEndTime khi văn bản ghi rõ giờ cụ thể.
+              * Điền sessionScope: "MORNING" (buổi sáng), "AFTERNOON" (buổi chiều), "HALF_DAY_UNSPECIFIED" (ghi làm 1 buổi/nửa ngày nhưng không rõ sáng hay chiều), "FULL_DAY" (cả ngày), hoặc null.
+            - Chỉ trả về JSON thuần túy theo schema bên dưới, không markdown, không giải thích.
             Schema JSON:
             {
               "category": "CHẤM CÔNG" | "NGHỈ PHÉP" | "TIỀN LƯƠNG" | "VĂN HÓA DOANH NGHIỆP" | "QUY CHẾ CHUNG",
-              "effectiveFrom": "<YYYY-MM-DD hoặc null>",
-              "gracePeriodMinutes": <số nguyên hoặc null>,
-              "standardWorkHours": <số thực hoặc null>,
-              "otRateNormal": <số thực hoặc null>,
-              "warnings": ["<cảnh báo nếu thiếu ngày hoặc phạm vi suy luận>"],
+              "effectiveFrom": "<YYYY-MM-DD|null>",
+              "gracePeriodMinutes": <int|null>,
+              "standardWorkHours": <double|null>,
+              "otRateNormal": <double|null>,
+              "warnings": ["<cảnh báo phạm vi suy luận nếu có>"],
               "holidays": [
                 {
                   "holidayName": "<tên kỳ nghỉ>",
                   "startDate": "<YYYY-MM-DD>",
                   "endDate": "<YYYY-MM-DD>",
                   "payMultiplier": 3.0,
-                  "sourceSnippet": "<câu gốc ngắn gọn>"
+                  "sourceSnippet": "<câu gốc>"
                 }
               ],
               "workingDayOverrides": [
                 {
-                  "workDate": "<YYYY-MM-DD hoặc null nếu văn bản không ghi ngày>",
-                  "endDate": "<YYYY-MM-DD hoặc null>",
+                  "workDate": "<YYYY-MM-DD|null>",
+                  "endDate": "<YYYY-MM-DD|null>",
                   "isWorkingDay": true,
-                  "reason": "<lý do điều chỉnh>",
-                  "sourceSnippet": "<câu gốc ngắn gọn>",
-                  "branchId": <ID chi nhánh hoặc null>,
-                  "branchIds": [<danh sách ID chi nhánh nếu áp dụng nhiều chi nhánh, VD miền Trung>],
-                  "departmentId": <ID phòng ban hoặc null>,
-                  "shiftId": <ID ca hoặc null>,
-                  "overrideStartTime": "<HH:mm hoặc null>",
-                  "overrideEndTime": "<HH:mm hoặc null>",
-                  "countsInNominalWorkdays": <true/false hoặc null>,
-                  "excusePayRate": <0.00..1.00 hoặc null>,
-                  "exemptAnnualLeave": <true/false hoặc null>,
+                  "reason": "<lý do theo văn bản>",
+                  "sourceSnippet": "<câu gốc>",
+                  "branchId": <long|null>,
+                  "branchIds": [<long>],
+                  "departmentId": <long|null>,
+                  "shiftId": <long|null>,
+                  "sessionScope": "FULL_DAY | MORNING | AFTERNOON | HALF_DAY_UNSPECIFIED | null",
+                  "overrideStartTime": "<HH:mm|null>",
+                  "overrideEndTime": "<HH:mm|null>",
+                  "countsInNominalWorkdays": <bool|null>,
+                  "excusePayRate": <0.00..1.00|null>,
+                  "exemptAnnualLeave": <bool|null>,
                   "otDayType": "WORKDAY | REST_DAY | HOLIDAY | null",
-                  "waiveLate": <true/false>,
-                  "waiveEarlyLeave": <true/false>,
-                  "allowRemoteWithoutGps": <true/false>,
-                  "scopeWarning": "<cảnh báo phạm vi suy luận hoặc thiếu ngày nếu có>"
+                  "waiveLate": <bool|null>,
+                  "waiveEarlyLeave": <bool|null>,
+                  "allowRemoteWithoutGps": <bool|null>,
+                  "scopeWarning": "<cảnh báo suy luận vùng miền nếu có>"
                 }
               ],
               "overtimeRatePolicies": [
@@ -490,9 +491,37 @@ public class DocumentParserService {
                         String scopeWarning = oNode.hasNonNull("scopeWarning") && !oNode.get("scopeWarning").asText().isBlank()
                                 ? oNode.get("scopeWarning").asText().trim()
                                 : null;
+                        String sessionScope = oNode.hasNonNull("sessionScope") && !oNode.get("sessionScope").asText().isBlank()
+                                ? oNode.get("sessionScope").asText().trim().toUpperCase(Locale.ROOT)
+                                : null;
+
+                        // Domain Resolver: map buổi sáng / buổi chiều từ cấu hình Shift thật trong DB
+                        if (isWork && overrideStart == null && overrideEnd == null && sessionScope != null) {
+                            if ("MORNING".equals(sessionScope) || "AFTERNOON".equals(sessionScope)) {
+                                Shift refShift = resolveReferenceShift(shiftId);
+                                if (refShift != null && refShift.getBreakStartTime() != null && refShift.getBreakEndTime() != null) {
+                                    if ("MORNING".equals(sessionScope)) {
+                                        overrideStart = refShift.getStartTime();
+                                        overrideEnd = refShift.getBreakStartTime();
+                                    } else {
+                                        overrideStart = refShift.getBreakEndTime();
+                                        overrideEnd = refShift.getEndTime();
+                                    }
+                                } else {
+                                    String missingShiftBreakMsg = "Văn bản nêu làm "
+                                            + ("MORNING".equals(sessionScope) ? "buổi sáng" : "buổi chiều")
+                                            + " — vui lòng chọn Giờ vào / Giờ ra hiệu lực.";
+                                    scopeWarning = appendWarning(scopeWarning, missingShiftBreakMsg);
+                                }
+                            } else if ("HALF_DAY_UNSPECIFIED".equals(sessionScope)) {
+                                scopeWarning = appendWarning(scopeWarning,
+                                        "Văn bản nêu làm 1 buổi/nửa ngày nhưng chưa rõ buổi sáng hay chiều — vui lòng chọn Giờ vào / Giờ ra hiệu lực.");
+                            }
+                        }
+
                         if (start == null) {
                             String missingDateMsg = "Quy tắc '" + reason + "' chưa có ngày áp dụng — vui lòng chọn Từ ngày / Đến ngày trước khi ban hành.";
-                            if (scopeWarning == null) scopeWarning = missingDateMsg;
+                            scopeWarning = appendWarning(scopeWarning, missingDateMsg);
                             if (!warnings.contains(missingDateMsg)) warnings.add(missingDateMsg);
                         }
 
@@ -507,6 +536,12 @@ public class DocumentParserService {
                         }
                         if (targetBranchIds.isEmpty() && oNode.hasNonNull("branchId") && oNode.get("branchId").canConvertToLong()) {
                             targetBranchIds.add(oNode.get("branchId").asLong());
+                        }
+
+                        // Loại bỏ cảnh báo thừa dạng "không nêu rõ chi nhánh nên áp dụng toàn công ty"
+                        if (targetBranchIds.isEmpty() && departmentId == null && shiftId == null
+                                && isRedundantCompanyWideWarning(scopeWarning)) {
+                            scopeWarning = null;
                         }
                         if (targetBranchIds.isEmpty()) {
                             overrides.add(new SuggestedWorkingDayOverride(
@@ -547,13 +582,51 @@ public class DocumentParserService {
                 }
             }
 
+            List<String> cleanedWarnings = warnings.stream()
+                    .filter(w -> w != null && !w.isBlank() && !isRedundantCompanyWideWarning(w))
+                    .distinct()
+                    .toList();
+
             return new ExtractedParameters(
                     category, grace, penalty, workHours, ot, effectiveFrom,
-                    holidays, overrides, List.of(), overtimePolicies, true, warnings);
+                    holidays, overrides, List.of(), overtimePolicies, true, cleanedWarnings);
         } catch (Exception e) {
             log.warn("Không thể parse JSON từ phản hồi LLM: {}", e.getMessage());
             return null;
         }
+    }
+
+    private Shift resolveReferenceShift(Long shiftId) {
+        if (shiftRepository == null) {
+            return null;
+        }
+        if (shiftId != null) {
+            return shiftRepository.findById(shiftId).orElse(null);
+        }
+        return shiftRepository.findAll().stream()
+                .filter(s -> s != null
+                        && s.getStatus() == AccountStatus.ACTIVE
+                        && !Boolean.TRUE.equals(s.getIsOvernight())
+                        && s.getBreakStartTime() != null
+                        && s.getBreakEndTime() != null)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static String appendWarning(String existing, String addition) {
+        if (addition == null || addition.isBlank()) return existing;
+        if (existing == null || existing.isBlank()) return addition;
+        if (existing.contains(addition)) return existing;
+        return existing + " " + addition;
+    }
+
+    private static boolean isRedundantCompanyWideWarning(String warning) {
+        if (warning == null || warning.isBlank()) return false;
+        String lower = warning.toLowerCase(Locale.ROOT);
+        boolean mentionsCompanyDefault = lower.contains("toàn công ty")
+                && (lower.contains("không nêu rõ") || lower.contains("chưa nêu rõ") || lower.contains("mặc định áp dụng"));
+        boolean mentionsRealIssue = lower.contains("ngày áp dụng") || lower.contains("buổi") || lower.contains("giờ");
+        return mentionsCompanyDefault && !mentionsRealIssue;
     }
 
     private LocalDate parseOptionalDate(JsonNode node, String field) {

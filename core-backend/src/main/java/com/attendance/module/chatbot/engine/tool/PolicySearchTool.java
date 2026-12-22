@@ -18,8 +18,11 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -89,16 +92,52 @@ public class PolicySearchTool implements ChatbotTool {
         String requestedDocType = safeArgs.get("documentType") != null
                 ? String.valueOf(safeArgs.get("documentType")).trim().toUpperCase()
                 : "ALL";
+        LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
 
-        List<PolicyEmbeddingService.ScoredChunk> chunks = context.tryConsumePrefetchedPolicy(query);
+        // Lọc phạm vi documentType và loại thông báo hết hạn TRƯỚC khi tìm TOP_K
+        Collection<Long> searchPolicyIds = context.getAuthorizedPolicyIds();
+        Map<Long, Policy> preloadedPolicies = Map.of();
+        if (policyRepository != null && searchPolicyIds != null && !searchPolicyIds.isEmpty()) {
+            preloadedPolicies = policyRepository.findAllById(searchPolicyIds)
+                    .stream().collect(Collectors.toMap(Policy::getId, p -> p));
+            Set<Long> filteredIds = new LinkedHashSet<>();
+            for (Long pid : searchPolicyIds) {
+                Policy p = preloadedPolicies.get(pid);
+                if (p == null) {
+                    filteredIds.add(pid);
+                    continue;
+                }
+                PolicyDocumentType dt = p.getDocumentType() != null ? p.getDocumentType() : PolicyDocumentType.POLICY;
+                if (dt == PolicyDocumentType.ANNOUNCEMENT
+                        && p.getEffectiveTo() != null
+                        && p.getEffectiveTo().isBefore(today)) {
+                    continue;
+                }
+                if ("POLICY".equals(requestedDocType) && dt != PolicyDocumentType.POLICY) {
+                    continue;
+                }
+                if ("ANNOUNCEMENT".equals(requestedDocType) && dt != PolicyDocumentType.ANNOUNCEMENT) {
+                    continue;
+                }
+                filteredIds.add(pid);
+            }
+            searchPolicyIds = filteredIds;
+        }
+        if (searchPolicyIds == null || searchPolicyIds.isEmpty()) {
+            return "NO_POLICY_MATCH: Không tìm thấy văn bản còn hiệu lực khớp với '" + query + "' theo bộ lọc đã chọn.";
+        }
+
+        List<PolicyEmbeddingService.ScoredChunk> chunks = "ALL".equals(requestedDocType)
+                ? context.tryConsumePrefetchedPolicy(query)
+                : null;
         if (chunks == null) {
             chunks = embeddingService.searchRelevantChunks(
-                    query, context.getAuthorizedPolicyIds(), TOP_K, SIMILARITY_THRESHOLD);
+                    query, searchPolicyIds, TOP_K, SIMILARITY_THRESHOLD);
         }
         boolean usedSoftFallback = false;
         if (chunks == null || chunks.isEmpty()) {
             chunks = embeddingService.searchRelevantChunks(
-                    query, context.getAuthorizedPolicyIds(), TOP_K, SOFT_FALLBACK_THRESHOLD);
+                    query, searchPolicyIds, TOP_K, SOFT_FALLBACK_THRESHOLD);
             usedSoftFallback = chunks != null && !chunks.isEmpty();
         }
         if (chunks == null || chunks.isEmpty()) {
@@ -119,12 +158,15 @@ public class PolicySearchTool implements ChatbotTool {
             }
         }
 
-        Map<Long, Policy> policyMap = (policyRepository != null && !allInvolvedPolicyIds.isEmpty())
-                ? policyRepository.findAllById(allInvolvedPolicyIds)
-                        .stream().collect(Collectors.toMap(Policy::getId, p -> p))
-                : Map.of();
+        Map<Long, Policy> policyMap = new java.util.HashMap<>(preloadedPolicies);
+        List<Long> missingPolicyIds = allInvolvedPolicyIds.stream()
+                .filter(id -> !policyMap.containsKey(id))
+                .toList();
+        if (policyRepository != null && !missingPolicyIds.isEmpty()) {
+            policyRepository.findAllById(missingPolicyIds)
+                    .forEach(p -> policyMap.put(p.getId(), p));
+        }
 
-        LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
         List<String> blocks = new ArrayList<>(chunks.size());
         List<ChatResponse.SourceItem> sources = new ArrayList<>(chunks.size());
         for (PolicyEmbeddingService.ScoredChunk chunk : chunks) {

@@ -1,4 +1,19 @@
 
+2026-12-22 ; Fix & Refactor - Khắc phục lệch chiều vector RAG thông báo & tách tầng Prompt NLU mỏng + Java Resolver cho `DocumentParserService`
+
+#### Mô tả:
+- **Khắc phục lỗi Chatbot không tìm thấy Thông báo (Split-Brain 384 vs 768 chiều & lọc `documentType` sau `TOP_K`):**
+  - `PolicyEmbeddingService.java`: khóa cố định 1 `EmbeddingClient` duy nhất trong suốt `reindexAllPolicies()` (không chuyển provider giữa chừng khi `ai-service` đang warm-up); chỉ tái sử dụng chunk cũ khi khớp cả `embeddingProvider` lẫn `embeddingDimension` và vô hiệu hóa chunk lệch provider/chiều.
+  - `PolicyVectorMemoryCache.java` & `PolicyEmbeddingService.java`: trả `0.0` khi hai vector lệch chiều thay vì cắt cụt `Math.min(a.length, b.length)` trên 2 không gian vector khác nhau.
+  - `LocalHttpEmbeddingClient.java`: nâng timeout mặc định (`connect=3s`, `read=15s`, `health=5s`) để tránh timeout giả khi `ai-service` khởi động ONNX.
+  - `PolicySearchTool.java`: lọc `documentType` (`POLICY` / `ANNOUNCEMENT`) và loại thông báo hết hạn (`effectiveTo < today`) **trước** khi gọi `searchRelevantChunks(..., TOP_K, ...)`.
+- **Tách sạch trách nhiệm NLU vs Domain Logic trong `DocumentParserService.java`:**
+  - Rút gọn prompt về đúng vai trò trích xuất ngữ nghĩa thuần (`sessionScope`: `FULL_DAY | MORNING | AFTERNOON | HALF_DAY_UNSPECIFIED`), bỏ hoàn toàn khung giờ và câu cảnh báo hardcode trong prompt.
+  - Tầng Java Resolver tra cấu hình `Shift` thật trong DB (`ShiftRepository`: `startTime -> breakStartTime`, `breakEndTime -> endTime`) để map `MORNING`/`AFTERNOON`, tự sinh cảnh báo khi `HALF_DAY_UNSPECIFIED`, và loại bỏ cảnh báo thừa kiểu *"áp dụng toàn công ty"*.
+- **Kiểm thử:** bổ sung test `resolvesSessionScopeFromRealShiftAndStripsRedundantCompanyWideWarning` trong `DocumentParserServiceTest.java` và chạy `DocumentParserServiceTest` + `PolicyEmbeddingServiceTest`.
+
+---
+
 2026-12-22 ; Feat - Nối MCP Read-Only Tool (`org_graph_inspect`) vào `DocumentParserService` & đồng bộ 13 trường `V121` từ Thông báo
 
 #### Mô tả:

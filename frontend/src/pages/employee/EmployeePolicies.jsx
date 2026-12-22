@@ -138,6 +138,7 @@ export const EmployeePolicies = () => {
   const [pendingReviewPrompt, setPendingReviewPrompt] = useState(false);
   const [announcementStep, setAnnouncementStep] = useState(0);
   const [extractionWarnings, setExtractionWarnings] = useState([]);
+  const [expandedOverrideRows, setExpandedOverrideRows] = useState({});
   const [branches, setBranches] = useState([]);
   const [shifts, setShifts] = useState([]);
 
@@ -1661,40 +1662,59 @@ export const EmployeePolicies = () => {
                   </div>
                 </div>
 
-                {extractionWarnings.length > 0 && (
-                  <Alert
-                    type="warning"
-                    showIcon
-                    className="mb-2"
-                    message="Cảnh báo từ phân tích AI (vui lòng kiểm tra trước khi ban hành)"
-                    description={
-                      <ul className="list-disc pl-4 space-y-0.5 text-xs">
-                        {extractionWarnings.map((w, i) => (
-                          <li key={`ai-warn-${i}`}>{w}</li>
-                        ))}
-                      </ul>
-                    }
-                  />
-                )}
+                {(() => {
+                  const rowWarnings = new Set(reviewedOverrides.map((r) => (r.scopeWarning || '').trim()).filter(Boolean));
+                  const topWarnings = extractionWarnings.filter((w) => w && !rowWarnings.has(w.trim()));
+                  if (topWarnings.length === 0) return null;
+                  return (
+                    <Alert
+                      type="warning"
+                      showIcon
+                      className="mb-2"
+                      message="Lưu ý từ phân tích AI"
+                      description={
+                        <ul className="list-disc pl-4 space-y-0.5 text-xs">
+                          {topWarnings.map((w, i) => (
+                            <li key={`ai-warn-${i}`}>{w}</li>
+                          ))}
+                        </ul>
+                      }
+                    />
+                  );
+                })()}
 
                 {reviewedOverrides.length > 0 && (
                   <div className="space-y-2.5">
                     {reviewedOverrides.map((item, idx) => {
                       const isWorking = item.isWorkingDay !== false;
                       const missingDate = !item.workDate;
+                      const hasAdvancedValues = Boolean(
+                        item.shiftId
+                        || item.overrideStartTime
+                        || item.overrideEndTime
+                        || (item.excusePayRate != null && Number(item.excusePayRate) < 1)
+                        || item.allowRemoteWithoutGps
+                        || item.waiveLate
+                        || item.waiveEarlyLeave
+                        || (!isWorking && item.countsInNominalWorkdays)
+                        || (item.scopeWarning && item.scopeWarning.toLowerCase().includes('giờ'))
+                      );
+                      const showAdvanced = expandedOverrideRows[idx] ?? hasAdvancedValues;
+
                       return (
                         <div
                           key={`ov-${idx}`}
-                          className={`p-3 rounded-xl border space-y-2 ${missingDate ? 'bg-amber-50/50 border-amber-400' : 'bg-white border-slate-200/80'}`}
+                          className={`p-3 rounded-xl border space-y-2.5 ${missingDate ? 'bg-amber-50/50 border-amber-400' : 'bg-white border-slate-200'}`}
                         >
-                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
                             <div className="sm:col-span-3">
+                              <label className="block text-[11px] font-medium text-slate-500 mb-1">Từ ngày</label>
                               <DatePicker
                                 size="small"
                                 status={missingDate ? 'error' : undefined}
                                 style={{ width: '100%' }}
                                 format="DD/MM/YYYY"
-                                placeholder="Từ ngày"
+                                placeholder="Chọn ngày"
                                 value={item.workDate ? dayjs(item.workDate) : null}
                                 onChange={(d) => {
                                   const str = d ? d.format('YYYY-MM-DD') : null;
@@ -1703,11 +1723,12 @@ export const EmployeePolicies = () => {
                               />
                             </div>
                             <div className="sm:col-span-3">
+                              <label className="block text-[11px] font-medium text-slate-500 mb-1">Đến ngày</label>
                               <DatePicker
                                 size="small"
                                 style={{ width: '100%' }}
                                 format="DD/MM/YYYY"
-                                placeholder="Đến ngày"
+                                placeholder="Chọn ngày"
                                 value={item.endDate ? dayjs(item.endDate) : (item.workDate ? dayjs(item.workDate) : null)}
                                 onChange={(d) => {
                                   const str = d ? d.format('YYYY-MM-DD') : null;
@@ -1715,14 +1736,15 @@ export const EmployeePolicies = () => {
                                 }}
                               />
                             </div>
-                            <div className="sm:col-span-3">
+                            <div className="sm:col-span-2">
+                              <label className="block text-[11px] font-medium text-slate-500 mb-1">Chế độ</label>
                               <Select
                                 size="small"
                                 style={{ width: '100%' }}
                                 value={isWorking}
                                 options={[
-                                  { value: true, label: 'Đi làm / Điều chỉnh giờ' },
-                                  { value: false, label: 'Nghỉ hoán đổi / Ngừng việc' },
+                                  { value: true, label: 'Đi làm' },
+                                  { value: false, label: 'Nghỉ / Ngừng' },
                                 ]}
                                 onChange={(val) => {
                                   setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? {
@@ -1735,18 +1757,17 @@ export const EmployeePolicies = () => {
                                 }}
                               />
                             </div>
-                            <div className="sm:col-span-2">
-                              <InputNumber
+                            <div className="sm:col-span-3">
+                              <label className="block text-[11px] font-medium text-slate-500 mb-1">Phạm vi chi nhánh</label>
+                              <Select
                                 size="small"
+                                allowClear
                                 style={{ width: '100%' }}
-                                min={0}
-                                max={100}
-                                step={5}
-                                addonAfter="%"
-                                value={item.excusePayRate != null ? Math.round(Number(item.excusePayRate) * 100) : 100}
+                                placeholder="Toàn công ty"
+                                value={item.branchId ?? null}
+                                options={branches.map((b) => ({ value: b.id, label: b.branchName || b.name }))}
                                 onChange={(val) => {
-                                  const rate = val != null ? Math.max(0, Math.min(100, Number(val))) / 100 : 1.0;
-                                  setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, excusePayRate: rate } : row)));
+                                  setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, branchId: val ?? null } : row)));
                                 }}
                               />
                             </div>
@@ -1765,127 +1786,152 @@ export const EmployeePolicies = () => {
                             </div>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                            <div className="sm:col-span-3">
-                              <Select
-                                size="small"
-                                allowClear
-                                style={{ width: '100%' }}
-                                placeholder="Toàn công ty"
-                                value={item.branchId ?? null}
-                                options={branches.map((b) => ({ value: b.id, label: b.branchName || b.name }))}
-                                onChange={(val) => {
-                                  setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, branchId: val ?? null } : row)));
-                                }}
-                              />
-                            </div>
-                            <div className="sm:col-span-3">
-                              <Select
-                                size="small"
-                                allowClear
-                                style={{ width: '100%' }}
-                                placeholder="Tất cả ca"
-                                value={item.shiftId ?? null}
-                                options={shifts.map((s) => ({ value: s.id, label: s.shiftName || s.name }))}
-                                onChange={(val) => {
-                                  setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, shiftId: val ?? null } : row)));
-                                }}
-                              />
-                            </div>
-                            {isWorking ? (
-                              <>
-                                <div className="sm:col-span-3">
-                                  <TimePicker
-                                    size="small"
-                                    style={{ width: '100%' }}
-                                    format="HH:mm"
-                                    placeholder="Giờ vào hiệu lực"
-                                    value={item.overrideStartTime ? dayjs(item.overrideStartTime, 'HH:mm') : null}
-                                    onChange={(t) => {
-                                      setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, overrideStartTime: t ? t.format('HH:mm') : null } : row)));
-                                    }}
-                                  />
-                                </div>
-                                <div className="sm:col-span-3">
-                                  <TimePicker
-                                    size="small"
-                                    style={{ width: '100%' }}
-                                    format="HH:mm"
-                                    placeholder="Giờ ra hiệu lực"
-                                    value={item.overrideEndTime ? dayjs(item.overrideEndTime, 'HH:mm') : null}
-                                    onChange={(t) => {
-                                      setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, overrideEndTime: t ? t.format('HH:mm') : null } : row)));
-                                    }}
-                                  />
-                                </div>
-                              </>
-                            ) : (
-                              <div className="sm:col-span-6 flex flex-wrap items-center gap-3 text-xs">
-                                <Checkbox
-                                  checked={Boolean(item.countsInNominalWorkdays)}
-                                  onChange={(e) => {
-                                    setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, countsInNominalWorkdays: e.target.checked } : row)));
-                                  }}
-                                >
-                                  Tính công chuẩn (ngừng việc)
-                                </Checkbox>
-                                <Checkbox
-                                  checked={Boolean(item.exemptAnnualLeave)}
-                                  onChange={(e) => {
-                                    setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, exemptAnnualLeave: e.target.checked } : row)));
-                                  }}
-                                >
-                                  Hoàn phép năm
-                                </Checkbox>
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                            <div className="sm:col-span-6">
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                            <div className="sm:col-span-8">
+                              <label className="block text-[11px] font-medium text-slate-500 mb-1">Lý do / Nội dung điều chỉnh</label>
                               <Input
                                 size="small"
                                 value={item.reason}
-                                placeholder="Lý do / ghi chú điều chỉnh..."
+                                placeholder="Nhập lý do điều chỉnh"
                                 onChange={(e) => {
                                   const val = e.target.value;
                                   setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, reason: val } : row)));
                                 }}
                               />
                             </div>
-                            {isWorking && (
-                              <div className="sm:col-span-6 flex flex-wrap items-center gap-2 text-[11px]">
-                                <Checkbox
-                                  checked={Boolean(item.allowRemoteWithoutGps)}
-                                  onChange={(e) => {
-                                    setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, allowRemoteWithoutGps: e.target.checked } : row)));
-                                  }}
-                                >
-                                  Miễn GPS
-                                </Checkbox>
-                                <Checkbox
-                                  checked={Boolean(item.waiveLate)}
-                                  onChange={(e) => {
-                                    setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, waiveLate: e.target.checked } : row)));
-                                  }}
-                                >
-                                  Miễn đi muộn
-                                </Checkbox>
-                                <Checkbox
-                                  checked={Boolean(item.waiveEarlyLeave)}
-                                  onChange={(e) => {
-                                    setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, waiveEarlyLeave: e.target.checked } : row)));
-                                  }}
-                                >
-                                  Miễn về sớm
-                                </Checkbox>
-                              </div>
-                            )}
+                            <div className="sm:col-span-4 flex justify-end">
+                              <Button
+                                size="small"
+                                type="link"
+                                icon={<Sliders size={12} />}
+                                className="!px-1 !text-xs"
+                                onClick={() => setExpandedOverrideRows((prev) => ({ ...prev, [idx]: !showAdvanced }))}
+                              >
+                                {showAdvanced ? 'Thu gọn tùy chọn giờ & miễn phạt' : 'Tùy chọn giờ, % lương & miễn phạt'}
+                              </Button>
+                            </div>
                           </div>
 
+                          {showAdvanced && (
+                            <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 space-y-2.5">
+                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                                <div className="sm:col-span-3">
+                                  <label className="block text-[11px] font-medium text-slate-500 mb-1">Ca áp dụng</label>
+                                  <Select
+                                    size="small"
+                                    allowClear
+                                    style={{ width: '100%' }}
+                                    placeholder="Tất cả ca"
+                                    value={item.shiftId ?? null}
+                                    options={shifts.map((s) => ({ value: s.id, label: s.shiftName || s.name }))}
+                                    onChange={(val) => {
+                                      setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, shiftId: val ?? null } : row)));
+                                    }}
+                                  />
+                                </div>
+                                <div className="sm:col-span-3">
+                                  <label className="block text-[11px] font-medium text-slate-500 mb-1">Hưởng phần miễn trừ</label>
+                                  <InputNumber
+                                    size="small"
+                                    style={{ width: '100%' }}
+                                    min={0}
+                                    max={100}
+                                    step={5}
+                                    addonAfter="%"
+                                    value={item.excusePayRate != null ? Math.round(Number(item.excusePayRate) * 100) : 100}
+                                    onChange={(val) => {
+                                      const rate = val != null ? Math.max(0, Math.min(100, Number(val))) / 100 : 1.0;
+                                      setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, excusePayRate: rate } : row)));
+                                    }}
+                                  />
+                                </div>
+                                {isWorking && (
+                                  <>
+                                    <div className="sm:col-span-3">
+                                      <label className="block text-[11px] font-medium text-slate-500 mb-1">Giờ vào hiệu lực</label>
+                                      <TimePicker
+                                        size="small"
+                                        style={{ width: '100%' }}
+                                        format="HH:mm"
+                                        placeholder="Theo ca gốc"
+                                        value={item.overrideStartTime ? dayjs(item.overrideStartTime, 'HH:mm') : null}
+                                        onChange={(t) => {
+                                          setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, overrideStartTime: t ? t.format('HH:mm') : null } : row)));
+                                        }}
+                                      />
+                                    </div>
+                                    <div className="sm:col-span-3">
+                                      <label className="block text-[11px] font-medium text-slate-500 mb-1">Giờ ra hiệu lực</label>
+                                      <TimePicker
+                                        size="small"
+                                        style={{ width: '100%' }}
+                                        format="HH:mm"
+                                        placeholder="Theo ca gốc"
+                                        value={item.overrideEndTime ? dayjs(item.overrideEndTime, 'HH:mm') : null}
+                                        onChange={(t) => {
+                                          setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, overrideEndTime: t ? t.format('HH:mm') : null } : row)));
+                                        }}
+                                      />
+                                    </div>
+                                  </>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs pt-1 border-t border-slate-200/60">
+                                {isWorking ? (
+                                  <>
+                                    <Checkbox
+                                      checked={Boolean(item.allowRemoteWithoutGps)}
+                                      onChange={(e) => {
+                                        setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, allowRemoteWithoutGps: e.target.checked } : row)));
+                                      }}
+                                    >
+                                      Chấm công không cần GPS
+                                    </Checkbox>
+                                    <Checkbox
+                                      checked={Boolean(item.waiveLate)}
+                                      onChange={(e) => {
+                                        setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, waiveLate: e.target.checked } : row)));
+                                      }}
+                                    >
+                                      Miễn phạt đi muộn
+                                    </Checkbox>
+                                    <Checkbox
+                                      checked={Boolean(item.waiveEarlyLeave)}
+                                      onChange={(e) => {
+                                        setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, waiveEarlyLeave: e.target.checked } : row)));
+                                      }}
+                                    >
+                                      Miễn phạt về sớm
+                                    </Checkbox>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Checkbox
+                                      checked={Boolean(item.countsInNominalWorkdays)}
+                                      onChange={(e) => {
+                                        setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, countsInNominalWorkdays: e.target.checked } : row)));
+                                      }}
+                                    >
+                                      Tính vào công chuẩn tháng (ngừng việc)
+                                    </Checkbox>
+                                    <Checkbox
+                                      checked={Boolean(item.exemptAnnualLeave)}
+                                      onChange={(e) => {
+                                        setReviewedOverrides((prev) => prev.map((row, i) => (i === idx ? { ...row, exemptAnnualLeave: e.target.checked } : row)));
+                                      }}
+                                    >
+                                      Miễn trừ / hoàn phép năm
+                                    </Checkbox>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
                           {item.scopeWarning && (
-                            <div className="text-[11px] font-medium text-amber-700">
-                              ⚠ {item.scopeWarning}
+                            <div className="text-[11px] font-medium text-amber-700 bg-amber-50 px-2.5 py-1.5 rounded-md border border-amber-200/80">
+                              {item.scopeWarning}
                             </div>
                           )}
                           {item.sourceSnippet && (

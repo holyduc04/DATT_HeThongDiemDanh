@@ -142,6 +142,10 @@ public class PolicyEmbeddingService {
      */
     @Transactional
     public int indexPolicy(Policy policy) {
+        return indexPolicyWithClient(policy, null);
+    }
+
+    private int indexPolicyWithClient(Policy policy, EmbeddingClient pinnedClient) {
         if (policy == null || policy.getContent() == null || policy.getContent().isBlank()) {
             return 0;
         }
@@ -163,7 +167,7 @@ public class PolicyEmbeddingService {
             return 0;
         }
 
-        EmbeddingClient client = clientFactory.getClient();
+        EmbeddingClient client = pinnedClient != null ? pinnedClient : clientFactory.getClient();
         String provider = client.getProviderName();
         int dimension = client.getDimension();
 
@@ -180,10 +184,15 @@ public class PolicyEmbeddingService {
                 .map(PolicyChunkingService.RawChunk::getContentHash)
                 .collect(Collectors.toSet());
 
-        // Deactivate stale chunks for this policy that no longer match the new content
+        // Deactivate stale chunks or chunks from a different embedding provider/dimension
         List<PolicyKnowledgeChunk> existingAll = chunkRepository.findByPolicyId(policy.getId());
         for (PolicyKnowledgeChunk existingChunk : existingAll) {
-            if (!activeHashes.contains(existingChunk.getContentHash()) && Boolean.TRUE.equals(existingChunk.getIsActive())) {
+            boolean matchesProviderAndDim = provider.equals(existingChunk.getEmbeddingProvider())
+                    && Integer.valueOf(dimension).equals(existingChunk.getEmbeddingDimension())
+                    && existingChunk.getEmbeddingVector() != null
+                    && existingChunk.getEmbeddingVector().length == dimension;
+            if ((!activeHashes.contains(existingChunk.getContentHash()) || !matchesProviderAndDim)
+                    && Boolean.TRUE.equals(existingChunk.getIsActive())) {
                 existingChunk.setIsActive(false);
                 toSave.add(existingChunk);
             }
@@ -198,7 +207,11 @@ public class PolicyEmbeddingService {
 
         for (PolicyChunkingService.RawChunk raw : rawChunks) {
             Optional<PolicyKnowledgeChunk> existing =
-                    chunkRepository.findFirstByPolicyIdAndContentHash(policy.getId(), raw.getContentHash());
+                    chunkRepository.findFirstByPolicyIdAndContentHash(policy.getId(), raw.getContentHash())
+                            .filter(c -> provider.equals(c.getEmbeddingProvider())
+                                    && Integer.valueOf(dimension).equals(c.getEmbeddingDimension())
+                                    && c.getEmbeddingVector() != null
+                                    && c.getEmbeddingVector().length == dimension);
 
             if (existing.isPresent()) {
                 PolicyKnowledgeChunk chunk = existing.get();
@@ -293,9 +306,13 @@ public class PolicyEmbeddingService {
         policies.sort(Comparator
                 .comparing(Policy::getEffectiveFrom, Comparator.nullsFirst(Comparator.naturalOrder()))
                 .thenComparing(Policy::getId, Comparator.nullsFirst(Comparator.naturalOrder())));
+        // Khóa cố định 1 EmbeddingClient cho toàn bộ lượt reindex để tránh lệch chiều vector (vd 384 vs 768)
+        EmbeddingClient pinnedClient = clientFactory.getClient();
+        log.info("Reindexing {} active policies with pinned provider={} (dim={})",
+                policies.size(), pinnedClient.getProviderName(), pinnedClient.getDimension());
         int totalChunks = 0;
         for (Policy p : policies) {
-            totalChunks += indexPolicy(p);
+            totalChunks += indexPolicyWithClient(p, pinnedClient);
         }
         log.info("Completed reindexing {} policies, total {} chunks.", policies.size(), totalChunks);
         return totalChunks;
@@ -365,11 +382,11 @@ public class PolicyEmbeddingService {
      * Cosine similarity between two float vectors.
      */
     public double computeCosineSimilarity(float[] vectorA, float[] vectorB) {
-        if (vectorA == null || vectorB == null || vectorA.length == 0 || vectorB.length == 0) {
+        if (vectorA == null || vectorB == null || vectorA.length == 0 || vectorB.length == 0 || vectorA.length != vectorB.length) {
             return 0.0;
         }
 
-        int length = Math.min(vectorA.length, vectorB.length);
+        int length = vectorA.length;
         double dotProduct = 0.0;
         double normA = 0.0;
         double normB = 0.0;
