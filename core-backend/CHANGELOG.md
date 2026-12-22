@@ -1,4 +1,15 @@
 
+2026-12-22 ; Refactor - Thống nhất 1 nguồn sự thật `EffectiveDayRuleService` cho toàn bộ Lịch, Chatbot, Phép năm & chuẩn hóa phạm vi Toàn công ty
+
+#### Mô tả:
+- `EffectiveDayRuleService.java`: bổ sung `UserDayView` và `describeUserDay(User, LocalDate, Shift, ...)` làm nguồn sự thật duy nhất mô tả trạng thái ngày, nhãn trung tính theo `RuleMode` (`PUBLIC_HOLIDAY`, `STOP_WORK_EXCUSED`, `SWAP_OFF`, `APPROVED_LEAVE`, `ASSIGNED_WORKDAY`, `ROTATING_SHIFT_OFF`, `WEEKLY_REST`), `ruleTitle`, giờ hiệu lực và các cờ miễn trừ — bỏ hoàn toàn việc gán cứng nhãn *"Ngày đi làm bù"* cho mọi ngoại lệ làm việc cuối tuần.
+- `ScheduleController.java` (`/schedules/my-calendar`) & `ScheduleQueryTool.java` (Chatbot `query_schedule`): chuyển 100% sang gọi `EffectiveDayRuleService.describeUserDay(...)`, trả đầy đủ `ruleTitle`, `effectiveStartTime/EndTime`, `excusePayRate`, `allowRemoteWithoutGps`, `waiveLate`, `waiveEarlyLeave` đồng nhất tuyệt đối giữa Web và Chatbot.
+- `PayrollQueryTool.java` & `AnnualLeaveService.java`: chuyển sang đọc `EffectiveDayRuleService` (`countNominalWorkdaysInMonth` và `resolve(user, date, null).isWorkingDay()`) thay vì `WorkingDayService` toàn cục.
+- `DocumentParserService.java`: bổ sung Scope Normalization — nếu `branchIds` phủ toàn bộ chi nhánh active trong DB (`BranchRepository`), tự gom thành 1 dòng Toàn công ty (`branchId = null`).
+- **Kiểm thử:** bổ sung test `normalizesAllActiveBranchesToCompanyWideScope` trong `DocumentParserServiceTest.java`.
+
+---
+
 2026-12-22 ; Fix & Refactor - Khắc phục lệch chiều vector RAG thông báo & tách tầng Prompt NLU mỏng + Java Resolver cho `DocumentParserService`
 
 #### Mô tả:

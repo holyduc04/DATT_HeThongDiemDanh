@@ -87,11 +87,13 @@ export const EmployeeSchedule = () => {
                 ? 'border-indigo-400 bg-indigo-50/70'
                 : status === 'PUBLIC_HOLIDAY'
                 ? 'border-emerald-200 bg-emerald-50/60'
+                : status === 'STOP_WORK_EXCUSED'
+                ? 'border-amber-200 bg-amber-50/60'
                 : status === 'SWAP_OFF'
                 ? 'border-teal-200 bg-teal-50/60'
                 : status === 'APPROVED_LEAVE'
                 ? 'border-purple-200 bg-purple-50/60'
-                : dayInfo?.isMakeupWorkday && !dayInfo?.isDayOff
+                : (dayInfo?.hasExceptionOverride || dayInfo?.isMakeupWorkday) && !dayInfo?.isDayOff
                 ? 'border-amber-300 bg-amber-50/60'
                 : 'border-slate-200 bg-slate-50';
 
@@ -103,10 +105,15 @@ export const EmployeeSchedule = () => {
                     <div>Nghỉ lễ hưởng lương</div>
                     {dayInfo.note && <div className="mt-1 font-normal text-slate-600">{dayInfo.note}</div>}
                   </div>
+                ) : status === 'STOP_WORK_EXCUSED' ? (
+                  <div className="rounded-lg border border-amber-200 bg-white p-2 text-xs font-semibold text-amber-800">
+                    <div>{dayInfo.label || 'Ngừng việc hưởng lương'}</div>
+                    {dayInfo.note && <div className="mt-1 font-normal text-slate-600">{dayInfo.note}</div>}
+                  </div>
                 ) : status === 'SWAP_OFF' ? (
                   <div className="rounded-lg border border-teal-200 bg-white p-2 text-xs font-semibold text-teal-700">
-                    <div>Nghỉ hoán đổi</div>
-                    {dayInfo.note && <div className="mt-1 font-normal text-slate-600">{dayInfo.note}</div>}
+                    <div>{dayInfo.label || dayInfo.ruleTitle || 'Ngày nghỉ điều chỉnh'}</div>
+                    {dayInfo.note && dayInfo.note !== dayInfo.label && <div className="mt-1 font-normal text-slate-600">{dayInfo.note}</div>}
                   </div>
                 ) : status === 'APPROVED_LEAVE' ? (
                   <div className="rounded-lg border border-purple-200 bg-white p-2 text-xs font-semibold text-purple-700">
@@ -126,8 +133,11 @@ export const EmployeeSchedule = () => {
                       const waiveLate = Boolean(item.waiveLate ?? dayInfo?.waiveLate);
                       const waiveEarly = Boolean(item.waiveEarlyLeave ?? dayInfo?.waiveEarlyLeave);
 
+                      const hasRuleOverride = Boolean(dayInfo?.hasExceptionOverride || dayInfo?.isMakeupWorkday);
+                      const ruleBadgeText = dayInfo?.ruleTitle || 'Điều chỉnh lịch làm';
+
                       return (
-                        <div key={item.id ?? `${key}-${idx}`} className={`rounded-lg border bg-white p-2 text-xs font-semibold ${dayInfo?.isMakeupWorkday ? 'border-amber-200 text-amber-800' : 'border-indigo-100 text-indigo-800'}`}>
+                        <div key={item.id ?? `${key}-${idx}`} className={`rounded-lg border bg-white p-2 text-xs font-semibold ${hasRuleOverride ? 'border-amber-200 text-amber-800' : 'border-indigo-100 text-indigo-800'}`}>
                           <div>{item.shiftName || 'Ca hành chính'}</div>
                           {hasAdjustedWindow ? (
                             <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -137,11 +147,11 @@ export const EmployeeSchedule = () => {
                           ) : (
                             <div className="mt-0.5 text-[11px] font-medium text-slate-600">{baseStart} – {baseEnd}</div>
                           )}
-                          {(dayInfo?.isMakeupWorkday || allowRemote || waiveLate || waiveEarly) && (
+                          {(hasRuleOverride || allowRemote || waiveLate || waiveEarly) && (
                             <div className="mt-1.5 flex flex-wrap gap-1">
-                              {dayInfo?.isMakeupWorkday && (
+                              {hasRuleOverride && (
                                 <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-100 text-amber-800">
-                                  Đi làm bù
+                                  {ruleBadgeText}
                                 </span>
                               )}
                               {allowRemote && (

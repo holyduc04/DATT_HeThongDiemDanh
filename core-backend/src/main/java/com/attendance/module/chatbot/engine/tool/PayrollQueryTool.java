@@ -75,6 +75,9 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
     private DomainContextCoordinator domainContextCoordinator;
 
     @Autowired(required = false)
+    private com.attendance.module.leave.service.EffectiveDayRuleService effectiveDayRuleService;
+
+    @Autowired(required = false)
     private com.attendance.module.leave.service.WorkingDayService workingDayService;
 
     @Override
@@ -155,9 +158,9 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
         out.put("status", "OK");
         out.put("user", support.buildUserBrief(target));
         out.put("period", Map.of("month", month, "year", year));
-        int standardWorkingDays = workingDayService != null
-                ? workingDayService.countWorkingDaysInMonth(month, year)
-                : 22;
+        int standardWorkingDays = effectiveDayRuleService != null
+                ? effectiveDayRuleService.countNominalWorkdaysInMonth(target, year, month)
+                : (workingDayService != null ? workingDayService.countWorkingDaysInMonth(month, year) : 22);
         out.put("standardWorkingDays", standardWorkingDays);
         if (workingDayService != null) {
             var holidaysInMonth = workingDayService.findActiveHolidaysInMonth(month, year);

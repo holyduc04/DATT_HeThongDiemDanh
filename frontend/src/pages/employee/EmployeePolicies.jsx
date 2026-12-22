@@ -1617,7 +1617,7 @@ export const EmployeePolicies = () => {
                     }}
                   >
                     <span className="font-semibold text-slate-800 text-xs">
-                      Đồng bộ Đổi lịch làm — Đi làm bù / Nghỉ hoán đổi ({reviewedOverrides.length} ngày)
+                      Đồng bộ Ngoại lệ lịch làm việc ({reviewedOverrides.length} quy tắc)
                     </span>
                   </Checkbox>
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -1638,7 +1638,7 @@ export const EmployeePolicies = () => {
                         setHasAnalyzedContent(true);
                       }}
                     >
-                      Ngày đi làm bù
+                      Ngày đi làm điều chỉnh
                     </Button>
                     <Button
                       size="small"
@@ -1657,7 +1657,7 @@ export const EmployeePolicies = () => {
                         setHasAnalyzedContent(true);
                       }}
                     >
-                      Ngày nghỉ hoán đổi
+                      Ngày nghỉ / ngừng việc
                     </Button>
                   </div>
                 </div>

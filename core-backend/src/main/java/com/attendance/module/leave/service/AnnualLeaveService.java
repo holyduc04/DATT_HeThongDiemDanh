@@ -50,6 +50,9 @@ public class AnnualLeaveService {
     private final UserShiftScheduleRepository scheduleRepository;
     private final CalendarExceptionRepository calendarExceptionRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private EffectiveDayRuleService effectiveDayRuleService;
+
     public record Balance(int year, int openingDays, int grantedDays, int carryoverDays,
                           int adjustmentDays, long reservedDays, long availableDays) { }
 
@@ -508,8 +511,15 @@ public class AnnualLeaveService {
                 .findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY);
 
         while (!date.isAfter(end)) {
-            if ((hasAssignedSchedule ? assignedDates.contains(date) : workingDayService.isWorkingDay(date))
-                    && !isHoliday(date, holidays)) {
+            boolean shouldCountLeaveDay;
+            if (effectiveDayRuleService != null) {
+                var rule = effectiveDayRuleService.resolve(leave.getUser(), date, null);
+                shouldCountLeaveDay = rule.isWorkingDay() && (!hasAssignedSchedule || assignedDates.contains(date));
+            } else {
+                shouldCountLeaveDay = (hasAssignedSchedule ? assignedDates.contains(date) : workingDayService.isWorkingDay(date))
+                        && !isHoliday(date, holidays);
+            }
+            if (shouldCountLeaveDay) {
                 String payType;
                 if (LeavePayPolicy.NGHI_PHEP.value().equals(payPolicy)) {
                     payType = allocateAnnualLeaveDay(leave, date, remaining, acceptUnpaidExcess);

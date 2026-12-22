@@ -1,4 +1,12 @@
 
+2026-12-22 ; Refactor - Đồng bộ nhãn trung tính theo `EffectiveDayRule` trên Lịch cá nhân, Ngoại lệ lịch và Thông báo
+
+#### Mô tả:
+- `frontend/src/pages/employee/EmployeeSchedule.jsx`: hiển thị trạng thái `STOP_WORK_EXCUSED` (*Ngừng việc hưởng X% lương*), `hasExceptionOverride` với đúng `ruleTitle` từ thông báo/quy tắc thay vì gán cứng nhãn *"Đi làm bù"* / *"Nghỉ hoán đổi"*.
+- `frontend/src/components/schedule/CalendarExceptionRulesPanel.jsx` & `frontend/src/pages/employee/EmployeePolicies.jsx`: đồng bộ nhãn trung tính (*Ngày đi làm điều chỉnh*, *Ngày nghỉ / ngừng việc*, *Nghỉ điều chỉnh*).
+
+---
+
 2026-12-22 ; Polish - Cải thiện UI/UX khối Xem trước Đổi lịch làm AI trong `EmployeePolicies.jsx`
 
 #### Mô tả:

@@ -1,6 +1,8 @@
 package com.attendance.module.chatbot.service;
 
 import com.attendance.enums.AccountStatus;
+import com.attendance.module.auth.model.Branch;
+import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry;
 import com.attendance.module.chatbot.engine.tool.OrgGraphInspectTool;
 import com.attendance.module.chatbot.service.client.AgentMessage;
@@ -307,5 +309,39 @@ class DocumentParserServiceTest {
         assertEquals(LocalTime.of(8, 30), sun.overrideStartTime());
         assertEquals(LocalTime.of(12, 0), sun.overrideEndTime());
         assertNull(sun.scopeWarning());
+    }
+
+    @Test
+    void normalizesAllActiveBranchesToCompanyWideScope() {
+        ChatModelClient llm = mock(ChatModelClient.class);
+        when(llm.isAvailable()).thenReturn(true);
+        when(llm.generateResponse(anyString(), anyString())).thenReturn("""
+                {
+                  "category": "CHẤM CÔNG",
+                  "holidays": [],
+                  "workingDayOverrides": [
+                    {
+                      "workDate": "2026-12-26",
+                      "endDate": "2026-12-26",
+                      "isWorkingDay": true,
+                      "reason": "Điều chỉnh ngày làm việc tháng 12/2026",
+                      "branchIds": [1, 4]
+                    }
+                  ],
+                  "overtimeRatePolicies": []
+                }
+                """);
+
+        BranchRepository branchRepo = mock(BranchRepository.class);
+        Branch b1 = new Branch(); b1.setId(1L); b1.setStatus(AccountStatus.ACTIVE);
+        Branch b4 = new Branch(); b4.setId(4L); b4.setStatus(AccountStatus.ACTIVE);
+        when(branchRepo.findByStatus(AccountStatus.ACTIVE)).thenReturn(List.of(b1, b4));
+
+        DocumentParserService parser = new DocumentParserService(llm, new ObjectMapper());
+        ReflectionTestUtils.setField(parser, "branchRepository", branchRepo);
+
+        var res = parser.extractParameters("Tháng này toàn bộ công ty đi làm vào thứ 7 ngày 26/12/2026");
+        assertEquals(1, res.suggestedWorkingDayOverrides().size(), "Phủ hết chi nhánh active phải gom thành 1 dòng Toàn công ty");
+        assertNull(res.suggestedWorkingDayOverrides().get(0).branchId());
     }
 }

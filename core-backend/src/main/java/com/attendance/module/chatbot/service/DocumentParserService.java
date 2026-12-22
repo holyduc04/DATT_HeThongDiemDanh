@@ -1,6 +1,8 @@
 package com.attendance.module.chatbot.service;
 
 import com.attendance.enums.AccountStatus;
+import com.attendance.module.auth.model.Branch;
+import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry;
 import com.attendance.module.chatbot.engine.tool.OrgGraphInspectTool;
 import com.attendance.module.chatbot.engine.tool.ToolExecutionContext;
@@ -59,6 +61,9 @@ public class DocumentParserService {
 
     @Autowired(required = false)
     private ShiftRepository shiftRepository;
+
+    @Autowired(required = false)
+    private BranchRepository branchRepository;
 
     public DocumentParserService() {
         this((ChatModelClient) null, new ObjectMapper());
@@ -537,6 +542,10 @@ public class DocumentParserService {
                         if (targetBranchIds.isEmpty() && oNode.hasNonNull("branchId") && oNode.get("branchId").canConvertToLong()) {
                             targetBranchIds.add(oNode.get("branchId").asLong());
                         }
+                        // Scope Normalization: nếu danh sách branchIds phủ toàn bộ chi nhánh đang hoạt động -> gom về Toàn công ty (null)
+                        if (!targetBranchIds.isEmpty() && departmentId == null && coversAllActiveBranches(targetBranchIds)) {
+                            targetBranchIds.clear();
+                        }
 
                         // Loại bỏ cảnh báo thừa dạng "không nêu rõ chi nhánh nên áp dụng toàn công ty"
                         if (targetBranchIds.isEmpty() && departmentId == null && shiftId == null
@@ -594,6 +603,21 @@ public class DocumentParserService {
             log.warn("Không thể parse JSON từ phản hồi LLM: {}", e.getMessage());
             return null;
         }
+    }
+
+    private boolean coversAllActiveBranches(List<Long> targetBranchIds) {
+        if (branchRepository == null || targetBranchIds == null || targetBranchIds.isEmpty()) {
+            return false;
+        }
+        List<Branch> activeBranches = branchRepository.findByStatus(AccountStatus.ACTIVE);
+        if (activeBranches == null || activeBranches.isEmpty()) {
+            return false;
+        }
+        Set<Long> activeIds = activeBranches.stream()
+                .map(Branch::getId)
+                .filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        return !activeIds.isEmpty() && targetBranchIds.containsAll(activeIds);
     }
 
     private Shift resolveReferenceShift(Long shiftId) {

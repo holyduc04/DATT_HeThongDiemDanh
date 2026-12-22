@@ -158,59 +158,33 @@ public class ScheduleController {
 
             java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
             row.put("date", cur.toString());
-            if (workingDayService != null) {
-                var cls = workingDayService.classifyUserDay(cur, !dayList.isEmpty(), hasRosterInPeriod, approvedLeaves.contains(cur));
-                row.put("dayStatus", cls.status().name());
-                row.put("isDayOff", cls.isDayOff());
-                row.put("isPublicHoliday", cls.isPublicHoliday());
-                row.put("isMakeupWorkday", cls.isMakeupWorkday());
-                row.put("label", cls.label());
-                row.put("note", cls.note());
-            } else {
-                row.put("dayStatus", shifts.isEmpty() ? "WEEKLY_REST" : "ASSIGNED_WORKDAY");
-                row.put("isDayOff", shifts.isEmpty());
-                row.put("label", shifts.isEmpty() ? "Ngày nghỉ" : "Ngày làm việc");
-            }
             if (effectiveDayRuleService != null) {
                 Shift primaryShift = !dayList.isEmpty() ? dayList.get(0).getShift() : null;
-                var rule = effectiveDayRuleService.resolve(currentUser, cur, primaryShift);
-                boolean hasTimeOverride = primaryShift != null
-                        && rule.isWorkingDay()
-                        && rule.effectiveStart() != null
-                        && rule.effectiveEnd() != null
-                        && (!rule.effectiveStart().equals(primaryShift.getStartTime())
-                        || !rule.effectiveEnd().equals(primaryShift.getEndTime()));
+                var view = effectiveDayRuleService.describeUserDay(
+                        currentUser, cur, primaryShift, !dayList.isEmpty(), hasRosterInPeriod, approvedLeaves.contains(cur));
+                var rule = view.rule();
+                row.put("dayStatus", view.dayStatus());
+                row.put("isDayOff", view.isDayOff());
+                row.put("isPublicHoliday", view.isPublicHoliday());
+                row.put("hasExceptionOverride", view.hasExceptionOverride());
+                row.put("label", view.label());
+                row.put("ruleTitle", view.ruleTitle());
+                row.put("note", view.note());
                 if (rule.effectiveStart() != null) {
                     row.put("effectiveStartTime", rule.effectiveStart().format(hmFmt));
                 }
                 if (rule.effectiveEnd() != null) {
                     row.put("effectiveEndTime", rule.effectiveEnd().format(hmFmt));
                 }
+                row.put("excusePayRate", rule.excusePayRate());
+                row.put("countsInNominalWorkdays", rule.countsInNominalWorkdays());
                 row.put("allowRemoteWithoutGps", rule.allowRemoteWithoutGps());
                 row.put("waiveLate", rule.waiveLate());
                 row.put("waiveEarlyLeave", rule.waiveEarlyLeave());
-
-                List<String> extraNotes = new java.util.ArrayList<>();
-                String existingNote = row.get("note") != null ? row.get("note").toString() : "";
-                if (rule.title() != null && !rule.title().isBlank() && !existingNote.contains(rule.title())) {
-                    extraNotes.add(rule.title());
-                }
-                if (hasTimeOverride) {
-                    extraNotes.add("Giờ hiệu lực: " + rule.effectiveStart().format(hmFmt) + " - " + rule.effectiveEnd().format(hmFmt));
-                }
-                if (rule.allowRemoteWithoutGps()) {
-                    extraNotes.add("Cho phép chấm công không cần GPS");
-                }
-                if (rule.waiveLate()) {
-                    extraNotes.add("Miễn phạt đi muộn");
-                }
-                if (rule.waiveEarlyLeave()) {
-                    extraNotes.add("Miễn phạt về sớm");
-                }
-                if (!extraNotes.isEmpty()) {
-                    String appended = String.join("; ", extraNotes);
-                    row.put("note", existingNote.isBlank() ? appended : existingNote + " | " + appended);
-                }
+            } else {
+                row.put("dayStatus", shifts.isEmpty() ? "WEEKLY_REST" : "ASSIGNED_WORKDAY");
+                row.put("isDayOff", shifts.isEmpty());
+                row.put("label", shifts.isEmpty() ? "Ngày nghỉ" : "Ngày làm việc");
             }
             row.put("shifts", shifts);
             days.add(row);

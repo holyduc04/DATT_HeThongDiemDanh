@@ -216,7 +216,7 @@ export const CalendarExceptionRulesPanel = ({
           </span>
         ) : (
           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
-            Nghỉ hoán đổi
+            Nghỉ điều chỉnh
           </span>
         )}
 
@@ -435,7 +435,7 @@ export const CalendarExceptionRulesPanel = ({
                 onChange={handleWorkingModeChange}
                 options={[
                   { value: true, label: 'Ngày đi làm / Làm bù / Điều chỉnh giờ' },
-                  { value: false, label: 'Ngày nghỉ hoán đổi / Ngừng việc' },
+                  { value: false, label: 'Ngày nghỉ điều chỉnh / Ngừng việc' },
                 ]}
               />
             </Form.Item>

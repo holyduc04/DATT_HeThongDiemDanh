@@ -112,6 +112,122 @@ public class EffectiveDayRuleService {
     }
 
     /**
+     * Kết quả phân loại ngày thống nhất cho 1 nhân sự tại 1 ngày cụ thể.
+     * Nguồn sự thật duy nhất dùng chung cho {@code ScheduleController} (/schedules/my-calendar)
+     * và {@code ScheduleQueryTool} (Chatbot query_schedule).
+     */
+    public record UserDayView(
+            String dayStatus,
+            boolean isDayOff,
+            boolean isPublicHoliday,
+            boolean hasExceptionOverride,
+            String label,
+            String ruleTitle,
+            String note,
+            EffectiveDayRule rule
+    ) {
+    }
+
+    /**
+     * Phân loại và mô tả đầy đủ 1 ngày làm việc/nghỉ của nhân sự theo đúng quy tắc tổ hợp V121
+     * (phạm vi chi nhánh/phòng ban/ca, giờ hiệu lực, tỷ lệ hưởng ngừng việc, miễn GPS/đi muộn/về sớm).
+     * Không gán cứng nhãn "Đi làm bù" hay "Nghỉ hoán đổi" cho mọi ngoại lệ.
+     */
+    public UserDayView describeUserDay(
+            User user,
+            LocalDate date,
+            Shift primaryShift,
+            boolean hasShiftOnDate,
+            boolean hasRosterInPeriod,
+            boolean hasApprovedLeaveOnDate
+    ) {
+        EffectiveDayRule rule = resolve(user, date, primaryShift);
+        boolean hasException = rule.exceptionId() != null;
+        boolean isHoliday = "HOLIDAY".equalsIgnoreCase(rule.otDayType()) && !rule.isWorkingDay();
+        boolean isStopWork = !rule.isWorkingDay() && rule.countsInNominalWorkdays();
+        boolean isAdjustedOff = !rule.isWorkingDay() && !rule.countsInNominalWorkdays() && hasException && !isHoliday;
+        boolean isAdjustedWorkday = rule.isWorkingDay() && hasException;
+
+        String ruleTitle = (rule.title() != null && !rule.title().isBlank()) ? rule.title().trim() : null;
+        String note = buildDayViewNote(rule, primaryShift, ruleTitle);
+
+        if (isHoliday) {
+            return new UserDayView(
+                    "PUBLIC_HOLIDAY", true, true, true,
+                    "Ngày nghỉ lễ hưởng nguyên lương", ruleTitle, note, rule);
+        }
+        if (isStopWork) {
+            int pct = rule.excusePayRate() != null
+                    ? rule.excusePayRate().multiply(BigDecimal.valueOf(100)).setScale(0, RoundingMode.HALF_UP).intValue()
+                    : 100;
+            String stopLabel = "Ngừng việc hưởng " + pct + "% lương";
+            return new UserDayView(
+                    "STOP_WORK_EXCUSED", true, false, true,
+                    stopLabel, ruleTitle, note, rule);
+        }
+        if (isAdjustedOff) {
+            String offLabel = ruleTitle != null ? ruleTitle : "Ngày nghỉ điều chỉnh";
+            return new UserDayView(
+                    "SWAP_OFF", true, false, true,
+                    offLabel, ruleTitle, note, rule);
+        }
+        if (hasApprovedLeaveOnDate) {
+            return new UserDayView(
+                    "APPROVED_LEAVE", true, false, hasException,
+                    "Nghỉ phép đã duyệt", ruleTitle, note, rule);
+        }
+        if (rule.isWorkingDay()) {
+            if (hasShiftOnDate) {
+                String workLabel = isAdjustedWorkday ? "Ngày làm việc điều chỉnh" : "Ngày làm việc";
+                return new UserDayView(
+                        "ASSIGNED_WORKDAY", false, false, hasException,
+                        workLabel, ruleTitle, note, rule);
+            }
+            if (hasRosterInPeriod) {
+                return new UserDayView(
+                        "ROTATING_SHIFT_OFF", true, false, hasException,
+                        "Nghỉ theo lịch phân ca", ruleTitle, note, rule);
+            }
+            String unassignedLabel = isAdjustedWorkday
+                    ? "Ngày làm việc điều chỉnh (chưa phân ca)"
+                    : "Ngày làm việc (chưa phân ca)";
+            return new UserDayView(
+                    "ASSIGNED_WORKDAY", false, false, hasException,
+                    unassignedLabel, ruleTitle, note, rule);
+        }
+        return new UserDayView(
+                "WEEKLY_REST", true, false, false,
+                "Ngày nghỉ cuối tuần", null, null, rule);
+    }
+
+    private String buildDayViewNote(EffectiveDayRule rule, Shift primaryShift, String ruleTitle) {
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        if (ruleTitle != null) {
+            parts.add(ruleTitle);
+        }
+        boolean hasTimeOverride = primaryShift != null
+                && rule.isWorkingDay()
+                && rule.effectiveStart() != null
+                && rule.effectiveEnd() != null
+                && (!rule.effectiveStart().equals(primaryShift.getStartTime())
+                || !rule.effectiveEnd().equals(primaryShift.getEndTime()));
+        if (hasTimeOverride) {
+            parts.add("Giờ hiệu lực: " + rule.effectiveStart().format(TIME_FORMATTER)
+                    + " - " + rule.effectiveEnd().format(TIME_FORMATTER));
+        }
+        if (rule.allowRemoteWithoutGps()) {
+            parts.add("Cho phép chấm công không cần GPS");
+        }
+        if (rule.waiveLate()) {
+            parts.add("Miễn phạt đi muộn");
+        }
+        if (rule.waiveEarlyLeave()) {
+            parts.add("Miễn phạt về sớm");
+        }
+        return parts.isEmpty() ? null : String.join("; ", parts);
+    }
+
+    /**
      * Kết quả đánh giá công chuẩn, công hưởng lương và đi muộn/về sớm của 1 ca trong 1 ngày.
      * Nguồn sự thật duy nhất dùng chung cho cả {@code DailyTimesheetSnapshotService} và {@code TimesheetDraftService}.
      */
