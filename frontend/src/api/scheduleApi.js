@@ -18,5 +18,6 @@ export const scheduleApi = {
     axiosClient.put(`/schedules/capacities/${departmentId}/${shiftId}`, { maxSlots }),
   getWorkingDayOverrides: () => axiosClient.get('/working-day-overrides'),
   saveWorkingDayOverride: (payload) => axiosClient.post('/working-day-overrides', payload),
+  updateWorkingDayOverride: (id, payload) => axiosClient.put(`/working-day-overrides/${id}`, payload),
   deleteWorkingDayOverride: (id) => axiosClient.delete(`/working-day-overrides/${id}`),
 };

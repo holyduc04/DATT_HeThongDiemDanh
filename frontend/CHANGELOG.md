@@ -1,4 +1,15 @@
 
+2026-12-22 ; Feat - Chuyển & nâng cấp Quản trị Ngoại lệ lịch 13 trường `V121` sang tab riêng trong `/schedules` (`FE-1`)
+
+#### Mô tả:
+- `frontend/src/api/scheduleApi.js`: bổ sung `updateWorkingDayOverride(id, payload)` gọi `PUT /api/v1/working-day-overrides/{id}`.
+- Tạo mới `frontend/src/components/schedule/CalendarExceptionRulesPanel.jsx`: bảng & modal Thêm/Sửa đầy đủ 13 trường quy tắc tổ hợp `V121` (Từ ngày–Đến ngày, Phạm vi Toàn công ty / Chi nhánh / Phòng ban / Ca hiển thị theo tên, Giờ vào/ra hiệu lực, Tỷ lệ hưởng lương, Loại ngày OT qua `displayLabels.js`, Miễn GPS, Miễn đi muộn, Miễn về sớm, Hoàn phép năm, Tính công chuẩn tháng); kiểm soát thao tác hoàn toàn theo permission `schedule:assign` (không check cứng theo role).
+- `frontend/src/pages/admin/ManageSchedules.jsx`: tách gọn thành 2 tab (*Phân công ca làm việc* và *Ngoại lệ lịch & Điều chỉnh giờ*, hiển thị theo permission `schedule:read` / `schedule:assign` / `policy:read`), bỏ modal 3 trường cũ.
+- `frontend/src/pages/admin/ManageMetadata.jsx`: gỡ khối bảng & modal trùng lặp *"Ngày làm bù / Nghỉ hoán đổi"* ở cuối trang, để ghi chú điều hướng về **Chấm công & Ca kíp → Phân công ca làm việc**.
+- Xác minh biên dịch `vite build`: **PASS (0 lỗi)**.
+
+---
+
 2026-12-21 ; Feat - Nâng cấp màn hình Thông báo với khối Xem trước, Chỉnh sửa, Nhập tay và Dự báo tác động đồng bộ lịch (`IL-131`)
 
 #### Mô tả:

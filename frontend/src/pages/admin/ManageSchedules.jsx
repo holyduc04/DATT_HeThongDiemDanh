@@ -1,20 +1,25 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { scheduleApi } from '../../api/scheduleApi';
 import { shiftApi } from '../../api/shiftApi';
+import { branchApi } from '../../api/branchApi';
 import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
-import { Calendar, Plus, Trash2, RefreshCw, UserCheck, Search } from 'lucide-react';
-import { Modal, Form, Select, DatePicker, Input, InputNumber, App, Popconfirm, Tooltip, Pagination } from 'antd';
+import { Calendar, Plus, Trash2, RefreshCw, UserCheck, Search, ShieldCheck } from 'lucide-react';
+import { Modal, Form, Select, DatePicker, Input, InputNumber, App, Popconfirm, Tooltip, Pagination, Tabs, Badge } from 'antd';
 import dayjs from 'dayjs';
 import { useAuth } from '../../context/AuthContext';
+import { CalendarExceptionRulesPanel } from '../../components/schedule/CalendarExceptionRulesPanel';
 
 export const ManageSchedules = () => {
   const { message } = App.useApp();
   const { hasPermission } = useAuth();
   const canAssignSchedule = hasPermission('schedule:assign');
+  const canReadOverrides = hasPermission('schedule:read') || canAssignSchedule || hasPermission('policy:read');
+  const [activeTab, setActiveTab] = useState('schedules');
   const [schedules, setSchedules] = useState([]);
   const [users, setUsers] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [departments, setDepartments] = useState([]);
+  const [branches, setBranches] = useState([]);
   const [capacityModalOpen, setCapacityModalOpen] = useState(false);
   const [capacityDepartmentId, setCapacityDepartmentId] = useState(null);
   const [capacities, setCapacities] = useState({});
@@ -35,16 +40,14 @@ export const ManageSchedules = () => {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [onboardingModalOpen, setOnboardingModalOpen] = useState(false);
-  const [overrideModalOpen, setOverrideModalOpen] = useState(false);
   const [overrides, setOverrides] = useState([]);
   const [loadingOverrides, setLoadingOverrides] = useState(false);
-  const [savingOverride, setSavingOverride] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form] = Form.useForm();
   const [onboardingForm] = Form.useForm();
-  const [overrideForm] = Form.useForm();
 
   const loadOverrides = useCallback(async () => {
+    if (!canReadOverrides) return;
     setLoadingOverrides(true);
     try {
       const data = await scheduleApi.getWorkingDayOverrides();
@@ -54,36 +57,7 @@ export const ManageSchedules = () => {
     } finally {
       setLoadingOverrides(false);
     }
-  }, []);
-
-  const handleSaveOverride = async (values) => {
-    setSavingOverride(true);
-    try {
-      await scheduleApi.saveWorkingDayOverride({
-        workDate: values.workDate.format('YYYY-MM-DD'),
-        isWorkingDay: values.isWorkingDay,
-        reason: values.reason || '',
-      });
-      message.success('Đã lưu ngày điều chỉnh lịch làm việc!');
-      overrideForm.resetFields();
-      overrideForm.setFieldsValue({ isWorkingDay: true });
-      await loadOverrides();
-    } catch (err) {
-      message.error(getErrorMessage(err, UI_MESSAGES.schedule.saveOverrideFailed));
-    } finally {
-      setSavingOverride(false);
-    }
-  };
-
-  const handleDeleteOverride = async (id) => {
-    try {
-      await scheduleApi.deleteWorkingDayOverride(id);
-      message.success('Đã xóa ngày điều chỉnh lịch làm việc.');
-      await loadOverrides();
-    } catch (err) {
-      message.error(getErrorMessage(err, UI_MESSAGES.schedule.deleteOverrideFailed));
-    }
-  };
+  }, [canReadOverrides]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -91,16 +65,18 @@ export const ManageSchedules = () => {
     try {
       const start = dateRange[0].format('YYYY-MM-DD');
       const end = dateRange[1].format('YYYY-MM-DD');
-      const [schRes, uRes, shRes, deptRes] = await Promise.all([
+      const [schRes, uRes, shRes, deptRes, branchRes] = await Promise.all([
         scheduleApi.getSchedules(start, end),
         canAssignSchedule ? scheduleApi.getAssignableUsers() : Promise.resolve([]),
         shiftApi.getAllShifts(),
         canAssignSchedule ? scheduleApi.getAssignableDepartments() : Promise.resolve([]),
+        branchApi.getAllBranches(true).catch(() => []),
       ]);
       setSchedules(schRes || []);
       setUsers(uRes || []);
       setShifts(shRes || []);
       setDepartments(deptRes || []);
+      setBranches(Array.isArray(branchRes) ? branchRes : []);
     } catch (err) {
       const msg = getErrorMessage(err, UI_MESSAGES.schedule.loadFailed);
       setLoadError(msg);
@@ -113,6 +89,10 @@ export const ManageSchedules = () => {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    loadOverrides();
+  }, [loadOverrides]);
 
   const handleSubmit = async (values) => {
     setSubmitting(true);
@@ -237,20 +217,8 @@ export const ManageSchedules = () => {
           </p>
         </div>
 
-        {canAssignSchedule && (
+        {canAssignSchedule && activeTab === 'schedules' && (
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={() => {
-                overrideForm.resetFields();
-                overrideForm.setFieldsValue({ isWorkingDay: true });
-                setOverrideModalOpen(true);
-                loadOverrides();
-              }}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-xl text-xs font-semibold transition"
-            >
-              <Calendar size={15} />
-              <span>Lịch làm Thứ 7 / Hoán đổi</span>
-            </button>
             <button
               onClick={() => setCapacityModalOpen(true)}
               className="inline-flex items-center gap-2 px-3.5 py-2.5 border border-indigo-200 bg-indigo-50 text-indigo-700 rounded-xl text-xs font-semibold"
@@ -281,6 +249,51 @@ export const ManageSchedules = () => {
         )}
       </div>
 
+      {canReadOverrides && (
+        <div className="bg-white px-4 pt-2 rounded-2xl border border-slate-200 shadow-xs">
+          <Tabs
+            activeKey={activeTab}
+            onChange={(key) => {
+              setActiveTab(key);
+              if (key === 'overrides') loadOverrides();
+            }}
+            items={[
+              {
+                key: 'schedules',
+                label: (
+                  <span className="inline-flex items-center gap-2 px-1 text-xs font-semibold">
+                    <Calendar size={15} />
+                    <span>Phân công ca làm việc</span>
+                  </span>
+                ),
+              },
+              {
+                key: 'overrides',
+                label: (
+                  <span className="inline-flex items-center gap-2 px-1 text-xs font-semibold">
+                    <ShieldCheck size={15} />
+                    <span>Ngoại lệ lịch & Điều chỉnh giờ</span>
+                    <Badge count={overrides.length} style={{ backgroundColor: '#4f46e5' }} />
+                  </span>
+                ),
+              },
+            ]}
+          />
+        </div>
+      )}
+
+      {activeTab === 'overrides' && canReadOverrides ? (
+        <CalendarExceptionRulesPanel
+          overrides={overrides}
+          loading={loadingOverrides}
+          branches={branches}
+          departments={departments}
+          shifts={shifts}
+          canAssignSchedule={canAssignSchedule}
+          onReload={loadOverrides}
+        />
+      ) : (
+        <>
       {/* Date Range & Search Bar */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs text-slate-600 w-full md:w-auto">
@@ -434,6 +447,8 @@ export const ManageSchedules = () => {
           />
         </div>
       </div>
+        </>
+      )}
 
       <Modal
         title="Định biên ca theo phòng ban"
@@ -640,134 +655,6 @@ export const ManageSchedules = () => {
             </button>
           </div>
         </Form>
-      </Modal>
-
-      {/* Modal quản lý Lịch làm Thứ 7 / Làm bù & Nghỉ hoán đổi */}
-      <Modal
-        title="Thiết lập ngày làm Thứ 7 / Làm bù & Nghỉ hoán đổi"
-        open={overrideModalOpen}
-        onCancel={() => setOverrideModalOpen(false)}
-        footer={null}
-        width={680}
-        destroyOnHidden
-      >
-        <p className="text-xs text-slate-500 mb-4">
-          Cấu hình các ngày Thứ 7 đi làm bù (tính công chuẩn 100%) hoặc ngày làm việc thường được nghỉ hoán đổi.
-          Sau khi bật ngày đi làm Thứ 7, bạn có thể phân ca trực tiếp cho nhân viên ngay trên trang này.
-        </p>
-
-        <Form
-          form={overrideForm}
-          layout="vertical"
-          onFinish={handleSaveOverride}
-          initialValues={{ isWorkingDay: true }}
-          className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 mb-4"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <Form.Item
-              name="workDate"
-              label="Ngày áp dụng"
-              rules={[{ required: true, message: 'Vui lòng chọn ngày!' }]}
-              className="sm:col-span-4 !mb-2"
-            >
-              <DatePicker className="w-full" format="DD/MM/YYYY" placeholder="Chọn ngày" />
-            </Form.Item>
-            <Form.Item
-              name="isWorkingDay"
-              label="Hình thức"
-              rules={[{ required: true }]}
-              className="sm:col-span-4 !mb-2"
-            >
-              <Select
-                options={[
-                  { value: true, label: 'Đi làm bù / Làm Thứ 7' },
-                  { value: false, label: 'Nghỉ hoán đổi' },
-                ]}
-              />
-            </Form.Item>
-            <Form.Item
-              name="reason"
-              label="Lý do / Ghi chú"
-              className="sm:col-span-4 !mb-2"
-            >
-              <Input placeholder="VD: Làm bù Thứ 7 tháng 12" />
-            </Form.Item>
-          </div>
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={savingOverride}
-              className="inline-flex items-center gap-1.5 px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold disabled:opacity-50"
-            >
-              <Plus size={14} />
-              <span>{savingOverride ? 'Đang lưu...' : 'Lưu ngày điều chỉnh'}</span>
-            </button>
-          </div>
-        </Form>
-
-        <div className="border border-slate-200 rounded-xl overflow-hidden">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                <th className="py-2.5 px-3">Ngày</th>
-                <th className="py-2.5 px-3">Hình thức</th>
-                <th className="py-2.5 px-3">Ghi chú</th>
-                <th className="py-2.5 px-3 text-right">Xóa</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loadingOverrides ? (
-                <tr>
-                  <td colSpan={4} className="py-6 text-center text-slate-400">
-                    Đang tải danh sách...
-                  </td>
-                </tr>
-              ) : overrides.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="py-6 text-center text-slate-400">
-                    Chưa có ngày làm Thứ 7 / nghỉ hoán đổi nào được thiết lập.
-                  </td>
-                </tr>
-              ) : (
-                overrides.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50">
-                    <td className="py-2.5 px-3 font-medium text-slate-800 whitespace-nowrap">
-                      {dayjs(item.workDate).format('DD/MM/YYYY')}
-                    </td>
-                    <td className="py-2.5 px-3 whitespace-nowrap">
-                      {item.isWorkingDay ? (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800">
-                          Đi làm bù / Làm Thứ 7
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-100 text-emerald-800">
-                          Nghỉ hoán đổi
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-600">{item.reason || '—'}</td>
-                    <td className="py-2.5 px-3 text-right">
-                      <Popconfirm
-                        title="Xóa ngày điều chỉnh này?"
-                        okText="Xóa"
-                        cancelText="Hủy"
-                        onConfirm={() => handleDeleteOverride(item.id)}
-                      >
-                        <button
-                          type="button"
-                          className="p-1 text-rose-500 hover:bg-rose-50 rounded"
-                          title="Xóa"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </Popconfirm>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
       </Modal>
     </div>
   );

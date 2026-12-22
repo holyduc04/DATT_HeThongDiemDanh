@@ -1115,33 +1115,9 @@ export const ManageMetadata = () => {
                     />
                   </div>
 
-                  <div className="space-y-4 pt-2 border-t border-slate-200">
-                    <div className="flex justify-between items-center bg-slate-50 p-4 rounded-xl border border-slate-200">
-                      <div>
-                        <h3 className="font-semibold text-slate-800 text-sm">Ngày làm bù / Nghỉ hoán đổi</h3>
-                        <p className="text-xs text-slate-500">Điều chỉnh ngày Thứ 7/Chủ nhật đi làm bù hoặc ngày thường nghỉ hoán đổi theo thông báo</p>
-                      </div>
-                      {canAssignSchedule && (
-                        <Button
-                          type="primary"
-                          icon={<Plus size={16} />}
-                          className="bg-slate-800"
-                          onClick={openCreateOverrideModal}
-                        >
-                          Thêm ngày đổi lịch
-                        </Button>
-                      )}
-                    </div>
-                    <Table
-                      columns={overrideColumns}
-                      dataSource={overrides}
-                      rowKey="id"
-                      loading={loadingOverrides}
-                      scroll={{ x: 'max-content' }}
-                      locale={{ emptyText: 'Chưa có ngày làm bù hoặc nghỉ hoán đổi nào.' }}
-                      pagination={{ pageSize: 10 }}
-                      size="middle"
-                    />
+                  <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-xs text-indigo-800">
+                    Quản trị <strong>Ngày làm bù / Nghỉ hoán đổi / Ngoại lệ khung giờ & Miễn GPS</strong> đã được chuyển về mục{' '}
+                    <strong>Chấm công &amp; Ca kíp → Phân công ca làm việc → tab Ngoại lệ lịch &amp; Điều chỉnh giờ</strong>.
                   </div>
                 </div>
               ),
@@ -1408,47 +1384,6 @@ export const ManageMetadata = () => {
           </Form.Item>
           <Form.Item name="description" label="Ghi chú chi tiết">
             <Input.TextArea rows={2} placeholder="Căn cứ quyết định nghỉ lễ..." />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      {/* MODAL: NGÀY LÀM BÙ / NGHỈ HOÁN ĐỔI */}
-      <Modal
-        title="Thêm ngày làm bù / Nghỉ hoán đổi"
-        open={overrideModalVisible}
-        onOk={handleSaveOverride}
-        onCancel={() => setOverrideModalVisible(false)}
-        confirmLoading={overrideSubmitting}
-        okText="Lưu điều chỉnh"
-        cancelText="Hủy"
-        destroyOnHidden
-      >
-        <Form form={overrideForm} layout="vertical" className="mt-4">
-          <Form.Item
-            name="workDate"
-            label="Ngày áp dụng"
-            rules={[{ required: true, message: 'Vui lòng chọn ngày áp dụng' }]}
-          >
-            <Input type="date" />
-          </Form.Item>
-          <Form.Item
-            name="isWorkingDay"
-            label="Loại điều chỉnh"
-            rules={[{ required: true }]}
-          >
-            <Select
-              options={[
-                { value: true, label: 'Đi làm bù (tính là ngày làm việc)' },
-                { value: false, label: 'Nghỉ hoán đổi (miễn chấm công)' },
-              ]}
-            />
-          </Form.Item>
-          <Form.Item
-            name="reason"
-            label="Lý do / Căn cứ"
-            rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập lý do điều chỉnh' }]}
-          >
-            <Input.TextArea rows={2} maxLength={500} placeholder="VD: Làm bù Thứ 7 cho ngày nghỉ hoán đổi dịp lễ 30/4..." />
           </Form.Item>
         </Form>
       </Modal>
