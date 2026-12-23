@@ -1,4 +1,15 @@
 
+2026-12-24 ; Fix - Tận dụng `chat_conversations.focus_json` & `chatbot_action_jobs` cho hội thoại đa lượt, sửa `year` của `LeaveQueryTool` và giữ draft khi lỗi 4xx
+
+#### Mô tả:
+- `ConversationEntityMemory.java` & `UnifiedAgentOrchestrator.java`:
+  - Lưu `completedReadTools` và `precheckTargetDate` vào `TurnSnapshot` (persist xuống `chat_conversations.focus_json`) để lượt xác nhận tiếp nối (*"xác nhận"*, *"đồng ý"*) trong cùng hội thoại không bị reset về 0 và lặp vô tận; tự reset khi người dùng đổi sang ngày mục tiêu khác.
+  - Nạp bản ghi `ChatbotActionJob` gần nhất (trong 15 phút, gồm cả `FAILED` + `errorMessage`) vào ngữ cảnh hội thoại để Chatbot giải thích đúng nguyên nhân thật từ DB khi bấm thẻ thất bại (không suy diễn sai sang đơn cũ).
+- `PendingApiDraftStore.java` & `GenericApiActionExecutor.java`: chỉ xóa `draftId` khi API trả `2xx`; khi lỗi `4xx`, giữ draft và ghi `ChatbotActionJob(status="FAILED", errorMessage=...)` vào bảng `chatbot_action_jobs`.
+- `LeaveQueryTool.java`: bổ sung tham số `year` tường minh (ưu tiên `year` -> `startDate.getYear()` -> `today.getYear()`) và hỗ trợ trả `annualLeaveByYear` khi khoảng nghỉ vắt qua 2 năm.
+
+---
+
 2026-12-23 ; Fix - Đa dạng hóa kết quả `PolicySearchTool` (`TOP_K=5`, tối đa 2 chunk/văn bản) & trả `overriddenRules` từ Stack LIFO cho Chatbot
 
 #### Mô tả:

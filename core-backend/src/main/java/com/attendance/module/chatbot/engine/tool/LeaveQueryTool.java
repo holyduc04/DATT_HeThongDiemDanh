@@ -63,9 +63,13 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
                 "type", "integer",
                 "description", "ID chi nhánh (dùng khi cần thống kê đơn nghỉ phép của cả chi nhánh)."
         ));
+        props.put("year", Map.of(
+                "type", "integer",
+                "description", "Năm cần tra cứu quỹ phép (VD 2027 khi xin nghỉ tháng 1/2027). Bắt buộc truyền đúng năm của ngày nghỉ nếu khác năm hiện tại."
+        ));
         props.put("startDate", Map.of(
                 "type", "string",
-                "description", "Tùy chọn lọc đơn nghỉ từ ngày YYYY-MM-DD."
+                "description", "Tùy chọn lọc đơn nghỉ từ ngày YYYY-MM-DD (đồng thời xác định năm tính quỹ phép)."
         ));
         props.put("endDate", Map.of(
                 "type", "string",
@@ -95,7 +99,10 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
         LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
         LocalDate start = support.parseDate(args.get("startDate"), null);
         LocalDate end = support.parseDate(args.get("endDate"), start);
-        int year = start != null ? start.getYear() : today.getYear();
+        Integer explicitYear = support.parsePositiveInt(args.get("year"));
+        int year = (explicitYear != null && explicitYear >= 2000 && explicitYear <= 2100)
+                ? explicitYear
+                : (start != null ? start.getYear() : today.getYear());
 
         if (!self && userId == null && userName == null && (departmentId != null || branchId != null)) {
             return executeUnitLeaveStats(context, currentUser, departmentId, branchId, start, end);
@@ -155,6 +162,15 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
         out.put("user", support.buildUserBrief(target));
         out.put("year", year);
         if (availableDays != null) out.put("annualLeaveAvailableDays", availableDays);
+        if (annualLeaveService != null && start != null && end != null && start.getYear() != end.getYear()) {
+            Map<String, Double> byYear = new LinkedHashMap<>();
+            if (availableDays != null) byYear.put(String.valueOf(start.getYear()), availableDays);
+            try {
+                AnnualLeaveService.Balance endBal = annualLeaveService.balance(target.getId(), end.getYear());
+                if (endBal != null) byYear.put(String.valueOf(end.getYear()), (double) endBal.availableDays());
+            } catch (Exception ignored) { }
+            if (!byYear.isEmpty()) out.put("annualLeaveByYear", byYear);
+        }
         out.put("requests", reqList);
 
         String json = support.toJson(out);

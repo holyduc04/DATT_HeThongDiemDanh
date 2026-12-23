@@ -52,12 +52,26 @@ public class PendingApiDraftStore {
         return draft;
     }
 
-    public Optional<PendingApiDraft> consumeForUser(String draftId, Long userId) {
+    public Optional<PendingApiDraft> findForUser(String draftId, Long userId) {
         if (draftId == null || draftId.isBlank() || userId == null) {
             return Optional.empty();
         }
         PendingApiDraft existing = store.get(draftId.trim());
         if (existing == null || existing.isExpired(Instant.now()) || !userId.equals(existing.userId())) {
+            return Optional.empty();
+        }
+        return Optional.of(existing);
+    }
+
+    public void remove(String draftId) {
+        if (draftId != null && !draftId.isBlank()) {
+            store.remove(draftId.trim());
+        }
+    }
+
+    public Optional<PendingApiDraft> consumeForUser(String draftId, Long userId) {
+        Optional<PendingApiDraft> found = findForUser(draftId, userId);
+        if (found.isEmpty()) {
             return Optional.empty();
         }
         PendingApiDraft removed = store.remove(draftId.trim());

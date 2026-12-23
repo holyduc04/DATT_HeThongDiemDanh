@@ -70,6 +70,9 @@ public class UnifiedAgentOrchestrator {
     private ConversationEntityMemory conversationEntityMemory;
 
     @Autowired(required = false)
+    private com.attendance.module.chatbot.repository.ChatbotActionJobRepository chatbotActionJobRepository;
+
+    @Autowired(required = false)
     private PolicyEmbeddingService policyEmbeddingService;
 
     @Autowired(required = false)
@@ -172,6 +175,17 @@ public class UnifiedAgentOrchestrator {
         boolean encounteredModelError = false;
         List<ToolCall> allExecutedCalls = new ArrayList<>();
         Set<String> completedReadTools = new HashSet<>();
+        String trackedTargetDate = null;
+        if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
+            var snapOpt = conversationEntityMemory.getSnapshot(currentUser.getId());
+            if (snapOpt.isPresent()) {
+                var snap = snapOpt.get();
+                if (snap.completedReadTools() != null) {
+                    completedReadTools.addAll(snap.completedReadTools());
+                }
+                trackedTargetDate = snap.precheckTargetDate();
+            }
+        }
         Set<String> availableToolNames = new HashSet<>();
         for (ToolSpec spec : toolSpecs) {
             if (spec != null && spec.name() != null) {
@@ -252,6 +266,14 @@ public class UnifiedAgentOrchestrator {
                 ToolCall call = calls.get(i);
                 String result = results.get(i);
                 if (result != null && !result.startsWith("PLAN_GUARD:") && !result.startsWith("PERMISSION_DENIED:")) {
+                    String callDate = extractTargetDateArg(call);
+                    if (callDate != null && trackedTargetDate != null && !callDate.equals(trackedTargetDate)) {
+                        // Người dùng đổi sang ngày mục tiêu mới -> reset trạng thái precheck cũ
+                        completedReadTools.clear();
+                    }
+                    if (callDate != null) {
+                        trackedTargetDate = callDate;
+                    }
                     completedReadTools.add(call.name());
                 }
                 lastToolSummary = result;
@@ -259,6 +281,9 @@ public class UnifiedAgentOrchestrator {
                         step, call.name(), call.arguments(),
                         result != null && result.length() > 240 ? result.substring(0, 240) + "..." : result);
                 messages.add(AgentMessage.toolResult(call.id(), call.name(), result));
+            }
+            if (conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
+                conversationEntityMemory.recordPrecheckState(currentUser.getId(), completedReadTools, trackedTargetDate);
             }
 
             // Chốt Zero-Oracle cứng: nếu toàn bộ lượt gọi bị chặn phân quyền -> trả thẳng câu từ chối chuẩn
@@ -341,50 +366,74 @@ public class UnifiedAgentOrchestrator {
             return null;
         }
         return "PLAN_GUARD: Trước khi đề xuất tạo/hủy đơn [" + opId + "], bạn BẮT BUỘC phải gọi các Read Tool "
-                + missing + " để kiểm tra dữ liệu thật trong DB (lịch phân ca, ngày nghỉ tuần/ngày lễ, quỹ phép, đơn đang chờ hoặc kỳ công/lương). "
-                + "Hãy gọi ngay " + missing + " trước; nếu ngày yêu cầu là ngày nghỉ/không có ca hoặc không đủ điều kiện thì giải thích trực tiếp cho người dùng, KHÔNG tạo thẻ xác nhận.";
+                + missing + " (nhớ truyền đúng startDate và year của ngày nghỉ) để kiểm tra dữ liệu thật trong DB. "
+                + "Sau khi nhận kết quả: nếu ngày yêu cầu là ngày nghỉ/không hợp lệ thì giải thích trực tiếp; "
+                + "nếu hợp lệ VÀ người dùng đã xác nhận/đồng ý ở lịch sử hội thoại thì GỌI NGAY `propose_api_action` ở bước tiếp theo để tạo thẻ, KHÔNG hỏi xác nhận lặp lại.";
+    }
+
+    private static String extractTargetDateArg(ToolCall call) {
+        if (call == null || call.arguments() == null) return null;
+        Object sd = call.arguments().get("startDate");
+        if (sd != null && !String.valueOf(sd).isBlank()) return String.valueOf(sd).trim();
+        Object payloadObj = call.arguments().get("payload");
+        if (payloadObj instanceof Map<?, ?> map && map.get("startDate") != null) {
+            String v = String.valueOf(map.get("startDate")).trim();
+            if (!v.isBlank()) return v;
+        }
+        return null;
     }
 
     private String buildEntityContextSummary(Long userId) {
-        var snapOpt = conversationEntityMemory.getSnapshot(userId);
-        if (snapOpt.isEmpty() || snapOpt.get().contextGraph() == null) {
-            return "";
-        }
-        ConversationContextGraph graph = snapOpt.get().contextGraph();
-        Map<String, ConversationContextGraph.EntityNode> allNodes = graph.getNodes();
-        if (allNodes.isEmpty()) {
-            return "";
-        }
-        Map<String, List<ConversationContextGraph.ContextEdge>> outgoing = new HashMap<>();
-        for (ConversationContextGraph.ContextEdge edge : graph.getEdges().values()) {
-            if (edge != null && edge.fromKey() != null && edge.toKey() != null) {
-                outgoing.computeIfAbsent(edge.fromKey(), k -> new ArrayList<>()).add(edge);
+        StringBuilder sb = new StringBuilder();
+        var snapOpt = conversationEntityMemory != null ? conversationEntityMemory.getSnapshot(userId) : Optional.<ConversationEntityMemory.TurnSnapshot>empty();
+        if (snapOpt.isPresent() && snapOpt.get().contextGraph() != null) {
+            ConversationContextGraph graph = snapOpt.get().contextGraph();
+            Map<String, ConversationContextGraph.EntityNode> allNodes = graph.getNodes();
+            if (!allNodes.isEmpty()) {
+                Map<String, List<ConversationContextGraph.ContextEdge>> outgoing = new HashMap<>();
+                for (ConversationContextGraph.ContextEdge edge : graph.getEdges().values()) {
+                    if (edge != null && edge.fromKey() != null && edge.toKey() != null) {
+                        outgoing.computeIfAbsent(edge.fromKey(), k -> new ArrayList<>()).add(edge);
+                    }
+                }
+                allNodes.values().stream()
+                        .filter(n -> n != null && n.ref() != null && n.ref().id() != null)
+                        .sorted(Comparator.comparingInt(ConversationContextGraph.EntityNode::lastTurnIndex).reversed())
+                        .limit(12)
+                        .forEach(n -> {
+                            String key = ConversationContextGraph.nodeKey(n.ref());
+                            sb.append(String.format("- %s#%d (%s)", n.ref().type(), n.ref().id(), n.ref().displayName()));
+                            List<ConversationContextGraph.ContextEdge> rels = outgoing.getOrDefault(key, List.of());
+                            if (!rels.isEmpty()) {
+                                List<String> parts = new ArrayList<>();
+                                for (ConversationContextGraph.ContextEdge e : rels) {
+                                    ConversationContextGraph.EntityNode target = allNodes.get(e.toKey());
+                                    if (target != null && target.ref() != null && target.ref().id() != null) {
+                                        parts.add(String.format("%s -> %s#%d (%s)",
+                                                e.role(), target.ref().type(), target.ref().id(), target.ref().displayName()));
+                                    }
+                                }
+                                if (!parts.isEmpty()) {
+                                    sb.append(" [").append(String.join(", ", parts)).append("]");
+                                }
+                            }
+                            sb.append("\n");
+                        });
             }
         }
-        StringBuilder sb = new StringBuilder();
-        allNodes.values().stream()
-                .filter(n -> n != null && n.ref() != null && n.ref().id() != null)
-                .sorted(Comparator.comparingInt(ConversationContextGraph.EntityNode::lastTurnIndex).reversed())
-                .limit(12)
-                .forEach(n -> {
-                    String key = ConversationContextGraph.nodeKey(n.ref());
-                    sb.append(String.format("- %s#%d (%s)", n.ref().type(), n.ref().id(), n.ref().displayName()));
-                    List<ConversationContextGraph.ContextEdge> rels = outgoing.getOrDefault(key, List.of());
-                    if (!rels.isEmpty()) {
-                        List<String> parts = new ArrayList<>();
-                        for (ConversationContextGraph.ContextEdge e : rels) {
-                            ConversationContextGraph.EntityNode target = allNodes.get(e.toKey());
-                            if (target != null && target.ref() != null && target.ref().id() != null) {
-                                parts.add(String.format("%s -> %s#%d (%s)",
-                                        e.role(), target.ref().type(), target.ref().id(), target.ref().displayName()));
-                            }
-                        }
-                        if (!parts.isEmpty()) {
-                            sb.append(" [").append(String.join(", ", parts)).append("]");
-                        }
+        if (chatbotActionJobRepository != null && userId != null) {
+            try {
+                chatbotActionJobRepository.findFirstByUserIdOrderByCreatedAtDesc(userId).ifPresent(job -> {
+                    if (job.getCreatedAt() != null
+                            && job.getCreatedAt().toInstant().isAfter(java.time.Instant.now().minusSeconds(900))) {
+                        String statusLabel = "FAILED".equalsIgnoreCase(job.getStatus()) ? "THẤT BẠI" : "THÀNH CÔNG";
+                        sb.append(String.format("- Kết quả thực thi thẻ gần nhất (%s): %s — %s%n",
+                                job.getActionType(), statusLabel,
+                                job.getErrorMessage() != null ? job.getErrorMessage() : ""));
                     }
-                    sb.append("\n");
                 });
+            } catch (Exception ignored) { }
+        }
         return sb.toString().trim();
     }
 

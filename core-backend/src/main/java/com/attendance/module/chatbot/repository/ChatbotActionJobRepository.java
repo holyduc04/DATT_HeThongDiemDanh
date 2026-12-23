@@ -15,5 +15,7 @@ public interface ChatbotActionJobRepository extends JpaRepository<ChatbotActionJ
 
     List<ChatbotActionJob> findByUserIdAndStatus(Long userId, String status);
 
+    Optional<ChatbotActionJob> findFirstByUserIdOrderByCreatedAtDesc(Long userId);
+
     List<ChatbotActionJob> findByStatusAndNextRetryAtLessThanEqual(String status, Timestamp time);
 }

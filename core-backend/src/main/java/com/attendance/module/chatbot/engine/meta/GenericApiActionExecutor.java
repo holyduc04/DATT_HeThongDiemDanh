@@ -44,7 +44,7 @@ public class GenericApiActionExecutor {
         if (currentUser == null || currentUser.getId() == null) {
             throw new AppException(ErrorCode.UNAUTHENTICATED);
         }
-        PendingApiDraftStore.PendingApiDraft draft = draftStore.consumeForUser(draftId, currentUser.getId())
+        PendingApiDraftStore.PendingApiDraft draft = draftStore.findForUser(draftId, currentUser.getId())
                 .orElseThrow(() -> new AppException(
                         ErrorCode.RESOURCE_NOT_FOUND,
                         "Bản đề xuất không tồn tại, đã được thực thi hoặc đã hết hạn. Vui lòng yêu cầu trợ lý chuẩn bị lại."));
@@ -81,9 +81,12 @@ public class GenericApiActionExecutor {
 
         try {
             ResponseEntity<String> resp = restTemplate.exchange(url, method, entity, String.class);
+            // Chỉ xóa draft khi API thực sự thành công 2xx
+            draftStore.remove(draftId);
             String successMsg = extractMessage(resp.getBody(), "Đã thực hiện thành công: " + draft.title());
             Timestamp now = Timestamp.from(Instant.now());
             ChatbotActionJob job = ChatbotActionJob.builder()
+                    .trackingId(java.util.UUID.randomUUID().toString())
                     .userId(currentUser.getId())
                     .actionType(draft.operationId())
                     .payload(payloadJson)
@@ -100,6 +103,20 @@ public class GenericApiActionExecutor {
             String errMsg = extractMessage(httpEx.getResponseBodyAsString(), "Yêu cầu chưa thể thực hiện (" + httpEx.getStatusCode().value() + ").");
             log.warn("[META_API_EXECUTOR] Failed {} {} for userId={} -> HTTP {}: {}",
                     draft.httpMethod(), draft.resolvedPath(), currentUser.getId(), httpEx.getStatusCode().value(), errMsg);
+            try {
+                Timestamp now = Timestamp.from(Instant.now());
+                jobRepository.save(ChatbotActionJob.builder()
+                        .trackingId(java.util.UUID.randomUUID().toString())
+                        .userId(currentUser.getId())
+                        .actionType(draft.operationId())
+                        .payload(payloadJson)
+                        .status("FAILED")
+                        .errorMessage(errMsg)
+                        .retryCount(0)
+                        .createdAt(now)
+                        .updatedAt(now)
+                        .build());
+            } catch (Exception ignored) { }
             throw new AppException(ErrorCode.VALIDATION_FAILED, errMsg);
         } catch (Exception ex) {
             log.error("[META_API_EXECUTOR] Unexpected error calling {} {}: {}", draft.httpMethod(), draft.resolvedPath(), ex.getMessage(), ex);
