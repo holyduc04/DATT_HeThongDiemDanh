@@ -1,4 +1,11 @@
 
+2026-12-23 ; Chore - Chuyển cấu hình `docker-compose.yml` sang dùng thẳng OpenAI cho Chatbot và Local ONNX cho Embedding (bỏ gọi Gemini)
+
+#### Mô tả:
+- `docker-compose.yml`: đặt mặc định `CHATBOT_CHAT_PROVIDER: ${CHATBOT_CHAT_PROVIDER:-openai}`, `AI_EMBEDDING_PROVIDER: ${AI_EMBEDDING_PROVIDER:-local}` và bỏ truyền `GEMINI_API_KEY` vào container `backend` để tránh độ trễ 4–5s do gọi `gemini-flash-lite-latest` bị 503.
+
+---
+
 2026-12-23 ; Docs & Architecture - Cập nhật kiến trúc `WorkdayResolutionCoordinator` & `work_schedule_mode` (`V123`) trong `memory/`
 
 #### Mô tả:
