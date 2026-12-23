@@ -261,6 +261,16 @@ public class UnifiedAgentOrchestrator {
             allExecutedCalls.addAll(calls);
             messages.add(AgentMessage.assistantToolCalls(calls));
 
+            // Nếu LLM nhảy thẳng sang propose_api_action (hoặc bất kỳ tool nào) cho 1 ngày KHÁC precheckTargetDate cũ -> xóa precheck cũ TRƯỚC khi kiểm tra PLAN_GUARD
+            for (ToolCall call : calls) {
+                String callDate = extractTargetDateArg(call);
+                if (callDate != null && trackedTargetDate != null && !callDate.equals(trackedTargetDate)) {
+                    completedReadTools.clear();
+                    trackedTargetDate = callDate;
+                    break;
+                }
+            }
+
             List<String> results = executeCalls(calls, toolCtx, completedReadTools, availableToolNames);
             for (int i = 0; i < calls.size(); i++) {
                 ToolCall call = calls.get(i);

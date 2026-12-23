@@ -7,6 +7,7 @@
   - Nạp bản ghi `ChatbotActionJob` gần nhất (trong 15 phút, gồm cả `FAILED` + `errorMessage`) vào ngữ cảnh hội thoại để Chatbot giải thích đúng nguyên nhân thật từ DB khi bấm thẻ thất bại (không suy diễn sai sang đơn cũ).
 - `PendingApiDraftStore.java` & `GenericApiActionExecutor.java`: chỉ xóa `draftId` khi API trả `2xx`; khi lỗi `4xx`, giữ draft và ghi `ChatbotActionJob(status="FAILED", errorMessage=...)` vào bảng `chatbot_action_jobs`.
 - `LeaveQueryTool.java`: bổ sung tham số `year` tường minh (ưu tiên `year` -> `startDate.getYear()` -> `today.getYear()`) và hỗ trợ trả `annualLeaveByYear` khi khoảng nghỉ vắt qua 2 năm.
+- **Vá lỗ hổng `PLAN_GUARD` khi đổi ngày & Kiểm thử:** bổ sung chốt so khớp `targetDate` **trước** khi gọi `PLAN_GUARD` trong `UnifiedAgentOrchestrator.java` (chặn trường hợp LLM nhảy thẳng sang `propose_api_action` cho ngày mới bằng precheck cũ); tạo mới `ChatbotMultiTurnActionFlowTest.java` (**16 test**) và mở rộng `ConversationEntityMemoryTest.java` (**6 test**); chạy 4 suite đạt **28/28 PASS (`BUILD SUCCESS`)**.
 
 ---
 
