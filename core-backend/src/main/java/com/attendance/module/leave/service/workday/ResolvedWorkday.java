@@ -27,8 +27,30 @@ public record ResolvedWorkday(
         EffectiveDayRule rule,
         List<UserShiftSchedule> assignedSchedules,
         Shift primaryShift,
-        boolean hasApprovedLeave
+        boolean hasApprovedLeave,
+        List<String> overriddenRules
 ) {
+    public ResolvedWorkday(
+            LocalDate date,
+            DayState dayState,
+            WorkScheduleMode workScheduleMode,
+            boolean isDayOff,
+            boolean isWorkingDay,
+            boolean isPublicHoliday,
+            boolean hasExceptionOverride,
+            boolean countsInNominalWorkdays,
+            String displayLabel,
+            String ruleTitle,
+            String note,
+            EffectiveDayRule rule,
+            List<UserShiftSchedule> assignedSchedules,
+            Shift primaryShift,
+            boolean hasApprovedLeave
+    ) {
+        this(date, dayState, workScheduleMode, isDayOff, isWorkingDay, isPublicHoliday,
+                hasExceptionOverride, countsInNominalWorkdays, displayLabel, ruleTitle, note,
+                rule, assignedSchedules, primaryShift, hasApprovedLeave, List.of());
+    }
     public String apiStatus() {
         return dayState.apiStatus();
     }

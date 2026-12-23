@@ -178,6 +178,7 @@ class WorkdayResolutionCoordinatorTest {
         assertThat(week.get(5).dayState()).isEqualTo(DayState.ADJUSTED_OFF);
         assertThat(week.get(5).isDayOff()).isTrue();
         assertThat(week.get(5).ruleTitle()).isEqualTo("Hủy lịch làm T7");
+        assertThat(week.get(5).overriddenRules()).containsExactly("Đi làm T7 (Đi làm)");
         assertThat(week.get(6).dayState()).isEqualTo(DayState.WEEKLY_REST);
     }
 

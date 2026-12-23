@@ -568,6 +568,31 @@ public class EffectiveDayRuleService {
     }
 
     /**
+     * Trả về danh sách mô tả ngắn gọn các tầng ngoại lệ cũ hơn đã bị đỉnh Stack đè lên tại ngày {@code date}
+     * (để Chatbot và lịch sử giải thích rõ vì sao quy tắc cũ không còn hiệu lực).
+     */
+    public List<String> resolveOverriddenRuleSummaries(User user, LocalDate date, Shift shift) {
+        Long branchId = (user != null && user.getBranch() != null) ? user.getBranch().getId() : null;
+        Long departmentId = (user != null && user.getDepartmentEntity() != null) ? user.getDepartmentEntity().getId() : null;
+        Long shiftId = shift != null ? shift.getId() : null;
+        List<CalendarException> stack = exceptionStackResolver.resolveStack(
+                loadAllExceptions(), date, branchId, departmentId, shiftId);
+        if (stack.size() <= 1) {
+            return List.of();
+        }
+        java.util.LinkedHashSet<String> summaries = new java.util.LinkedHashSet<>();
+        for (int i = 1; i < stack.size(); i++) {
+            CalendarException lower = stack.get(i);
+            String title = (lower.getTitle() != null && !lower.getTitle().isBlank())
+                    ? lower.getTitle().trim()
+                    : "Quy tắc #" + lower.getId();
+            String modeText = Boolean.TRUE.equals(lower.getIsWorkingDay()) ? "Đi làm" : "Nghỉ / Ngừng việc";
+            summaries.add(title + " (" + modeText + ")");
+        }
+        return List.copyOf(summaries);
+    }
+
+    /**
      * Ủy quyền hoàn toàn cho {@link ExceptionStackResolver} (Overlay Stack LIFO thuần).
      */
     private CalendarException findWinningException(

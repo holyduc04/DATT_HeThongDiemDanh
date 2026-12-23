@@ -37,7 +37,8 @@ public class PolicySearchTool implements ChatbotTool {
     public static final double SOFT_FALLBACK_THRESHOLD = 0.38;
     public static final String CANDIDATE_MATCHES_HEADER =
             "[CANDIDATE_MATCHES — Chỉ dùng nếu liên quan trực tiếp đến câu hỏi; nếu khác chủ đề hãy trả lời rõ hệ thống chưa có quy định.]";
-    private static final int TOP_K = 3;
+    public static final int TOP_K = 5;
+    private static final int MAX_CHUNKS_PER_POLICY = 2;
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     @Autowired(required = false)
@@ -169,7 +170,15 @@ public class PolicySearchTool implements ChatbotTool {
 
         List<String> blocks = new ArrayList<>(chunks.size());
         List<ChatResponse.SourceItem> sources = new ArrayList<>(chunks.size());
+        Map<Long, Integer> chunksPerPolicy = new java.util.HashMap<>();
         for (PolicyEmbeddingService.ScoredChunk chunk : chunks) {
+            if (chunk.getPolicyId() != null) {
+                int used = chunksPerPolicy.getOrDefault(chunk.getPolicyId(), 0);
+                if (used >= MAX_CHUNKS_PER_POLICY) {
+                    continue;
+                }
+                chunksPerPolicy.put(chunk.getPolicyId(), used + 1);
+            }
             Policy policy = policyMap.get(chunk.getPolicyId());
             PolicyDocumentType docType = (policy != null && policy.getDocumentType() != null)
                     ? policy.getDocumentType()

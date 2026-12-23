@@ -112,6 +112,7 @@ public class WorkdayResolutionCoordinator {
             DayStateOutcome outcome = evaluateChain(ctx);
             String ruleTitle = ctx.ruleTitle();
             String note = buildNote(rule, primaryShift, ruleTitle);
+            List<String> overriddenRules = effectiveDayRuleService.resolveOverriddenRuleSummaries(user, cur, primaryShift);
 
             result.add(new ResolvedWorkday(
                     cur,
@@ -128,7 +129,8 @@ public class WorkdayResolutionCoordinator {
                     rule,
                     daySchedules,
                     primaryShift,
-                    ctx.hasApprovedLeave()
+                    ctx.hasApprovedLeave(),
+                    overriddenRules
             ));
             cur = cur.plusDays(1);
         }

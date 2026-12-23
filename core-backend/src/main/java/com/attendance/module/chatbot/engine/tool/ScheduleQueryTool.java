@@ -162,6 +162,9 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
                     dayRow.put("hasExceptionOverride", true);
                     if (resolved.ruleTitle() != null) dayRow.put("ruleTitle", resolved.ruleTitle());
                 }
+                if (resolved.overriddenRules() != null && !resolved.overriddenRules().isEmpty()) {
+                    dayRow.put("overriddenRules", resolved.overriddenRules());
+                }
                 if (resolved.note() != null) {
                     dayRow.put("note", resolved.note());
                 }

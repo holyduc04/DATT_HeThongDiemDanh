@@ -1,4 +1,12 @@
 
+2026-12-23 ; Fix - Đa dạng hóa kết quả `PolicySearchTool` (`TOP_K=5`, tối đa 2 chunk/văn bản) & trả `overriddenRules` từ Stack LIFO cho Chatbot
+
+#### Mô tả:
+- `PolicySearchTool.java`: nâng `TOP_K` từ `3` lên `5` và giới hạn tối đa `2 chunk / văn bản` để 1 thông báo dài không chiếm hết Top-K đẩy thông báo mới (kèm lịch sử thay thế `supersedesHistory`) ra ngoài.
+- `ExceptionStackResolver.java`, `EffectiveDayRuleService.java`, `ResolvedWorkday.java`, `WorkdayResolutionCoordinator.java`, `ScheduleQueryTool.java`: bổ sung `resolveStack(...)` và trả `overriddenRules` (các tầng ngoại lệ cũ bị đỉnh Stack đè) trong JSON `query_schedule` giúp Chatbot giải thích rõ mạch thay thế/hủy bỏ khi nhân viên hỏi lại về thông báo cũ.
+
+---
+
 2026-12-23 ; Feat & Refactor - Bộ Điều Phối Trung Tâm `WorkdayResolutionCoordinator` (Facade + Chain of Responsibility + Stack LIFO) & `V123` (`work_schedule_mode`)
 
 #### Mô tả:

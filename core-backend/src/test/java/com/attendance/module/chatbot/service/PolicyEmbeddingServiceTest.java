@@ -190,9 +190,9 @@ class PolicyEmbeddingServiceTest {
         User user = User.builder().id(1L).fullName("Nhân viên A").role("ROLE_EMPLOYEE").build();
 
         // Case 1: Tầng 1 (0.55) rỗng -> rơi xuống Tầng 2 (0.38) -> bắt buộc có header [CANDIDATE_MATCHES ...]
-        when(mockEmbedding.searchRelevantChunks(eq("thời gian ân hạn đầu ca là bao nhiêu"), eq(Set.of(35L)), eq(3), eq(0.55)))
+        when(mockEmbedding.searchRelevantChunks(eq("thời gian ân hạn đầu ca là bao nhiêu"), eq(Set.of(35L)), eq(PolicySearchTool.TOP_K), eq(0.55)))
                 .thenReturn(Collections.emptyList());
-        when(mockEmbedding.searchRelevantChunks(eq("thời gian ân hạn đầu ca là bao nhiêu"), eq(Set.of(35L)), eq(3), eq(0.38)))
+        when(mockEmbedding.searchRelevantChunks(eq("thời gian ân hạn đầu ca là bao nhiêu"), eq(Set.of(35L)), eq(PolicySearchTool.TOP_K), eq(0.38)))
                 .thenReturn(List.of(chunk));
 
         ToolExecutionContext ctxTier2 = new ToolExecutionContext(user, java.time.LocalDate.now(), Set.of(35L), null);
@@ -204,10 +204,10 @@ class PolicyEmbeddingServiceTest {
                 "Kết quả Tầng 2 chưa qua LLM Judge không được ghi vào policyChunkBlocks fallback");
         assertTrue(ctxTier2.getCollectedSources().isEmpty(),
                 "Kết quả Tầng 2 chưa qua LLM Judge không được gắn source trích dẫn trước khi Judge duyệt");
-        verify(mockEmbedding).searchRelevantChunks("thời gian ân hạn đầu ca là bao nhiêu", Set.of(35L), 3, 0.38);
+        verify(mockEmbedding).searchRelevantChunks("thời gian ân hạn đầu ca là bao nhiêu", Set.of(35L), PolicySearchTool.TOP_K, 0.38);
 
         // Case 2: Tầng 1 (0.55) có kết quả -> trả trực tiếp KHÔNG có header cảnh báo và KHÔNG gọi Tầng 2
-        when(mockEmbedding.searchRelevantChunks(eq("đi muộn quá bao nhiêu phút thì bị phạt"), eq(Set.of(35L)), eq(3), eq(0.55)))
+        when(mockEmbedding.searchRelevantChunks(eq("đi muộn quá bao nhiêu phút thì bị phạt"), eq(Set.of(35L)), eq(PolicySearchTool.TOP_K), eq(0.55)))
                 .thenReturn(List.of(chunk));
 
         ToolExecutionContext ctxTier1 = new ToolExecutionContext(user, java.time.LocalDate.now(), Set.of(35L), null);
@@ -217,12 +217,12 @@ class PolicyEmbeddingServiceTest {
         assertTrue(tier1Output.contains("150.000 đồng"));
         assertEquals(1, ctxTier1.getPolicyChunkBlocks().size(), "Kết quả Tầng 1 (0.55) phải ghi vào policyChunkBlocks");
         assertEquals(1, ctxTier1.getCollectedSources().size(), "Kết quả Tầng 1 (0.55) phải ghi vào collectedSources");
-        verify(mockEmbedding, never()).searchRelevantChunks("đi muộn quá bao nhiêu phút thì bị phạt", Set.of(35L), 3, 0.38);
+        verify(mockEmbedding, never()).searchRelevantChunks("đi muộn quá bao nhiêu phút thì bị phạt", Set.of(35L), PolicySearchTool.TOP_K, 0.38);
 
         // Case 3: Cả Tầng 1 và Tầng 2 đều rỗng -> trả NO_POLICY_MATCH
-        when(mockEmbedding.searchRelevantChunks(eq("công ty có hỗ trợ gửi xe máy không"), eq(Set.of(35L)), eq(3), eq(0.55)))
+        when(mockEmbedding.searchRelevantChunks(eq("công ty có hỗ trợ gửi xe máy không"), eq(Set.of(35L)), eq(PolicySearchTool.TOP_K), eq(0.55)))
                 .thenReturn(Collections.emptyList());
-        when(mockEmbedding.searchRelevantChunks(eq("công ty có hỗ trợ gửi xe máy không"), eq(Set.of(35L)), eq(3), eq(0.38)))
+        when(mockEmbedding.searchRelevantChunks(eq("công ty có hỗ trợ gửi xe máy không"), eq(Set.of(35L)), eq(PolicySearchTool.TOP_K), eq(0.38)))
                 .thenReturn(Collections.emptyList());
 
         ToolExecutionContext ctxEmpty = new ToolExecutionContext(user, java.time.LocalDate.now(), Set.of(35L), null);
