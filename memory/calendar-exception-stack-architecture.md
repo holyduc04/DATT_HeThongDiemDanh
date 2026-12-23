@@ -6,10 +6,14 @@ Hệ thống hỗ trợ các quy tắc lịch tổ hợp theo phạm vi (chi nh�
 
 ## Decision/Rule
 
-1. **Một nguồn sự thật duy nhất (`EffectiveDayRuleService`):**
-   - Mọi module cần biết *"Ngày `D` của nhân sự `U` (ca `S`) là ngày gì, làm mấy giờ, có tính công chuẩn hay không, miễn trừ gì, nhãn hiển thị là gì?"* bắt buộc đọc qua `EffectiveDayRuleService` (`resolve(...)`, `describeUserDay(...)`, `evaluateShift(...)`, `countNominalWorkdaysInMonth(...)`).
+1. **Một Bộ Điều Phối Trung Tâm duy nhất (`WorkdayResolutionCoordinator` — Facade + Chain of Responsibility + Stack LIFO + Strategy):**
+   - Mọi module cần biết *"Ngày `D` của nhân sự `U` là trạng thái gì, làm mấy giờ, có tính công chuẩn hay không, miễn trừ gì?"* gọi qua **1 cổng duy nhất** `WorkdayResolutionCoordinator` (`resolveRange`, `resolveDay`, `countNominalWorkdays`) — không tự ghép dữ liệu rời rạc từ 4–5 repository.
+   - Phân loại trạng thái ngày chạy qua **Chain of Responsibility** (`List<DayStateRule>`, 8 rule độc lập theo `@Order`): `PublicHolidayRule` → `StopWorkExcusedRule` → `AdjustedOffRule` → `ApprovedLeaveRule` → `AssignedWorkdayRule` → `RotatingShiftOffRule` → `UnscheduledWorkdayRule` → `WeeklyRestRule`.
+   - Phân tách tường minh **Ngày nghỉ** vs **Ngày không phân ca** bằng `employment_profiles.work_schedule_mode` (`V123`):
+     - `STANDARD_FIXED` (mặc định): ngày làm việc thiếu ca là `UNSCHEDULED_WORKDAY` (`isDayOff = false`), **không bao giờ** đánh tráo thành ngày nghỉ.
+     - `ROTATING_ROSTER`: ngày không có ca trong kỳ đã phát hành lịch là `ROTATING_SHIFT_OFF` (`isDayOff = true`).
    - `WorkingDayService` chỉ làm cấu hình lịch nền mặc định (Thứ 2–Thứ 6), không tự phân loại ngày của nhân viên và không gán nhãn cứng *"Đi làm bù"* / *"Nghỉ hoán đổi"*.
-   - Ba chế độ đánh giá ca chạy qua GoF Strategy Pattern (`DayOffShiftStrategy`, `StopWorkShiftStrategy`, `WorkingDayShiftStrategy`).
+   - Ba chế độ đánh giá phút công/phạt/OT chạy qua **Strategy Pattern** (`DayOffShiftStrategy`, `StopWorkShiftStrategy`, `WorkingDayShiftStrategy`).
 
 2. **Mô hình chồng tầng Overlay Stack (LIFO) trên `calendar_exceptions`:**
    - **Đáy Stack:** lịch nền mặc định + ca phân công (`user_shift_schedules`).

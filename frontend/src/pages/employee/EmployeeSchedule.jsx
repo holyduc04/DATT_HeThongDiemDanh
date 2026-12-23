@@ -93,6 +93,8 @@ export const EmployeeSchedule = () => {
                 ? 'border-teal-200 bg-teal-50/60'
                 : status === 'APPROVED_LEAVE'
                 ? 'border-purple-200 bg-purple-50/60'
+                : status === 'UNSCHEDULED_WORKDAY'
+                ? 'border-orange-300 border-dashed bg-orange-50/50'
                 : (dayInfo?.hasExceptionOverride || dayInfo?.isMakeupWorkday) && !dayInfo?.isDayOff
                 ? 'border-amber-300 bg-amber-50/60'
                 : 'border-slate-200 bg-slate-50';
@@ -118,6 +120,15 @@ export const EmployeeSchedule = () => {
                 ) : status === 'APPROVED_LEAVE' ? (
                   <div className="rounded-lg border border-purple-200 bg-white p-2 text-xs font-semibold text-purple-700">
                     Nghỉ phép đã duyệt
+                  </div>
+                ) : status === 'UNSCHEDULED_WORKDAY' ? (
+                  <div className="rounded-lg border border-orange-200 bg-white p-2 text-xs font-semibold text-orange-700">
+                    <div>{dayInfo.label || 'Ngày làm việc (chưa phân ca)'}</div>
+                    {dayInfo.note && <div className="mt-1 font-normal text-slate-600">{dayInfo.note}</div>}
+                  </div>
+                ) : status === 'ROTATING_SHIFT_OFF' ? (
+                  <div className="rounded-lg border border-slate-200 bg-white p-2 text-xs font-semibold text-slate-600">
+                    <div>Nghỉ theo lịch ca xoay</div>
                   </div>
                 ) : shifts.length > 0 ? (
                   <div className="space-y-1.5">

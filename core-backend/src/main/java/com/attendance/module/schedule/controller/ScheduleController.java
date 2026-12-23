@@ -45,13 +45,10 @@ public class ScheduleController {
     private final com.attendance.module.schedule.service.DepartmentScheduleService departmentScheduleService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.attendance.module.leave.service.WorkingDayService workingDayService;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.leave.service.EffectiveDayRuleService effectiveDayRuleService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.attendance.module.leave.repository.LeaveRequestDayRepository leaveRequestDayRepository;
+    private com.attendance.module.leave.service.workday.WorkdayResolutionCoordinator workdayResolutionCoordinator;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.leave.repository.EmployeeRequestRepository employeeRequestRepository;
@@ -64,23 +61,10 @@ public class ScheduleController {
         Long userId = currentUser.getId();
         java.time.LocalDate start = startDate;
         java.time.LocalDate end = endDate.isBefore(start) ? start : endDate;
+        if (end.isAfter(start.plusDays(61))) {
+            end = start.plusDays(61);
+        }
 
-        List<UserShiftSchedule> assigned = scheduleRepository.findByUserIdAndScheduleDateBetween(
-                userId, Date.valueOf(start), Date.valueOf(end));
-        java.util.Map<java.time.LocalDate, List<UserShiftSchedule>> byDate = new java.util.HashMap<>();
-        if (assigned != null) {
-            for (UserShiftSchedule s : assigned) {
-                if (s.getScheduleDate() != null) {
-                    byDate.computeIfAbsent(s.getScheduleDate().toLocalDate(), k -> new java.util.ArrayList<>()).add(s);
-                }
-            }
-        }
-        boolean hasRosterInPeriod = !byDate.isEmpty();
-        Set<java.time.LocalDate> approvedLeaves = new java.util.HashSet<>();
-        if (leaveRequestDayRepository != null) {
-            List<java.time.LocalDate> dates = leaveRequestDayRepository.findApprovedLeaveDatesForUserBetween(userId, start, end);
-            if (dates != null) approvedLeaves.addAll(dates);
-        }
         java.util.Map<java.time.LocalDate, List<com.attendance.module.leave.model.EmployeeRequest>> otByDate = new java.util.HashMap<>();
         if (employeeRequestRepository != null) {
             List<com.attendance.module.leave.model.EmployeeRequest> approvedOts = employeeRequestRepository
@@ -99,15 +83,15 @@ public class ScheduleController {
             }
         }
 
-        List<java.util.Map<String, Object>> days = new java.util.ArrayList<>();
-        java.time.LocalDate cur = start;
-        int guard = 0;
         java.time.format.DateTimeFormatter hmFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
-        while (!cur.isAfter(end) && guard++ < 62) {
-            List<UserShiftSchedule> dayList = byDate.getOrDefault(cur, List.of());
+        List<com.attendance.module.leave.service.workday.ResolvedWorkday> resolvedDays =
+                workdayResolutionCoordinator.resolveRange(currentUser, start, end);
+        List<java.util.Map<String, Object>> days = new java.util.ArrayList<>(resolvedDays.size());
+        for (var resolved : resolvedDays) {
+            java.time.LocalDate cur = resolved.date();
             List<java.util.Map<String, Object>> shifts = new java.util.ArrayList<>();
             java.util.Set<Long> includedShiftIds = new java.util.HashSet<>();
-            for (UserShiftSchedule s : dayList) {
+            for (UserShiftSchedule s : resolved.assignedSchedules()) {
                 if (s.getShift() != null) {
                     includedShiftIds.add(s.getShift().getId());
                     java.util.Map<String, Object> sh = new java.util.LinkedHashMap<>();
@@ -156,39 +140,33 @@ public class ScheduleController {
                 shifts.add(sh);
             }
 
+            var rule = resolved.rule();
             java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
             row.put("date", cur.toString());
-            if (effectiveDayRuleService != null) {
-                Shift primaryShift = !dayList.isEmpty() ? dayList.get(0).getShift() : null;
-                var view = effectiveDayRuleService.describeUserDay(
-                        currentUser, cur, primaryShift, !dayList.isEmpty(), hasRosterInPeriod, approvedLeaves.contains(cur));
-                var rule = view.rule();
-                row.put("dayStatus", view.dayStatus());
-                row.put("isDayOff", view.isDayOff());
-                row.put("isPublicHoliday", view.isPublicHoliday());
-                row.put("hasExceptionOverride", view.hasExceptionOverride());
-                row.put("label", view.label());
-                row.put("ruleTitle", view.ruleTitle());
-                row.put("note", view.note());
-                if (rule.effectiveStart() != null) {
-                    row.put("effectiveStartTime", rule.effectiveStart().format(hmFmt));
-                }
-                if (rule.effectiveEnd() != null) {
-                    row.put("effectiveEndTime", rule.effectiveEnd().format(hmFmt));
-                }
+            row.put("dayStatus", resolved.apiStatus());
+            row.put("dayState", resolved.dayState().name());
+            row.put("workScheduleMode", resolved.workScheduleMode().name());
+            row.put("isDayOff", resolved.isDayOff());
+            row.put("isPublicHoliday", resolved.isPublicHoliday());
+            row.put("hasExceptionOverride", resolved.hasExceptionOverride());
+            row.put("label", resolved.displayLabel());
+            row.put("ruleTitle", resolved.ruleTitle());
+            row.put("note", resolved.note());
+            if (rule != null && rule.effectiveStart() != null) {
+                row.put("effectiveStartTime", rule.effectiveStart().format(hmFmt));
+            }
+            if (rule != null && rule.effectiveEnd() != null) {
+                row.put("effectiveEndTime", rule.effectiveEnd().format(hmFmt));
+            }
+            if (rule != null) {
                 row.put("excusePayRate", rule.excusePayRate());
                 row.put("countsInNominalWorkdays", rule.countsInNominalWorkdays());
                 row.put("allowRemoteWithoutGps", rule.allowRemoteWithoutGps());
                 row.put("waiveLate", rule.waiveLate());
                 row.put("waiveEarlyLeave", rule.waiveEarlyLeave());
-            } else {
-                row.put("dayStatus", shifts.isEmpty() ? "WEEKLY_REST" : "ASSIGNED_WORKDAY");
-                row.put("isDayOff", shifts.isEmpty());
-                row.put("label", shifts.isEmpty() ? "Ngày nghỉ" : "Ngày làm việc");
             }
             row.put("shifts", shifts);
             days.add(row);
-            cur = cur.plusDays(1);
         }
         return ApiResponse.success(days);
     }

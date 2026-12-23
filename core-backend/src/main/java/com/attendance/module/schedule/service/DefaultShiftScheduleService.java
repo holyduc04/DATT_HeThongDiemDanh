@@ -1,6 +1,8 @@
 package com.attendance.module.schedule.service;
 
 import com.attendance.enums.AccountStatus;
+import com.attendance.enums.WorkScheduleMode;
+import com.attendance.module.leave.service.EffectiveDayRuleService;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.leave.service.WorkingDayService;
@@ -44,6 +46,9 @@ public class DefaultShiftScheduleService {
     private final WorkingDayService workingDayService;
     private final EmploymentProfileRepository employmentProfileRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private EffectiveDayRuleService effectiveDayRuleService;
+
     private record DateRange(LocalDate from, LocalDate to) {}
 
     public Optional<Shift> resolveDefaultShift() {
@@ -63,7 +68,7 @@ public class DefaultShiftScheduleService {
             return 0;
         }
         User user = userRepository.findById(userId).orElse(null);
-        if (user == null || user.getStatus() == AccountStatus.INACTIVE) {
+        if (user == null || user.getStatus() == AccountStatus.INACTIVE || isRotatingRosterUser(userId)) {
             return 0;
         }
         DateRange range = clampToEmploymentPeriod(userId, fromDate, toDate);
@@ -94,9 +99,10 @@ public class DefaultShiftScheduleService {
         List<UserShiftSchedule> toCreate = new ArrayList<>();
         LocalDate cur = range.from();
         while (!cur.isAfter(range.to())) {
-            if (!existingDates.contains(cur)
-                    && workingDayService.isWorkingDay(cur)
-                    && workingDayService.findActiveHoliday(cur).isEmpty()) {
+            boolean shouldAssignOnDate = effectiveDayRuleService != null
+                    ? effectiveDayRuleService.resolve(user, cur, defaultShift).isWorkingDay()
+                    : (workingDayService.isWorkingDay(cur) && workingDayService.findActiveHoliday(cur).isEmpty());
+            if (!existingDates.contains(cur) && shouldAssignOnDate) {
                 toCreate.add(UserShiftSchedule.builder()
                         .user(user)
                         .shift(defaultShift)
@@ -186,6 +192,15 @@ public class DefaultShiftScheduleService {
         }
     }
 
+    private boolean isRotatingRosterUser(Long userId) {
+        if (userId == null || employmentProfileRepository == null) {
+            return false;
+        }
+        return employmentProfileRepository.findByUserId(userId)
+                .map(EmploymentProfile::getWorkScheduleMode)
+                .orElse(WorkScheduleMode.STANDARD_FIXED) == WorkScheduleMode.ROTATING_ROSTER;
+    }
+
     private DateRange clampToEmploymentPeriod(Long userId, LocalDate fromDate, LocalDate toDate) {
         EmploymentProfile profile = employmentProfileRepository == null
                 ? null
@@ -219,10 +234,13 @@ public class DefaultShiftScheduleService {
         List<User> allUsers = userRepository.findAll();
         int totalCreated = 0;
         for (User user : allUsers) {
-            if (user.getId() == null || user.getStatus() == AccountStatus.INACTIVE) {
+            if (user.getId() == null || user.getStatus() == AccountStatus.INACTIVE || isRotatingRosterUser(user.getId())) {
                 continue;
             }
             if (clampToEmploymentPeriod(user.getId(), date, date) == null) {
+                continue;
+            }
+            if (effectiveDayRuleService != null && !effectiveDayRuleService.resolve(user, date, defaultShift).isWorkingDay()) {
                 continue;
             }
             List<UserShiftSchedule> existing = userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(

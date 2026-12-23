@@ -1,6 +1,7 @@
 package com.attendance.module.payroll.model;
 
 import com.attendance.enums.EmploymentStatus;
+import com.attendance.enums.WorkScheduleMode;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -35,6 +36,11 @@ public class EmploymentProfile {
     @Builder.Default
     @Enumerated(EnumType.STRING)
     private EmploymentStatus employmentStatus = EmploymentStatus.ACTIVE;
+
+    @Column(name = "work_schedule_mode", length = 24, nullable = false)
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    private WorkScheduleMode workScheduleMode = WorkScheduleMode.STANDARD_FIXED;
 
     @Column(name = "start_date", nullable = false)
     private LocalDate startDate;

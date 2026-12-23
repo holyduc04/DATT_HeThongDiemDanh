@@ -8,6 +8,7 @@ import com.attendance.module.leave.service.strategy.ShiftDayEvaluationContext;
 import com.attendance.module.leave.service.strategy.ShiftDayStrategy;
 import com.attendance.module.leave.service.strategy.StopWorkShiftStrategy;
 import com.attendance.module.leave.service.strategy.WorkingDayShiftStrategy;
+import com.attendance.module.leave.service.workday.ExceptionStackResolver;
 import com.attendance.module.schedule.model.Shift;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -43,6 +44,7 @@ public class EffectiveDayRuleService {
     private final CalendarExceptionRepository calendarExceptionRepository;
     private final WorkingDayService workingDayService;
     private final List<ShiftDayStrategy> shiftDayStrategies;
+    private final ExceptionStackResolver exceptionStackResolver = new ExceptionStackResolver();
 
     @Autowired
     public EffectiveDayRuleService(
@@ -566,12 +568,7 @@ public class EffectiveDayRuleService {
     }
 
     /**
-     * Chọn ngoại lệ chiến thắng theo mô hình <b>Overlay Stack (LIFO)</b>:
-     * <ol>
-     *   <li>Quyết định ban hành sau (đẩy vào Stack sau -> {@code stackHeight} lớn hơn) luôn nằm trên quyết định cũ.</li>
-     *   <li>Trong cùng một Thông báo/đợt ban hành (cùng {@code sourcePolicyId}), phạm vi hẹp hơn
-     *       ({@code Ca > Phòng ban > Chi nhánh > Toàn công ty}) nằm trên phạm vi rộng hơn.</li>
-     * </ol>
+     * Ủy quyền hoàn toàn cho {@link ExceptionStackResolver} (Overlay Stack LIFO thuần).
      */
     private CalendarException findWinningException(
             List<CalendarException> allExceptions,
@@ -580,30 +577,7 @@ public class EffectiveDayRuleService {
             Long departmentId,
             Long shiftId
     ) {
-        if (allExceptions == null || allExceptions.isEmpty() || date == null) {
-            return null;
-        }
-        List<CalendarException> matching = allExceptions.stream()
-                .filter(ex -> ex != null && ex.matchesDate(date) && ex.matchesScope(branchId, departmentId, shiftId))
-                .toList();
-        if (matching.isEmpty()) {
-            return null;
-        }
-        java.util.Map<Long, Long> policyStackHeight = new java.util.HashMap<>();
-        for (CalendarException ex : matching) {
-            if (ex.getSourcePolicyId() != null) {
-                long exId = ex.getId() != null ? ex.getId() : Long.MIN_VALUE;
-                policyStackHeight.merge(ex.getSourcePolicyId(), exId, Math::max);
-            }
-        }
-        return matching.stream()
-                .max(Comparator
-                        .comparingLong((CalendarException ex) -> ex.getSourcePolicyId() != null
-                                ? policyStackHeight.getOrDefault(ex.getSourcePolicyId(), Long.MIN_VALUE)
-                                : (ex.getId() != null ? ex.getId() : Long.MIN_VALUE))
-                        .thenComparingInt(CalendarException::specificityScore)
-                        .thenComparingLong(ex -> ex.getId() != null ? ex.getId() : Long.MIN_VALUE))
-                .orElse(null);
+        return exceptionStackResolver.resolveTop(allExceptions, date, branchId, departmentId, shiftId);
     }
 
     private long calculateShiftBaseMinutes(Shift shift) {

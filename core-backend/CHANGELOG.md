@@ -1,4 +1,18 @@
 
+2026-12-23 ; Feat & Refactor - Bộ Điều Phối Trung Tâm `WorkdayResolutionCoordinator` (Facade + Chain of Responsibility + Stack LIFO) & `V123` (`work_schedule_mode`)
+
+#### Mô tả:
+- Tạo migration `V123__add_work_schedule_mode_to_employment_profiles.sql` (MySQL 8 idempotent) và enum `WorkScheduleMode` (`STANDARD_FIXED` | `ROTATING_ROSTER`) trên `EmploymentProfile` để phân tách tuyệt đối **Ngày nghỉ theo ca xoay** vs **Ngày làm việc chưa phân ca**.
+- Tạo package `com.attendance.module.leave.service.workday` kết hợp 4 Design Pattern:
+  - **Facade:** `WorkdayResolutionCoordinator` (`resolveRange`, `resolveDay`, `countNominalWorkdays`) nạp batch ngữ cảnh 1 lần.
+  - **Stack Resolver:** `ExceptionStackResolver` tách riêng thuật toán Overlay Stack LIFO thuần túy (`EffectiveDayRuleService` ủy quyền trực tiếp).
+  - **Chain of Responsibility:** `DayStateRule` + 8 rule độc lập (`PublicHolidayRule`, `StopWorkExcusedRule`, `AdjustedOffRule`, `ApprovedLeaveRule`, `AssignedWorkdayRule`, `RotatingShiftOffRule`, `UnscheduledWorkdayRule`, `WeeklyRestRule`), triệt tiêu hoàn toàn chuỗi `if/else` phân loại ngày.
+  - **Strategy:** giữ nguyên `ShiftDayStrategy` cho tính phút công/phạt/OT.
+- Thu gọn toàn bộ caller (`ScheduleController`, `ScheduleQueryTool` cả `execute` lẫn `contribute`, `PayrollQueryTool`, `AnnualLeaveService`) đi qua 1 cổng duy nhất `WorkdayResolutionCoordinator`, đồng thời cập nhật `DefaultShiftScheduleService` (cả luồng tự sinh ca lẫn luồng bù ca từ `AnnouncementScheduleSyncService`) lọc bỏ `ROTATING_ROSTER` và bám đúng `EffectiveDayRuleService.resolve(user, date, shift)` theo phạm vi chi nhánh/phòng ban.
+- **Kiểm thử:** tạo mới `WorkdayResolutionCoordinatorTest.java` (10 test phủ `STANDARD_FIXED` vs `ROTATING_ROSTER`, kỳ chưa phát hành lịch, Pop Stack LIFO, ưu tiên cùng Thông báo bất kể thứ tự ID, cách ly 2 chiều đa chi nhánh, ưu tiên Chain trước đơn nghỉ phép, giờ hiệu lực/miễn GPS & `DefaultShiftScheduleService` lọc `ROTATING_ROSTER` + phạm vi chi nhánh).
+
+---
+
 2026-12-22 ; Refactor - Chuyển phân giải ngoại lệ `EffectiveDayRuleService` sang mô hình Overlay Stack (LIFO)
 
 #### Mô tả:

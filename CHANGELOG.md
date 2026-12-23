@@ -1,4 +1,11 @@
 
+2026-12-23 ; Docs & Architecture - Cập nhật kiến trúc `WorkdayResolutionCoordinator` & `work_schedule_mode` (`V123`) trong `memory/`
+
+#### Mô tả:
+- Cập nhật `memory/calendar-exception-stack-architecture.md` bổ sung Bộ Điều Phối Trung Tâm `WorkdayResolutionCoordinator` (Facade + Chain of Responsibility 8 `DayStateRule` + `ExceptionStackResolver` LIFO + Strategy) và ranh giới `STANDARD_FIXED` vs `ROTATING_ROSTER` (`V123`).
+
+---
+
 2026-12-22 ; Docs & Architecture - Chốt kiến trúc Overlay Stack (LIFO) & 1 nguồn sự thật `EffectiveDayRuleService` trong `memory/`
 
 #### Mô tả:

@@ -1,4 +1,11 @@
 
+2026-12-23 ; Feat - Hiển thị phân tách `UNSCHEDULED_WORKDAY` (*Ngày làm việc — chưa phân ca*) và `ROTATING_SHIFT_OFF` (*Nghỉ theo lịch ca xoay*) trên `EmployeeSchedule.jsx`
+
+#### Mô tả:
+- `frontend/src/pages/employee/EmployeeSchedule.jsx`: hiển thị riêng thẻ `UNSCHEDULED_WORKDAY` (viền nét đứt màu cam, không đánh tráo thành ngày nghỉ) và `ROTATING_SHIFT_OFF` (*Nghỉ theo lịch ca xoay*) đồng bộ với `WorkdayResolutionCoordinator`.
+
+---
+
 2026-12-22 ; Refactor - Đồng bộ nhãn trung tính theo `EffectiveDayRule` trên Lịch cá nhân, Ngoại lệ lịch và Thông báo
 
 #### Mô tả:

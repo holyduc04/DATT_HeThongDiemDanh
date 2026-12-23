@@ -53,6 +53,9 @@ public class AnnualLeaveService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private EffectiveDayRuleService effectiveDayRuleService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.leave.service.workday.WorkdayResolutionCoordinator workdayResolutionCoordinator;
+
     public record Balance(int year, int openingDays, int grantedDays, int carryoverDays,
                           int adjustmentDays, long reservedDays, long availableDays) { }
 
@@ -510,9 +513,19 @@ public class AnnualLeaveService {
         List<CalendarException> holidays = calendarExceptionRepository
                 .findByDayTypeOrderByStartDateAsc(CalendarExceptionDayType.PUBLIC_HOLIDAY);
 
+        Map<LocalDate, com.attendance.module.leave.service.workday.ResolvedWorkday> resolvedByDate = new HashMap<>();
+        if (workdayResolutionCoordinator != null) {
+            workdayResolutionCoordinator.resolveRange(leave.getUser(), date, end)
+                    .forEach(rw -> resolvedByDate.put(rw.date(), rw));
+        }
+
         while (!date.isAfter(end)) {
             boolean shouldCountLeaveDay;
-            if (effectiveDayRuleService != null) {
+            if (workdayResolutionCoordinator != null && resolvedByDate.containsKey(date)) {
+                var rw = resolvedByDate.get(date);
+                // Chỉ tính ngày nghỉ phép trên ngày làm việc (kể cả chưa phân ca), không trừ phép vào ngày nghỉ quy tắc hoặc ngày nghỉ ca xoay
+                shouldCountLeaveDay = rw.isWorkingDay() && !rw.isDayOff();
+            } else if (effectiveDayRuleService != null) {
                 var rule = effectiveDayRuleService.resolve(leave.getUser(), date, null);
                 shouldCountLeaveDay = rule.isWorkingDay() && (!hasAssignedSchedule || assignedDates.contains(date));
             } else {
