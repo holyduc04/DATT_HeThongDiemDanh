@@ -7,6 +7,8 @@ import com.attendance.module.chatbot.engine.graph.OrgGraphSnapshot.GraphEdge;
 import com.attendance.module.chatbot.engine.graph.OrgGraphSnapshot.GraphNode;
 import com.attendance.module.chatbot.engine.graph.OrganizationGraphService;
 import com.attendance.module.chatbot.engine.subject.EntityRef;
+import com.attendance.module.chatbot.model.PolicyKnowledgeChunk;
+import com.attendance.module.chatbot.repository.PolicyKnowledgeChunkRepository;
 import com.attendance.module.chatbot.service.client.ToolSpec;
 import com.attendance.module.system.model.Policy;
 import com.attendance.module.system.model.PolicyDocumentType;
@@ -39,6 +41,9 @@ public class OrgGraphInspectTool implements ChatbotTool {
 
     @Autowired(required = false)
     private PolicyRepository policyRepository;
+
+    @Autowired(required = false)
+    private PolicyKnowledgeChunkRepository policyKnowledgeChunkRepository;
 
     @Override
     public String getName() {
@@ -119,8 +124,12 @@ public class OrgGraphInspectTool implements ChatbotTool {
         Integer monthFilter = support.parsePositiveInt(args.get("month"));
         Integer yearFilter = support.parsePositiveInt(args.get("year"));
 
-        log.info("[TOOL:org_graph_inspect] type={} nodeId={} name={} self={} branchName={} deptName={} jobTitle={}",
-                type, nodeId, name, self, branchName, departmentName, jobTitle);
+        log.info("[TOOL:org_graph_inspect] type={} nodeId={} name={} self={} branchName={} deptName={} jobTitle={} docType={} month={} year={}",
+                type, nodeId, name, self, branchName, departmentName, jobTitle, documentTypeFilter, monthFilter, yearFilter);
+
+        if ("POLICY".equalsIgnoreCase(type) && policyRepository != null) {
+            return inspectPoliciesFromDb(context, nodeId, name, documentTypeFilter, monthFilter, yearFilter);
+        }
 
         List<GraphNode> matched;
         if (self && currentUser != null && currentUser.getId() != null) {
@@ -235,6 +244,138 @@ public class OrgGraphInspectTool implements ChatbotTool {
         String json = support.toJson(out);
         context.addDatabaseFact(json);
         return json;
+    }
+
+    private String inspectPoliciesFromDb(
+            ToolExecutionContext context,
+            String nodeId,
+            String name,
+            String documentTypeFilter,
+            Integer monthFilter,
+            Integer yearFilter) {
+        Set<Long> authorizedPolicyIds = context.getAuthorizedPolicyIds();
+        List<Policy> allActive = new ArrayList<>(policyRepository.findAllByIsActiveTrueOrderByUpdatedAtDesc());
+        allActive.sort(Comparator
+                .comparing(Policy::getEffectiveFrom, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(Policy::getId, Comparator.nullsLast(Comparator.naturalOrder())));
+
+        Map<Long, Policy> policyById = new HashMap<>();
+        for (Policy p : allActive) {
+            if (p != null && p.getId() != null) {
+                policyById.put(p.getId(), p);
+            }
+        }
+
+        // Xác định văn bản nào đang bị thay thế toàn bộ (lưu trữ) từ policy_knowledge_chunks
+        Map<Long, Set<String>> supersededByByPolicyId = new HashMap<>();
+        Map<Long, Boolean> hasActiveChunkByPolicyId = new HashMap<>();
+        if (policyKnowledgeChunkRepository != null) {
+            List<PolicyKnowledgeChunk> allChunks = policyKnowledgeChunkRepository.findAll();
+            Map<Long, PolicyKnowledgeChunk> chunkById = new HashMap<>();
+            for (PolicyKnowledgeChunk c : allChunks) {
+                if (c != null && c.getId() != null) {
+                    chunkById.put(c.getId(), c);
+                }
+            }
+            for (PolicyKnowledgeChunk c : allChunks) {
+                if (c == null || c.getPolicy() == null || c.getPolicy().getId() == null) continue;
+                Long pid = c.getPolicy().getId();
+                if (Boolean.TRUE.equals(c.getIsActive()) && "ACTIVE".equalsIgnoreCase(c.getLifecycleStage())) {
+                    hasActiveChunkByPolicyId.put(pid, true);
+                } else if (c.getSupersededByChunkId() != null) {
+                    PolicyKnowledgeChunk replacer = chunkById.get(c.getSupersededByChunkId());
+                    if (replacer != null && replacer.getPolicy() != null && replacer.getPolicy().getId() != null) {
+                        Policy repPolicy = policyById.getOrDefault(replacer.getPolicy().getId(), replacer.getPolicy());
+                        String repLabel = repPolicy.getTitle() != null
+                                ? repPolicy.getTitle() + " (ID=" + repPolicy.getId() + ")"
+                                : "Văn bản #" + repPolicy.getId();
+                        supersededByByPolicyId.computeIfAbsent(pid, k -> new LinkedHashSet<>()).add(repLabel);
+                    }
+                }
+            }
+        }
+
+        Long targetPolicyId = null;
+        if (nodeId != null && nodeId.toUpperCase(Locale.ROOT).startsWith("POLICY:")) {
+            targetPolicyId = support.parsePositiveLong(nodeId.substring("POLICY:".length()));
+        }
+        String foldedName = name != null ? support.fold(name) : null;
+
+        List<Map<String, Object>> nodesOut = new ArrayList<>();
+        int effectiveCount = 0;
+        int supersededCount = 0;
+        for (Policy p : allActive) {
+            if (p == null || p.getId() == null) continue;
+            if (authorizedPolicyIds != null && !authorizedPolicyIds.isEmpty() && !authorizedPolicyIds.contains(p.getId())) {
+                continue;
+            }
+            if (targetPolicyId != null && !targetPolicyId.equals(p.getId())) {
+                continue;
+            }
+            PolicyDocumentType dt = p.getDocumentType() != null ? p.getDocumentType() : PolicyDocumentType.POLICY;
+            if (documentTypeFilter != null && !"ALL".equalsIgnoreCase(documentTypeFilter)
+                    && !dt.name().equalsIgnoreCase(documentTypeFilter)) {
+                continue;
+            }
+            if (monthFilter != null && yearFilter != null && !matchesPolicyMonthYear(p, monthFilter, yearFilter)) {
+                continue;
+            }
+            if (foldedName != null && !foldedName.isEmpty()) {
+                String haystack = support.fold((p.getTitle() != null ? p.getTitle() : "") + " "
+                        + (p.getContent() != null ? p.getContent() : ""));
+                if (!haystack.contains(foldedName)) {
+                    continue;
+                }
+            }
+
+            Set<String> replacers = supersededByByPolicyId.getOrDefault(p.getId(), Set.of());
+            boolean currentlyEffective = Boolean.TRUE.equals(hasActiveChunkByPolicyId.get(p.getId())) || replacers.isEmpty();
+            if (currentlyEffective) {
+                effectiveCount++;
+            } else {
+                supersededCount++;
+            }
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", "POLICY:" + p.getId());
+            row.put("policyId", p.getId());
+            row.put("title", p.getTitle());
+            row.put("documentType", dt.name());
+            if (p.getCategory() != null) row.put("category", p.getCategory());
+            if (p.getEffectiveFrom() != null) row.put("effectiveFrom", p.getEffectiveFrom().toString());
+            if (p.getEffectiveTo() != null) row.put("effectiveTo", p.getEffectiveTo().toString());
+            row.put("currentlyEffective", currentlyEffective);
+            if (!currentlyEffective && !replacers.isEmpty()) {
+                row.put("supersededBy", replacers);
+            }
+            if (p.getContent() != null && !p.getContent().isBlank()) {
+                String content = p.getContent().trim();
+                row.put("content", content.length() > 800 ? content.substring(0, 800) + "..." : content);
+            }
+            nodesOut.add(row);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", nodesOut.isEmpty() ? "EMPTY" : "OK");
+        out.put("matchedNodeCount", nodesOut.size());
+        out.put("currentlyEffectiveCount", effectiveCount);
+        out.put("supersededCount", supersededCount);
+        out.put("nodes", nodesOut);
+        String json = support.toJson(out);
+        context.addDatabaseFact(json);
+        return json;
+    }
+
+    private boolean matchesPolicyMonthYear(Policy p, int month, int year) {
+        if (p.getEffectiveFrom() != null
+                && p.getEffectiveFrom().getMonthValue() == month
+                && p.getEffectiveFrom().getYear() == year) {
+            return true;
+        }
+        String title = p.getTitle() != null ? p.getTitle().toLowerCase(Locale.ROOT) : "";
+        String mmYyyy = String.format("%02d/%d", month, year);
+        String mYyyy = month + "/" + year;
+        return title.contains(mmYyyy) || title.contains(mYyyy);
     }
 
     private void recordGraphMemory(OrgGraphSnapshot snap, User currentUser, List<GraphNode> matched, List<EntityRef> refs) {

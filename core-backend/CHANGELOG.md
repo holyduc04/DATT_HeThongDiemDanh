@@ -1,4 +1,12 @@
 
+2026-12-24 ; Fix - `OrgGraphInspectTool(POLICY)` đọc thẳng từ `PolicyRepository` + `PolicyKnowledgeChunkRepository` (không qua `OrgGraphSnapshot`), giữ đủ văn bản bị thay thế & chặn lọt văn bản không có `effectiveFrom`
+
+#### Mô tả:
+- `OrgGraphInspectTool.java`: thêm `inspectPoliciesFromDb(...)` đọc trực tiếp bảng `policies` (kèm trạng thái `currentlyEffective` & `supersededBy` từ `policy_knowledge_chunks`) khi `type="POLICY"` — giải quyết triệt để lỗi lọt văn bản `effectiveFrom == null` khi lọc theo `month`/`year`, lỗi mất văn bản bị thay thế (`#10`, `#12`) và lỗi sót văn bản có tiêu đề `12/2026` (`#8`).
+- **Kiểm thử:** bổ sung test `orgGraphInspectTool_policiesFromDb_filtersMonthAndPreservesSuperseded` trong `ChatbotActionValidationAndToolResultTest.java`.
+
+---
+
 2026-12-24 ; Fix & Refactor - Xóa toàn bộ 7 fallback ngầm trong Chatbot Tools, gom `resolveTarget` dùng chung (cá nhân + `DEPARTMENT`/`BRANCH`/`COMPANY`), nâng cấp `OrgGraphInspectTool(POLICY)` & tách `onTimeDays`
 
 #### Mô tả:

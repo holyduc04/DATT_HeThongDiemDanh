@@ -465,6 +465,70 @@ class ChatbotActionValidationAndToolResultTest {
         assertFalse(realSupport.hasInvalidDate(null));
     }
 
+    @Test
+    @DisplayName("OrgGraphInspectTool(POLICY): đọc thẳng bảng policies -> loại #2 (effectiveFrom=null), giữ đủ #8,#10,#11,#12,#13 kèm trạng thái bị thay thế")
+    void orgGraphInspectTool_policiesFromDb_filtersMonthAndPreservesSuperseded() throws Exception {
+        com.attendance.module.chatbot.engine.graph.OrganizationGraphService graphSvc =
+                mock(com.attendance.module.chatbot.engine.graph.OrganizationGraphService.class);
+        com.attendance.module.system.repository.PolicyRepository policyRepo =
+                mock(com.attendance.module.system.repository.PolicyRepository.class);
+        com.attendance.module.chatbot.repository.PolicyKnowledgeChunkRepository chunkRepo =
+                mock(com.attendance.module.chatbot.repository.PolicyKnowledgeChunkRepository.class);
+
+        ChatbotQuerySupport realSupport = new ChatbotQuerySupport(objectMapper);
+        OrgGraphInspectTool tool = new OrgGraphInspectTool(graphSvc, realSupport);
+        ReflectionTestUtils.setField(tool, "policyRepository", policyRepo);
+        ReflectionTestUtils.setField(tool, "policyKnowledgeChunkRepository", chunkRepo);
+
+        com.attendance.module.system.model.Policy p2 = new com.attendance.module.system.model.Policy();
+        p2.setId(2L); p2.setTitle("Quy định về Trang phục"); p2.setDocumentType(com.attendance.module.system.model.PolicyDocumentType.POLICY);
+        p2.setIsActive(true); p2.setEffectiveFrom(null);
+
+        com.attendance.module.system.model.Policy p8 = new com.attendance.module.system.model.Policy();
+        p8.setId(8L); p8.setTitle("THÔNG BÁO LỊCH NGHỈ LỄ VÀ HOÁN ĐỔI NGÀY LÀM VIỆC THÁNG 12/2026");
+        p8.setDocumentType(com.attendance.module.system.model.PolicyDocumentType.ANNOUNCEMENT);
+        p8.setIsActive(true); p8.setEffectiveFrom(LocalDate.of(2026, 11, 29));
+
+        com.attendance.module.system.model.Policy p9 = new com.attendance.module.system.model.Policy();
+        p9.setId(9L); p9.setTitle("Quy chế Khung lương"); p9.setDocumentType(com.attendance.module.system.model.PolicyDocumentType.POLICY);
+        p9.setIsActive(true); p9.setEffectiveFrom(LocalDate.of(2026, 12, 10));
+
+        com.attendance.module.system.model.Policy p12 = new com.attendance.module.system.model.Policy();
+        p12.setId(12L); p12.setTitle("Điều chỉnh ngày làm việc của tháng 12/2026");
+        p12.setDocumentType(com.attendance.module.system.model.PolicyDocumentType.ANNOUNCEMENT);
+        p12.setIsActive(true); p12.setEffectiveFrom(LocalDate.of(2026, 12, 22));
+        p12.setContent("Tháng này toàn bộ công ty đi làm vào thứ 7 ngày 26/12/2026");
+
+        com.attendance.module.system.model.Policy p13 = new com.attendance.module.system.model.Policy();
+        p13.setId(13L); p13.setTitle("Hủy bỏ lịch làm việc ngày thứ 7 26/12/2026");
+        p13.setDocumentType(com.attendance.module.system.model.PolicyDocumentType.ANNOUNCEMENT);
+        p13.setIsActive(true); p13.setEffectiveFrom(LocalDate.of(2026, 12, 22));
+
+        com.attendance.module.chatbot.model.PolicyKnowledgeChunk c93 = new com.attendance.module.chatbot.model.PolicyKnowledgeChunk();
+        c93.setId(93L); c93.setPolicy(p12); c93.setIsActive(false); c93.setLifecycleStage("ARCHIVED"); c93.setSupersededByChunkId(94L);
+        com.attendance.module.chatbot.model.PolicyKnowledgeChunk c94 = new com.attendance.module.chatbot.model.PolicyKnowledgeChunk();
+        c94.setId(94L); c94.setPolicy(p13); c94.setIsActive(true); c94.setLifecycleStage("ACTIVE");
+
+        when(policyRepo.findAllByIsActiveTrueOrderByUpdatedAtDesc()).thenReturn(List.of(p2, p8, p9, p12, p13));
+        when(chunkRepo.findAll()).thenReturn(List.of(c93, c94));
+
+        // 1. Lọc ANNOUNCEMENT tháng 12/2026 -> phải ra đủ #8, #12 (bị thay thế), #13; KHÔNG lọt #2 và #9
+        String annJson = tool.execute(execCtx(), Map.of("type", "POLICY", "documentType", "ANNOUNCEMENT", "month", 12, "year", 2026));
+        Map<?, ?> annMap = objectMapper.readValue(annJson, Map.class);
+        assertEquals(3, ((Number) annMap.get("matchedNodeCount")).intValue());
+        assertEquals(2, ((Number) annMap.get("currentlyEffectiveCount")).intValue());
+        assertEquals(1, ((Number) annMap.get("supersededCount")).intValue());
+        assertTrue(annJson.contains("26/12/2026"));
+        assertFalse(annJson.contains("Trang phục"));
+        assertFalse(annJson.contains("Khung lương"));
+
+        // 2. Lọc ALL tháng 12/2026 -> ra #8, #9, #12, #13 (4 văn bản), tuyệt đối KHÔNG lọt #2 (effectiveFrom=null)
+        String allJson = tool.execute(execCtx(), Map.of("type", "POLICY", "month", 12, "year", 2026));
+        Map<?, ?> allMap = objectMapper.readValue(allJson, Map.class);
+        assertEquals(4, ((Number) allMap.get("matchedNodeCount")).intValue());
+        assertFalse(allJson.contains("Trang phục"));
+    }
+
     private void stubBasicQuerySupport() throws Exception {
         lenient().when(querySupport.asBoolean(any())).thenReturn(true);
         lenient().when(querySupport.resolveTarget(any(), eq(activeEmployee), any()))
