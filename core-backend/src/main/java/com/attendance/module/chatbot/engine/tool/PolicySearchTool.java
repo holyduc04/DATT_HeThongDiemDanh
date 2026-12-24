@@ -2,6 +2,8 @@ package com.attendance.module.chatbot.engine.tool;
 
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.dto.ChatResponse;
+import com.attendance.module.chatbot.model.PolicyKnowledgeChunk;
+import com.attendance.module.chatbot.repository.PolicyKnowledgeChunkRepository;
 import com.attendance.module.chatbot.service.PolicyEmbeddingService;
 import com.attendance.module.chatbot.service.client.ToolSpec;
 import com.attendance.module.system.dto.PolicyDTO;
@@ -9,6 +11,7 @@ import com.attendance.module.system.model.Policy;
 import com.attendance.module.system.model.PolicyDocumentType;
 import com.attendance.module.system.repository.PolicyRepository;
 import com.attendance.module.system.service.PolicyService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
@@ -17,12 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
 /**
@@ -47,9 +45,14 @@ public class PolicySearchTool implements ChatbotTool {
     @Autowired(required = false)
     private PolicyRepository policyRepository;
 
+    @Autowired(required = false)
+    private PolicyKnowledgeChunkRepository policyKnowledgeChunkRepository;
+
     @Lazy
     @Autowired(required = false)
     private PolicyService policyService;
+
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
     public String getName() {
@@ -58,23 +61,34 @@ public class PolicySearchTool implements ChatbotTool {
 
     @Override
     public ToolSpec specForUser(User currentUser) {
+        Map<String, Object> props = new LinkedHashMap<>();
+        props.put("query", Map.of(
+                "type", "string",
+                "description", "Từ khóa tìm kiếm điều khoản theo ngữ nghĩa (vd: 'đi muộn phạt bao nhiêu', 'hệ số OT'). Có thể bỏ trống khi liệt kê/thống kê văn bản theo month/year hoặc onlySuperseded."
+        ));
+        props.put("documentType", Map.of(
+                "type", "string",
+                "enum", List.of("POLICY", "ANNOUNCEMENT", "ALL"),
+                "description", "Lọc loại văn bản: POLICY (quy chế/nội quy dài hạn), ANNOUNCEMENT (thông báo nghỉ lễ/làm bù/sự kiện), ALL (cả hai, mặc định)."
+        ));
+        props.put("month", Map.of(
+                "type", "integer",
+                "description", "Lọc danh mục văn bản/thông báo ban hành hoặc áp dụng cho tháng (1..12) trực tiếp từ DB — KHÔNG dùng RAG."
+        ));
+        props.put("year", Map.of(
+                "type", "integer",
+                "description", "Năm đi kèm month (vd 2026)."
+        ));
+        props.put("onlySuperseded", Map.of(
+                "type", "boolean",
+                "description", "Đặt true khi người dùng hỏi các văn bản/thông báo đã hết hiệu lực hoặc bị thay thế bởi thông báo khác."
+        ));
         return new ToolSpec(
                 TOOL_NAME,
-                "Tìm kiếm nội quy, quy chế, thông báo lịch nghỉ lễ/làm bù, sự kiện nội bộ và chính sách công ty từ kho văn bản (đã lọc theo quyền người dùng và tự loại bỏ thông báo hết hạn).",
+                "Cổng duy nhất tra cứu Quy chế & Thông báo: hỗ trợ cả liệt kê/thống kê theo tháng, xem văn bản đã bị thay thế/hết hiệu lực (đọc thẳng DB khi có month/year/onlySuperseded hoặc query trống) lẫn tìm kiếm điều khoản theo chủ đề (RAG).",
                 Map.of(
                         "type", "object",
-                        "properties", Map.of(
-                                "query", Map.of(
-                                        "type", "string",
-                                        "description", "Từ khóa hoặc mô tả quy định/thông báo cần tra cứu (vd: 'thời gian linh hoạt đầu giờ', 'lịch nghỉ lễ tháng 12')."
-                                ),
-                                "documentType", Map.of(
-                                        "type", "string",
-                                        "enum", List.of("POLICY", "ANNOUNCEMENT", "ALL"),
-                                        "description", "Tùy chọn lọc loại văn bản: POLICY (quy chế/nội quy dài hạn), ANNOUNCEMENT (thông báo nghỉ lễ/làm bù/sự kiện), ALL (tìm cả hai, mặc định)."
-                                )
-                        ),
-                        "required", List.of("query")
+                        "properties", props
                 )
         );
     }
@@ -82,18 +96,31 @@ public class PolicySearchTool implements ChatbotTool {
     @Override
     @Transactional(readOnly = true)
     public String execute(ToolExecutionContext context, Map<String, Object> arguments) {
+        Map<String, Object> safeArgs = arguments != null ? arguments : Map.of();
+        String query = safeArgs.get("query") != null ? String.valueOf(safeArgs.get("query")).trim() : "";
+        String requestedDocType = safeArgs.get("documentType") != null
+                ? String.valueOf(safeArgs.get("documentType")).trim().toUpperCase(Locale.ROOT)
+                : "ALL";
+        Integer monthFilter = parsePositiveInt(safeArgs.get("month"));
+        Integer yearFilter = parsePositiveInt(safeArgs.get("year"));
+        boolean onlySuperseded = Boolean.TRUE.equals(safeArgs.get("onlySuperseded"))
+                || "true".equalsIgnoreCase(String.valueOf(safeArgs.get("onlySuperseded")));
+        LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
+        if (monthFilter != null && yearFilter == null) {
+            yearFilter = today.getYear();
+        }
+
+        // Nhánh đọc thẳng DB: thống kê/liệt kê theo tháng, xem văn bản bị thay thế, hoặc liệt kê toàn bộ danh mục
+        if (policyRepository != null && (monthFilter != null || onlySuperseded || query.isBlank())) {
+            return listPoliciesFromDb(context, requestedDocType, monthFilter, yearFilter, onlySuperseded);
+        }
+
         if (embeddingService == null) {
             return "NO_POLICY_MATCH: Dịch vụ tìm kiếm quy chế chưa khả dụng.";
         }
-        Map<String, Object> safeArgs = arguments != null ? arguments : Map.of();
-        String query = safeArgs.get("query") != null ? String.valueOf(safeArgs.get("query")).trim() : "";
         if (query.isBlank()) {
             return "NO_POLICY_MATCH: Thiếu từ khóa tìm kiếm quy chế.";
         }
-        String requestedDocType = safeArgs.get("documentType") != null
-                ? String.valueOf(safeArgs.get("documentType")).trim().toUpperCase()
-                : "ALL";
-        LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
 
         // Lọc phạm vi documentType và loại thông báo hết hạn TRƯỚC khi tìm TOP_K
         Collection<Long> searchPolicyIds = context.getAuthorizedPolicyIds();
@@ -252,6 +279,141 @@ public class PolicySearchTool implements ChatbotTool {
         return usedSoftFallback
                 ? CANDIDATE_MATCHES_HEADER + "\n\n" + body
                 : body;
+    }
+
+    private String listPoliciesFromDb(
+            ToolExecutionContext context,
+            String requestedDocType,
+            Integer monthFilter,
+            Integer yearFilter,
+            boolean onlySuperseded) {
+        Set<Long> authorizedPolicyIds = context.getAuthorizedPolicyIds();
+        List<Policy> allActive = new ArrayList<>(policyRepository.findAllByIsActiveTrueOrderByUpdatedAtDesc());
+        allActive.sort(Comparator
+                .comparing(Policy::getEffectiveFrom, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(Policy::getId, Comparator.nullsLast(Comparator.naturalOrder())));
+
+        Map<Long, Policy> policyById = new HashMap<>();
+        for (Policy p : allActive) {
+            if (p != null && p.getId() != null) {
+                policyById.put(p.getId(), p);
+            }
+        }
+
+        Map<Long, Set<String>> supersededByByPolicyId = new HashMap<>();
+        Map<Long, Boolean> hasActiveChunkByPolicyId = new HashMap<>();
+        if (policyKnowledgeChunkRepository != null) {
+            List<PolicyKnowledgeChunk> allChunks = policyKnowledgeChunkRepository.findAll();
+            Map<Long, PolicyKnowledgeChunk> chunkById = new HashMap<>();
+            for (PolicyKnowledgeChunk c : allChunks) {
+                if (c != null && c.getId() != null) {
+                    chunkById.put(c.getId(), c);
+                }
+            }
+            for (PolicyKnowledgeChunk c : allChunks) {
+                if (c == null || c.getPolicy() == null || c.getPolicy().getId() == null) continue;
+                Long pid = c.getPolicy().getId();
+                if (Boolean.TRUE.equals(c.getIsActive()) && "ACTIVE".equalsIgnoreCase(c.getLifecycleStage())) {
+                    hasActiveChunkByPolicyId.put(pid, true);
+                } else if (c.getSupersededByChunkId() != null) {
+                    PolicyKnowledgeChunk replacer = chunkById.get(c.getSupersededByChunkId());
+                    if (replacer != null && replacer.getPolicy() != null && replacer.getPolicy().getId() != null) {
+                        Policy repPolicy = policyById.getOrDefault(replacer.getPolicy().getId(), replacer.getPolicy());
+                        String repLabel = repPolicy.getTitle() != null
+                                ? repPolicy.getTitle() + " (ID=" + repPolicy.getId() + ")"
+                                : "Văn bản #" + repPolicy.getId();
+                        supersededByByPolicyId.computeIfAbsent(pid, k -> new LinkedHashSet<>()).add(repLabel);
+                    }
+                }
+            }
+        }
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        int effectiveCount = 0;
+        int supersededCount = 0;
+        for (Policy p : allActive) {
+            if (p == null || p.getId() == null) continue;
+            if (authorizedPolicyIds != null && !authorizedPolicyIds.isEmpty() && !authorizedPolicyIds.contains(p.getId())) {
+                continue;
+            }
+            PolicyDocumentType dt = p.getDocumentType() != null ? p.getDocumentType() : PolicyDocumentType.POLICY;
+            if (!"ALL".equals(requestedDocType) && !dt.name().equalsIgnoreCase(requestedDocType)) {
+                continue;
+            }
+            if (monthFilter != null && yearFilter != null && !matchesPolicyMonthYear(p, monthFilter, yearFilter)) {
+                continue;
+            }
+            Set<String> replacers = supersededByByPolicyId.getOrDefault(p.getId(), Set.of());
+            boolean currentlyEffective = Boolean.TRUE.equals(hasActiveChunkByPolicyId.get(p.getId())) || replacers.isEmpty();
+            if (onlySuperseded && currentlyEffective) {
+                continue;
+            }
+            if (currentlyEffective) {
+                effectiveCount++;
+            } else {
+                supersededCount++;
+            }
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("policyId", p.getId());
+            row.put("title", p.getTitle());
+            row.put("documentType", dt.name());
+            if (p.getCategory() != null) row.put("category", p.getCategory());
+            if (p.getEffectiveFrom() != null) row.put("effectiveFrom", p.getEffectiveFrom().toString());
+            if (p.getEffectiveTo() != null) row.put("effectiveTo", p.getEffectiveTo().toString());
+            row.put("currentlyEffective", currentlyEffective);
+            if (!currentlyEffective && !replacers.isEmpty()) {
+                row.put("supersededBy", replacers);
+            }
+            if (p.getContent() != null && !p.getContent().isBlank()) {
+                String content = p.getContent().trim();
+                row.put("content", content.length() > 800 ? content.substring(0, 800) + "..." : content);
+            }
+            items.add(row);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", items.isEmpty() ? "EMPTY" : "OK");
+        out.put("matchedCount", items.size());
+        out.put("currentlyEffectiveCount", effectiveCount);
+        out.put("supersededCount", supersededCount);
+        if (monthFilter != null && yearFilter != null) {
+            out.put("filterPeriod", String.format("%02d/%d", monthFilter, yearFilter));
+        }
+        out.put("policies", items);
+        try {
+            String json = objectMapper.writeValueAsString(out);
+            context.addDatabaseFact(json);
+            return json;
+        } catch (Exception e) {
+            return "NO_POLICY_MATCH: Lỗi xuất danh sách văn bản.";
+        }
+    }
+
+    private boolean matchesPolicyMonthYear(Policy p, int month, int year) {
+        if (p.getEffectiveFrom() != null
+                && p.getEffectiveFrom().getMonthValue() == month
+                && p.getEffectiveFrom().getYear() == year) {
+            return true;
+        }
+        String title = p.getTitle() != null ? p.getTitle().toLowerCase(Locale.ROOT) : "";
+        String mmYyyy = String.format("%02d/%d", month, year);
+        String mYyyy = month + "/" + year;
+        return title.contains(mmYyyy) || title.contains(mYyyy);
+    }
+
+    private Integer parsePositiveInt(Object raw) {
+        if (raw == null) return null;
+        if (raw instanceof Number n) {
+            int v = n.intValue();
+            return v > 0 ? v : null;
+        }
+        try {
+            int v = Integer.parseInt(String.valueOf(raw).trim());
+            return v > 0 ? v : null;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private String buildLiveParametersHeader() {

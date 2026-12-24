@@ -466,17 +466,14 @@ class ChatbotActionValidationAndToolResultTest {
     }
 
     @Test
-    @DisplayName("OrgGraphInspectTool(POLICY): đọc thẳng bảng policies -> loại #2 (effectiveFrom=null), giữ đủ #8,#10,#11,#12,#13 kèm trạng thái bị thay thế")
-    void orgGraphInspectTool_policiesFromDb_filtersMonthAndPreservesSuperseded() throws Exception {
-        com.attendance.module.chatbot.engine.graph.OrganizationGraphService graphSvc =
-                mock(com.attendance.module.chatbot.engine.graph.OrganizationGraphService.class);
+    @DisplayName("PolicySearchTool (cổng duy nhất): lọc tháng 12, lọc tháng 11 không lọt tháng 12, và lọc onlySuperseded=true ra văn bản bị thay thế")
+    void policySearchTool_unifiedDbFilter_handlesMonthSupersededAndExcludesNullDates() throws Exception {
         com.attendance.module.system.repository.PolicyRepository policyRepo =
                 mock(com.attendance.module.system.repository.PolicyRepository.class);
         com.attendance.module.chatbot.repository.PolicyKnowledgeChunkRepository chunkRepo =
                 mock(com.attendance.module.chatbot.repository.PolicyKnowledgeChunkRepository.class);
 
-        ChatbotQuerySupport realSupport = new ChatbotQuerySupport(objectMapper);
-        OrgGraphInspectTool tool = new OrgGraphInspectTool(graphSvc, realSupport);
+        PolicySearchTool tool = new PolicySearchTool();
         ReflectionTestUtils.setField(tool, "policyRepository", policyRepo);
         ReflectionTestUtils.setField(tool, "policyKnowledgeChunkRepository", chunkRepo);
 
@@ -512,21 +509,27 @@ class ChatbotActionValidationAndToolResultTest {
         when(policyRepo.findAllByIsActiveTrueOrderByUpdatedAtDesc()).thenReturn(List.of(p2, p8, p9, p12, p13));
         when(chunkRepo.findAll()).thenReturn(List.of(c93, c94));
 
-        // 1. Lọc ANNOUNCEMENT tháng 12/2026 -> phải ra đủ #8, #12 (bị thay thế), #13; KHÔNG lọt #2 và #9
-        String annJson = tool.execute(execCtx(), Map.of("type", "POLICY", "documentType", "ANNOUNCEMENT", "month", 12, "year", 2026));
-        Map<?, ?> annMap = objectMapper.readValue(annJson, Map.class);
-        assertEquals(3, ((Number) annMap.get("matchedNodeCount")).intValue());
-        assertEquals(2, ((Number) annMap.get("currentlyEffectiveCount")).intValue());
-        assertEquals(1, ((Number) annMap.get("supersededCount")).intValue());
-        assertTrue(annJson.contains("26/12/2026"));
-        assertFalse(annJson.contains("Trang phục"));
-        assertFalse(annJson.contains("Khung lương"));
+        // 1. Tháng 12/2026 (ANNOUNCEMENT) -> #8, #12 (superseded), #13; không lọt #2, #9
+        String decJson = tool.execute(execCtx(), Map.of("documentType", "ANNOUNCEMENT", "month", 12, "year", 2026));
+        Map<?, ?> decMap = objectMapper.readValue(decJson, Map.class);
+        assertEquals(3, ((Number) decMap.get("matchedCount")).intValue());
+        assertEquals(2, ((Number) decMap.get("currentlyEffectiveCount")).intValue());
+        assertEquals(1, ((Number) decMap.get("supersededCount")).intValue());
+        assertFalse(decJson.contains("Trang phục"));
 
-        // 2. Lọc ALL tháng 12/2026 -> ra #8, #9, #12, #13 (4 văn bản), tuyệt đối KHÔNG lọt #2 (effectiveFrom=null)
-        String allJson = tool.execute(execCtx(), Map.of("type", "POLICY", "month", 12, "year", 2026));
-        Map<?, ?> allMap = objectMapper.readValue(allJson, Map.class);
-        assertEquals(4, ((Number) allMap.get("matchedNodeCount")).intValue());
-        assertFalse(allJson.contains("Trang phục"));
+        // 2. Tháng 11/2026 (ANNOUNCEMENT) -> CHỈ #8 (effective_from 29/11), tuyệt đối không lọt #12/#13 tháng 12!
+        String novJson = tool.execute(execCtx(), Map.of("documentType", "ANNOUNCEMENT", "month", 11, "year", 2026));
+        Map<?, ?> novMap = objectMapper.readValue(novJson, Map.class);
+        assertEquals(1, ((Number) novMap.get("matchedCount")).intValue());
+        assertTrue(novJson.contains("2026-11-29"));
+        assertFalse(novJson.contains("26/12/2026"));
+
+        // 3. onlySuperseded=true -> CHỈ #12 kèm supersededBy #13
+        String supJson = tool.execute(execCtx(), Map.of("documentType", "ANNOUNCEMENT", "onlySuperseded", true));
+        Map<?, ?> supMap = objectMapper.readValue(supJson, Map.class);
+        assertEquals(1, ((Number) supMap.get("matchedCount")).intValue());
+        assertTrue(supJson.contains("Điều chỉnh ngày làm việc"));
+        assertTrue(supJson.contains("supersededBy"));
     }
 
     private void stubBasicQuerySupport() throws Exception {

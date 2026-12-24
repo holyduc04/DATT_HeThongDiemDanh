@@ -1,4 +1,13 @@
 
+2026-12-24 ; Refactor - Gom toàn bộ miền Quy chế & Thông báo về 1 cổng duy nhất `PolicySearchTool` (Phương án A), gỡ `POLICY` khỏi `OrgGraphInspectTool`
+
+#### Mô tả:
+- `PolicySearchTool.java`: bổ sung tham số `month`, `year`, `onlySuperseded` (và `query` tùy chọn) — đọc thẳng bảng `policies` + `policy_knowledge_chunks` khi lọc theo tháng/năm, lọc văn bản đã bị thay thế, hoặc liệt kê danh mục; giữ nguyên RAG vector khi tìm điều khoản theo chủ đề. Triệt tiêu hoàn toàn lỗi LLM chọn nhầm tool giữa `org_graph_inspect` và `search_policy`.
+- `OrgGraphInspectTool.java`: gỡ `POLICY`, `documentType`, `month`, `year` khỏi `ToolSpec`, trả về đúng 1 trách nhiệm Đồ thị Tổ chức (`BRANCH`, `DEPARTMENT`, `USER`, `JOB_TITLE`, `SHIFT`).
+- `UnifiedAgentOrchestrator.java`: cập nhật hướng dẫn prompt định tuyến toàn bộ miền Quy chế & Thông báo về duy nhất `search_policy`.
+
+---
+
 2026-12-24 ; Fix - `OrgGraphInspectTool(POLICY)` đọc thẳng từ `PolicyRepository` + `PolicyKnowledgeChunkRepository` (không qua `OrgGraphSnapshot`), giữ đủ văn bản bị thay thế & chặn lọt văn bản không có `effectiveFrom`
 
 #### Mô tả:
