@@ -92,6 +92,11 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
     }
 
     @Override
+    public boolean exposeToChatAgent() {
+        return false;
+    }
+
+    @Override
     public ToolSpec specForUser(User currentUser) {
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("self", Map.of(

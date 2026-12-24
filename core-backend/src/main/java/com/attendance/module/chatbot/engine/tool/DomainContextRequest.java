@@ -13,10 +13,16 @@ public record DomainContextRequest(
         Map<String, Object> attributes
 ) {
     public static final String KEY_USER_ID = "userId";
+    public static final String KEY_DEPARTMENT_ID = "departmentId";
+    public static final String KEY_BRANCH_ID = "branchId";
     public static final String KEY_START_DATE = "startDate";
     public static final String KEY_END_DATE = "endDate";
     public static final String KEY_MONTH = "month";
     public static final String KEY_YEAR = "year";
+    public static final String KEY_QUERY = "query";
+    public static final String KEY_DOCUMENT_TYPE = "documentType";
+    public static final String KEY_ONLY_SUPERSEDED = "onlySuperseded";
+    public static final String KEY_FOCUS_DOMAIN = "focusDomain";
 
     public DomainContextRequest {
         attributes = attributes != null

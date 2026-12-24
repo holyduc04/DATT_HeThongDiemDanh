@@ -40,6 +40,11 @@ public class OrgGraphInspectTool implements ChatbotTool {
     }
 
     @Override
+    public boolean exposeToChatAgent() {
+        return false;
+    }
+
+    @Override
     public ToolSpec specForUser(User currentUser) {
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("type", Map.of(
@@ -138,6 +143,22 @@ public class OrgGraphInspectTool implements ChatbotTool {
                     if (u.getEmployeeCode() != null) inspected.put("employeeCode", u.getEmployeeCode());
                     if (u.getBankName() != null) inspected.put("bankName", u.getBankName());
                 });
+            }
+            // Gắn cạnh quyền động (Zanzibar/ReBAC) chỉ cho CHÍNH currentUser quanh nút USER(self) và DEPARTMENT
+            if (OrgGraphSnapshot.TYPE_USER.equals(node.type())
+                    && currentUser != null && Objects.equals(node.entityId(), currentUser.getId())) {
+                List<Map<String, Object>> perms = support.myActivePermissions(currentUser, null);
+                if (!perms.isEmpty()) {
+                    inspected.put("myActivePermissionCount", perms.size());
+                    inspected.put("myActivePermissions", perms);
+                }
+            } else if (OrgGraphSnapshot.TYPE_DEPARTMENT.equals(node.type())
+                    && currentUser != null && node.entityId() != null) {
+                List<Map<String, Object>> deptPerms = support.myPermissionsOnDepartment(currentUser, node.entityId());
+                if (!deptPerms.isEmpty()) {
+                    inspected.put("myDepartmentPermissionCount", deptPerms.size());
+                    inspected.put("myDepartmentPermissions", deptPerms);
+                }
             }
             nodesOut.add(inspected);
             EntityRef ref = toEntityRef(node);

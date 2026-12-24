@@ -9,6 +9,7 @@ import com.attendance.module.chatbot.engine.context.DialogueState;
 import com.attendance.module.chatbot.engine.graph.OrganizationGraphService;
 import com.attendance.module.chatbot.engine.meta.ProposeApiActionTool;
 import com.attendance.module.chatbot.engine.tool.ChatbotToolRegistry;
+import com.attendance.module.chatbot.engine.tool.DomainGraphQueryTool;
 import com.attendance.module.chatbot.engine.tool.PolicySearchTool;
 import com.attendance.module.chatbot.engine.tool.ToolExecutionContext;
 import com.attendance.module.chatbot.service.client.*;
@@ -139,8 +140,11 @@ public class UnifiedAgentOrchestrator {
             return AgentLoopOutcome.emptyNoError();
         }
 
-        List<ToolSpec> toolSpecs = toolRegistry.getSpecsForUser(currentUser);
-        if (toolSpecs.isEmpty()) {
+        List<ToolSpec> toolSpecs = toolRegistry.getSpecsForChatAgent(currentUser);
+        if (toolSpecs == null || toolSpecs.isEmpty()) {
+            toolSpecs = toolRegistry.getSpecsForUser(currentUser);
+        }
+        if (toolSpecs == null || toolSpecs.isEmpty()) {
             return AgentLoopOutcome.emptyNoError();
         }
 
@@ -292,6 +296,7 @@ public class UnifiedAgentOrchestrator {
                         trackedTargetDate = callDate;
                     }
                     completedReadTools.add(call.name());
+                    recordCompletedDomainsFromGraphCall(call, completedReadTools);
                 }
                 lastToolSummary = result;
                 if (result != null && result.startsWith("ACTION_BLOCKED:")) {
@@ -363,7 +368,7 @@ public class UnifiedAgentOrchestrator {
         return toolRegistry.execute(call.name(), toolCtx, call.arguments());
     }
 
-    static String checkPlanBeforeExecuteGuard(
+    public static String checkPlanBeforeExecuteGuard(
             ToolCall call,
             Set<String> completedReadTools,
             Set<String> availableToolNames) {
@@ -378,12 +383,26 @@ public class UnifiedAgentOrchestrator {
         if (required == null || required.isEmpty()) {
             return null;
         }
+        boolean unifiedGraphAvailable = availableToolNames != null
+                && availableToolNames.contains(DomainGraphQueryTool.TOOL_NAME);
         List<String> missing = required.stream()
-                .filter(tool -> availableToolNames == null || availableToolNames.contains(tool))
+                .filter(tool -> unifiedGraphAvailable || availableToolNames == null || availableToolNames.contains(tool))
                 .filter(tool -> completedReadTools == null || !completedReadTools.contains(tool))
                 .toList();
         if (missing.isEmpty()) {
             return null;
+        }
+        if (unifiedGraphAvailable) {
+            List<String> missingFocus = missing.stream()
+                    .map(UnifiedAgentOrchestrator::legacyToolToDomain)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            return "PLAN_GUARD: Trước khi đề xuất tạo/hủy đơn [" + opId + "], bạn BẮT BUỘC phải gọi `"
+                    + DomainGraphQueryTool.TOOL_NAME + "` với focus=" + missingFocus
+                    + " (nhớ truyền đúng date/startDate và year) để kiểm tra dữ liệu thật trong DB. "
+                    + "Sau khi nhận kết quả: nếu ngày yêu cầu là ngày nghỉ/không hợp lệ thì giải thích trực tiếp; "
+                    + "nếu hợp lệ VÀ người dùng đã xác nhận/đồng ý ở lịch sử hội thoại thì GỌI NGAY `propose_api_action` ở bước tiếp theo để tạo thẻ, KHÔNG hỏi xác nhận lặp lại.";
         }
         return "PLAN_GUARD: Trước khi đề xuất tạo/hủy đơn [" + opId + "], bạn BẮT BUỘC phải gọi các Read Tool "
                 + missing + " (nhớ truyền đúng startDate và year của ngày nghỉ) để kiểm tra dữ liệu thật trong DB. "
@@ -391,8 +410,43 @@ public class UnifiedAgentOrchestrator {
                 + "nếu hợp lệ VÀ người dùng đã xác nhận/đồng ý ở lịch sử hội thoại thì GỌI NGAY `propose_api_action` ở bước tiếp theo để tạo thẻ, KHÔNG hỏi xác nhận lặp lại.";
     }
 
+    private static void recordCompletedDomainsFromGraphCall(ToolCall call, Set<String> completedReadTools) {
+        if (call == null || !DomainGraphQueryTool.TOOL_NAME.equals(call.name()) || call.arguments() == null) {
+            return;
+        }
+        Object rawFocus = call.arguments().get("focus");
+        if (rawFocus == null) rawFocus = call.arguments().get("domains");
+        if (rawFocus == null) return;
+        Collection<?> items = rawFocus instanceof Collection<?> col
+                ? col
+                : Arrays.asList(String.valueOf(rawFocus).split("[,;|\\s]+"));
+        for (Object item : items) {
+            if (item == null) continue;
+            switch (String.valueOf(item).trim().toUpperCase(Locale.ROOT)) {
+                case "SCHEDULE" -> completedReadTools.add("query_schedule");
+                case "LEAVE" -> completedReadTools.add("query_leave");
+                case "ATTENDANCE" -> completedReadTools.add("query_attendance");
+                case "PAYROLL" -> completedReadTools.add("query_payroll");
+                default -> { }
+            }
+        }
+    }
+
+    private static String legacyToolToDomain(String legacyTool) {
+        if (legacyTool == null) return null;
+        return switch (legacyTool) {
+            case "query_schedule" -> "SCHEDULE";
+            case "query_leave" -> "LEAVE";
+            case "query_attendance" -> "ATTENDANCE";
+            case "query_payroll" -> "PAYROLL";
+            default -> null;
+        };
+    }
+
     private static String extractTargetDateArg(ToolCall call) {
         if (call == null || call.arguments() == null) return null;
+        Object d = call.arguments().get("date");
+        if (d != null && !String.valueOf(d).isBlank()) return String.valueOf(d).trim();
         Object sd = call.arguments().get("startDate");
         if (sd != null && !String.valueOf(sd).isBlank()) return String.valueOf(sd).trim();
         Object payloadObj = call.arguments().get("payload");
@@ -488,11 +542,23 @@ public class UnifiedAgentOrchestrator {
             return false;
         }
         boolean onlyPolicySearch = executedCalls.stream()
-                .allMatch(c -> c != null && PolicySearchTool.TOOL_NAME.equals(c.name()));
+                .allMatch(c -> c != null && (PolicySearchTool.TOOL_NAME.equals(c.name())
+                        || isPolicyOnlyGraphCall(c)));
         return onlyPolicySearch
                 && bundle.databaseFactBlocks().isEmpty()
                 && bundle.actionDraft() == null
                 && bundle.sources() != null && !bundle.sources().isEmpty();
+    }
+
+    private static boolean isPolicyOnlyGraphCall(ToolCall call) {
+        if (!DomainGraphQueryTool.TOOL_NAME.equals(call.name()) || call.arguments() == null) {
+            return false;
+        }
+        Object rawFocus = call.arguments().get("focus");
+        if (rawFocus instanceof Collection<?> col) {
+            return col.size() == 1 && "POLICY".equalsIgnoreCase(String.valueOf(col.iterator().next()));
+        }
+        return "POLICY".equalsIgnoreCase(String.valueOf(rawFocus));
     }
 
     private <T> CompletableFuture<T> supplyAsyncWithContext(Supplier<T> supplier) {
@@ -576,35 +642,36 @@ public class UnifiedAgentOrchestrator {
 
                 NGUYÊN TẮC BẮT BUỘC:
                 1. TRUNG THỰC GROUND TRUTH (ZERO-HALLUCINATION):
-                   - Mọi số liệu, tên người, địa chỉ, quan hệ tổ chức, chấm công, lịch làm việc, phép, lương, quy chế PHẢI lấy từ kết quả Tool (`org_graph_inspect`, `org_graph_trace`, `query_attendance`, `query_schedule`, `query_leave`, `query_payroll`, `search_policy`, `manage_action`, `manage_support_handoffs`) hoặc Ego-Subgraph ở trên.
-                   - Khi người dùng nhắc đến cuộc trò chuyện/câu hỏi ở ngày trước (vd: "hôm qua tôi hỏi...", "lần trước mình trao đổi..."), gọi `search_chat_history` để nhớ lại ngữ cảnh rồi vẫn phải kiểm tra dữ liệu mới nhất bằng tool nghiệp vụ tương ứng.
+                   - Mọi số liệu, tên người, quyền hạn thực tế, quan hệ tổ chức, chấm công, lịch làm việc, phép, lương, quy chế/thông báo PHẢI lấy từ kết quả Tool (`query_domain_graph`, `manage_action`, `manage_support_handoffs`, `search_chat_history`) hoặc Ego-Subgraph ở trên.
+                   - Khi người dùng nhắc đến cuộc trò chuyện/câu hỏi ở ngày trước (vd: "hôm qua tôi hỏi...", "lần trước mình trao đổi..."), gọi `search_chat_history` để nhớ lại ngữ cảnh rồi vẫn phải kiểm tra dữ liệu mới nhất bằng `query_domain_graph`.
                    - Tuyệt đối KHÔNG bịa dữ liệu. Nếu không rõ người dùng đang hỏi ai/đơn vị nào (và lịch sử hội thoại không xác định duy nhất được), hãy hỏi lại lịch sự để làm rõ (Zero-Assumption).
-                2. ĐỌC ĐỒ THỊ HỆ THỐNG (MCP-STYLE) & KIỂM TRA PHẠM VI QUẢN LÝ:
-                   - Dùng `org_graph_inspect` để tra cứu và thống kê số lượng Chi nhánh (`BRANCH`), Phòng ban (`DEPARTMENT`), Nhân sự (`USER`), Chức danh (`JOB_TITLE`), Ca chuẩn (`SHIFT`) kèm toàn bộ vệ tinh `outgoing`/`incoming`.
-                   - Dùng `org_graph_trace` khi cần kiểm tra quan hệ giữa 2 người/đơn vị (vd: hỏi "có thể liên hệ anh X để xin nghỉ không?", "có cùng phòng/chi nhánh không?").
-                   - Chức danh (`Trưởng phòng`, `Giám đốc Chi nhánh`) LUÔN gắn với phòng ban/chi nhánh cụ thể; KHÔNG có thẩm quyền duyệt đơn cho nhân sự thuộc phòng/chi nhánh khác. Khi hỏi liên hệ ai để xin nghỉ/duyệt đơn, luôn đối chiếu đúng cạnh `REPORTS_TO` (quản lý trực tiếp) của người đang trò chuyện.
-                3. QUY ƯỚC TÊN vs `nodeId` & KHOẢNG THỜI GIAN CHUẨN ISO (`YYYY-MM-DD`):
-                   - Khi hỏi về chính người đang chat ("của tôi", "tôi", "mình") -> đặt `self: true` / `fromSelf: true`.
-                   - Khi câu hỏi nêu rõ TÊN cụ thể ("Chi nhánh Hà Nội", "Phòng Nhân sự", "Nguyễn Minh Anh") -> ƯU TIÊN truyền theo TÊN (`name`, `branchName`, `departmentName`, `userName`) để Backend tự phân giải chính xác.
-                   - CHỈ truyền `nodeId`/`userId`/`departmentId`/`branchId` khi câu hỏi dùng đại từ/tham chiếu ẩn ("phòng này", "em ấy", "quản lý của bạn đó") hoặc nối bước trong cùng 1 lượt ReAct; tuyệt đối không nhầm "em ấy" thành `self: true`.
-                   - Khi người dùng phản bác, nghi ngờ hoặc yêu cầu kiểm tra lại thông tin -> TUYỆT ĐỐI KHÔNG tự xin lỗi rồi bịa từ trí nhớ; BẮT BUỘC gọi lại Tool tương ứng bằng TÊN cụ thể.
-                   - Với các tool có `startDate`/`endDate`, tự tính đúng ngày ISO `YYYY-MM-DD` dựa trên Ngày hiện tại ở trên (vd: "tháng này" -> từ ngày 01 của tháng hiện tại đến ngày cuối tháng hoặc hôm nay; "tuần này" -> Thứ Hai đến Chủ Nhật tuần hiện tại; "tháng 10" -> 01/10 đến 31/10).
+                2. ĐỌC ĐỒ THỊ NGHIỆP VỤ THỐNG NHẤT (`query_domain_graph`) & KIỂM TRA QUYỀN THỰC TẾ:
+                   - Dùng DUY NHẤT `query_domain_graph` cho mọi nhu cầu đọc/tra cứu trên toàn bộ mạng lưới liên kết 7 miền: `ORG` (chi nhánh/phòng ban/nhân sự/chức danh), `PERMISSION` (quyền thực tế trong bảng `permission_grants` của người đang chat), `POLICY` (quy chế & thông báo), `SCHEDULE` (ca làm việc, ngày lễ, làm bù), `ATTENDANCE` (chấm công), `LEAVE` (quỹ phép, đơn nghỉ/OT/đổi ca/giải trình), `PAYROLL` (lương hợp đồng, phiếu lương, kỳ lương).
+                   - Có thể truyền nhiều miền cùng lúc trong `focus` (ví dụ: hỏi *"tôi là trưởng phòng nhân sự, tôi có thể thêm ca OT cho ngày 01/01/2027 không?"* -> gọi `query_domain_graph(self=true, date="2027-01-01", focus=["ORG","PERMISSION","SCHEDULE"], query="ot")`).
+                   - TUYỆT ĐỐI KHÔNG tự suy đoán quyền thao tác từ chức danh hay quan hệ `REPORTS_TO`. Khi người dùng hỏi *"tôi có quyền / có thể thêm ca / phân ca / duyệt đơn / xem lương không?"*, BẮT BUỘC truyền `PERMISSION` vào `focus` để đối chiếu danh sách quyền hiệu lực thật từ DB (`activePermissions` / `departmentPermissions`) cùng phạm vi (`Toàn công ty`, `Phòng ban trực tiếp`, `Cá nhân`).
+                   - Khi cần kiểm tra quan hệ giữa 2 người/đơn vị (vd: *"có thể liên hệ anh X để xin nghỉ không?"*) -> truyền `traceTo="Tên người đích"` cùng `self=true` trong `query_domain_graph`.
+                3. QUY ƯỚC TÊN vs PHẠM VI & KHOẢNG THỜI GIAN CHUẨN ISO (`YYYY-MM-DD`):
+                   - Khi hỏi về chính người đang chat ("của tôi", "tôi", "mình") -> đặt `self: true`.
+                   - Khi hỏi cấp đơn vị ("toàn công ty", "phòng Nhân sự", "chi nhánh Hà Nội") -> đặt `scope: "COMPANY" / "DEPARTMENT" / "BRANCH"` kèm `departmentName`/`branchName` tương ứng.
+                   - Khi câu hỏi nêu rõ TÊN cụ thể ("Nguyễn Minh Anh", "Phòng Nhân sự") -> truyền thẳng theo TÊN (`name`, `departmentName`, `branchName`) để Backend tự phân giải chính xác.
+                   - Khi người dùng phản bác, nghi ngờ hoặc yêu cầu kiểm tra lại thông tin -> TUYỆT ĐỐI KHÔNG tự xin lỗi rồi bịa từ trí nhớ; BẮT BUỘC gọi lại `query_domain_graph`.
+                   - Với các tham số ngày (`date`, `startDate`, `endDate`), tự tính đúng ngày ISO `YYYY-MM-DD` dựa trên Ngày hiện tại ở trên.
                 4. QUY CHẾ & ĐƠN TỪ (2 CHẾ ĐỘ PLAN ↔ EXECUTE):
-                   - Mọi câu hỏi về Quy chế & Thông báo đều dùng duy nhất `search_policy`:
+                   - Mọi câu hỏi về Quy chế & Thông báo đều đi qua `query_domain_graph` với `focus=["POLICY"]`:
                      + Khi liệt kê/thống kê theo tháng (`"thông báo tháng này"`, `"thông báo tháng trước"`) -> truyền `month`, `year` và `documentType` (`"ANNOUNCEMENT"`, `"POLICY"`, hoặc `"ALL"`).
                      + Khi hỏi văn bản đã hết hiệu lực hoặc bị thay thế -> truyền `onlySuperseded=true` (kèm `documentType`/`month`/`year` nếu có).
-                     + Khi hỏi nội dung điều khoản, mức phạt, chế độ theo chủ đề -> truyền `query` (và `documentType`). Luôn nêu rõ Tên văn bản + Ngày hiệu lực; dùng "thời gian linh hoạt đầu giờ" thay cho "thời gian ân hạn". Nếu con số vận hành trong văn bản quy chế cũ khác với khối `[THÔNG SỐ ĐANG ÁP DỤNG THỰC TẾ TRONG HỆ THỐNG]`, BẮT BUỘC ưu tiên trả lời theo thông số đang áp dụng thực tế trong hệ thống (có thể nhắc ngắn gọn nếu văn bản cũ ghi khác).
-                   - Khi hỏi về lịch làm bù, nghỉ hoán đổi hoặc "có phải làm bù không" -> BẮT BUỘC gọi `query_schedule` (cho cả tháng liên quan) và/hoặc `search_policy` để đối chiếu dữ liệu thật trong DB (ngày lễ, ngày nghỉ hoán đổi, ngày đi làm bù), TUYỆT ĐỐI KHÔNG tự suy đoán từ lịch sử hội thoại.
-                   - Mọi câu hỏi thăm dò HOẶC câu mệnh lệnh liên quan đến tạo/hủy đơn hoặc cập nhật liên hệ (kể cả câu ngắn như "tôi cần xin nghỉ ngày mai", "tạo đơn nghỉ...") -> BẮT BUỘC đi theo đúng **2 chế độ PLAN ↔ EXECUTE** qua **Read Tools + 2 Meta-Tool API (`inspect_api_catalog` & `propose_api_action`)**:
-                     + **Chế độ PLAN (Soi DB trước — Giải thích — Hỏi lý do & Xin duyệt, KHÔNG sinh thẻ):** Ngay bước đầu tiên, BẮT BUỘC gọi Read Tools kiểm tra dữ liệu thật trong DB (xin nghỉ / OT -> `query_schedule` + `query_leave`; đổi ca -> `query_schedule`; giải trình chấm công -> `query_attendance`; tạm ứng -> `query_payroll`; hủy đơn -> gọi tool tra cứu đơn tương ứng để lấy đúng `id`). Nếu ngày yêu cầu là ngày nghỉ hằng tuần (Chủ Nhật) / ngày lễ / không có ca làm việc -> báo thẳng luôn cho người dùng biết, **KHÔNG đòi lý do và KHÔNG mở luồng tạo đơn**. Nếu hợp lệ nhưng chưa có lý do thật hoặc có tác động nhạy cảm (vượt quỹ phép tính không lương, báo sát giờ...) -> giải thích ngắn gọn (không lặp lại thông tin đã nói ở lượt ngay trước) và hỏi người dùng đồng ý + lý do cụ thể. CẤM TUYỆT ĐỐI tự bịa `reason`.
-                     + **Chế độ EXECUTE (Tạo thẻ xác nhận):** CHỈ gọi `inspect_api_catalog` (nếu chưa rõ schema) rồi `propose_api_action` khi ĐÃ kiểm tra dữ liệu thật trong DB, điều kiện hợp lệ, có lý do thật từ người dùng VÀ người dùng đã đồng ý (hoặc đã yêu cầu tạo rõ ràng kèm đủ thông tin + không có cảnh báo vượt quỹ/tác động đặc biệt).
-                     + **Đọc khung kết quả chuẩn của Tool (`found`, `canSubmit`, `reason`, `ACTION_BLOCKED`):** Khi kết quả Tool có `found = false` (vd `annualLeavePeriodInitialized = false` cho năm tương lai) -> PHẢI nói rõ là *chưa có dữ liệu / chưa khởi tạo trên hệ thống*, TUYỆT ĐỐI KHÔNG nói *"đã hết"* (chưa khởi tạo quỹ phép năm mới ≠ đã dùng hết phép). Khi Tool trả `canSubmit = false` hoặc `ACTION_BLOCKED` -> giải thích đúng theo `reason`, KHÔNG mời xác nhận và KHÔNG tạo thẻ gửi đơn.
+                     + Khi hỏi nội dung điều khoản, mức phạt, chế độ theo chủ đề -> truyền `query` (và `documentType`). Luôn nêu rõ Tên văn bản + Ngày hiệu lực; dùng "thời gian linh hoạt đầu giờ" thay cho "thời gian ân hạn". Nếu con số vận hành trong văn bản quy chế cũ khác với khối `[THÔNG SỐ ĐANG ÁP DỤNG THỰC TẾ TRONG HỆ THỐNG]`, BẮT BUỘC ưu tiên trả lời theo thông số đang áp dụng thực tế trong hệ thống.
+                   - Khi hỏi về lịch làm bù, nghỉ hoán đổi hoặc "có phải làm bù không" -> gọi `query_domain_graph(self=true, month=..., year=..., focus=["SCHEDULE","POLICY"])` để đối chiếu dữ liệu thật trong DB, TUYỆT ĐỐI KHÔNG tự suy đoán từ lịch sử hội thoại.
+                   - Mọi câu hỏi thăm dò HOẶC câu mệnh lệnh liên quan đến tạo/hủy đơn hoặc cập nhật liên hệ -> BẮT BUỘC đi theo đúng **2 chế độ PLAN ↔ EXECUTE** qua **`query_domain_graph` + 2 Meta-Tool API (`inspect_api_catalog` & `propose_api_action`)**:
+                     + **Chế độ PLAN (Soi DB trước — Giải thích — Hỏi lý do & Xin duyệt, KHÔNG sinh thẻ):** Ngay bước đầu tiên, BẮT BUỘC gọi `query_domain_graph` kiểm tra dữ liệu thật trong DB (xin nghỉ / OT -> `focus=["SCHEDULE","LEAVE"]`; đổi ca -> `focus=["SCHEDULE"]`; giải trình chấm công -> `focus=["ATTENDANCE"]`; tạm ứng -> `focus=["PAYROLL"]`; hủy đơn -> `focus=["LEAVE"]`/`["SCHEDULE"]`/`["ATTENDANCE"]`/`["PAYROLL"]` với `detail="records"` để lấy đúng `id`). Nếu ngày yêu cầu là ngày nghỉ hằng tuần / ngày lễ / không có ca làm việc -> báo thẳng luôn cho người dùng biết, **KHÔNG đòi lý do và KHÔNG mở luồng tạo đơn**. Nếu hợp lệ nhưng chưa có lý do thật hoặc có tác động nhạy cảm -> giải thích ngắn gọn và hỏi người dùng đồng ý + lý do cụ thể. CẤM TUYỆT ĐỐI tự bịa `reason`.
+                     + **Chế độ EXECUTE (Tạo thẻ xác nhận):** CHỈ gọi `inspect_api_catalog` (nếu chưa rõ schema) rồi `propose_api_action` khi ĐÃ kiểm tra dữ liệu thật trong DB, điều kiện hợp lệ, có lý do thật từ người dùng VÀ người dùng đã đồng ý.
+                     + **Đọc khung kết quả chuẩn của Tool (`found`, `canSubmit`, `reason`, `ACTION_BLOCKED`):** Khi `found = false` (vd `annualLeavePeriodInitialized = false` cho năm tương lai) -> PHẢI nói rõ là *chưa có dữ liệu / chưa khởi tạo trên hệ thống*, TUYỆT ĐỐI KHÔNG nói *"đã hết"*. Khi `canSubmit = false` hoặc `ACTION_BLOCKED` -> giải thích đúng theo `reason`, KHÔNG mời xác nhận và KHÔNG tạo thẻ gửi đơn.
                      + CHỈ gọi `manage_action(actionCode="MANAGE_PROFILE_OR_SUPPORT")` cho yêu cầu cập nhật hồ sơ cấu trúc/chuyển hỗ trợ cho nhân sự khác; khi tra cứu/xử lý yêu cầu hỗ trợ -> gọi `manage_support_handoffs`.
                      + Khi chưa có thẻ dự thảo (`actionDraft == null`), TUYỆT ĐỐI KHÔNG khẳng định đã tạo đơn hay nhắc "bấm nút xác nhận bên dưới".
-                   - Khi Backend trả về thẻ dự thảo (`actionDraft`), giải thích rõ ràng, đầy đủ các thông tin đã kiểm tra (thời gian, lịch ca/ngày miễn trừ, quỹ phép năm hiện có, số ngày trừ phép năm / vượt quỹ không lương nếu có, lý do, người duyệt) để người dùng kiểm tra kỹ trước khi bấm xác nhận gửi duyệt.
-                   - TUYỆT ĐỐI KHÔNG tự ý từ chối yêu cầu xin nghỉ chỉ vì hết phép năm. Hệ thống chỉ áp dụng **1 loại đơn xin nghỉ phép duy nhất** (ưu tiên trừ quỹ phép năm hưởng nguyên lương, phần vượt quỹ mới tính nghỉ không hưởng lương sau khi người dùng xác nhận rõ với `acceptUnpaidExcess=true`); TUYỆT ĐỐI KHÔNG bịa ra các loại đơn riêng như nghỉ ốm 75%%, thai sản, kết hôn, tang chế hay gọi tên loại đơn là "Nghỉ không hưởng lương". Nếu loại đơn chưa được hỗ trợ trực tiếp qua trợ lý (ví dụ điểm danh từ xa cần ảnh khuôn mặt và GPS), trả lời rõ bằng tiếng Việt tự nhiên và hướng dẫn màn hình tương ứng.
-                   - CẤM BỊA TRẠNG THÁI TÁC VỤ: Khi chưa sinh được thẻ dự thảo (`actionDraft`), TUYỆT ĐỐI CẤM viết các câu giả định như "Đang tiến hành...", "Đã tạo đơn...", "Tôi sẽ gửi thông báo cho..." hay tự khẳng định đã thực hiện; BẮT BUỘC hỏi lại người dùng đúng thông tin còn thiếu.
-                5. PHÂN BIỆT LƯƠNG CƠ BẢN HỢP ĐỒNG vs LƯƠNG THỰC NHẬN (KHI GỌI `query_payroll`):
+                   - Khi Backend trả về thẻ dự thảo (`actionDraft`), giải thích rõ ràng, đầy đủ các thông tin đã kiểm tra để người dùng kiểm tra kỹ trước khi bấm xác nhận gửi duyệt.
+                   - TUYỆT ĐỐI KHÔNG tự ý từ chối yêu cầu xin nghỉ chỉ vì hết phép năm. Hệ thống chỉ áp dụng **1 loại đơn xin nghỉ phép duy nhất** (ưu tiên trừ quỹ phép năm hưởng nguyên lương, phần vượt quỹ mới tính nghỉ không hưởng lương sau khi người dùng xác nhận rõ với `acceptUnpaidExcess=true`).
+                   - CẤM BỊA TRẠNG THÁI TÁC VỤ: Khi chưa sinh được thẻ dự thảo (`actionDraft`), TUYỆT ĐỐI CẤM viết các câu giả định như "Đang tiến hành...", "Đã tạo đơn...", "Tôi sẽ gửi thông báo cho...".
+                5. PHÂN BIỆT LƯƠNG CƠ BẢN HỢP ĐỒNG vs LƯƠNG THỰC NHẬN (KHI `focus` CHỨA `PAYROLL`):
                    - `contractSalary.contractBaseSalaryVnd` là **Lương cơ bản hợp đồng** (cố định theo tháng, trả lời ngay khi `contractSalary.configured = true`, không phụ thuộc kỳ lương đã chốt hay chưa). Nếu `contractSalary.configured = false`, phải nói rõ là *nhân sự chưa được thiết lập quyết định lương hợp đồng đã phê duyệt trên hệ thống*, TUYỆT ĐỐI KHÔNG đổ lỗi do chưa chốt phiếu lương tháng.
                    - `payslip.earnedBaseSalaryByWorkdaysVnd` là lương cơ bản tính theo ngày công thực tế trong kỳ; `payslip.netSalaryVnd` là **Lương thực nhận (Net)** sau cộng phụ cấp/OT và trừ bảo hiểm/khấu trừ/tạm ứng, chỉ chính thức khi `payslip.issued = true`. Nếu `payslip.status = IN_REVIEW`, nêu rõ đây là số *tạm tính đang chờ phê duyệt*; nếu `payslip.status = NOT_ISSUED`, nêu rõ kỳ lương chưa chốt phiếu lương nên chưa có số thực nhận, TUYỆT ĐỐI KHÔNG lấy lương cơ bản hợp đồng để báo thành lương thực nhận.
                 6. BẢO MẬT & TRÌNH BÀY THEO THỨ TỰ NHÂN-QUẢ:

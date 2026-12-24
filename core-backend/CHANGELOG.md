@@ -1,4 +1,16 @@
 
+2026-12-24 ; Feat & Refactor - Kiến trúc Đồ thị Nghiệp vụ thống nhất (`Base Graph Tĩnh + Overlay DAG Động`) qua 1 đường đọc MCP duy nhất `query_domain_graph` & Lớp Cạnh Quyền Động (Zanzibar/ReBAC)
+
+#### Mô tả:
+- `OrganizationGraphService.java`: dọn bỏ code dựng `POLICY` cũ đã chết; giữ nguyên Base Graph tổ chức tĩnh (TTL 30s, `BRANCH ↔ DEPARTMENT ↔ USER ↔ JOB_TITLE` + 5 phép duyệt đồ thị) làm xương sống neo cho toàn bộ mạng lưới nghiệp vụ.
+- `ChatbotQuerySupport.java`: bổ sung tra cứu quyền động từ `PermissionGrantRepository.findActiveGrantsForSubject(...)` (`myActivePermissions`, `myPermissionsOnDepartment`, `myActivePermissionsByPrefixes`) cho chính `currentUser` (không cache vào đồ thị chung, không lộ quyền người khác).
+- `OrgDomainContributor.java`, `PermissionDomainContributor.java`, `PolicyDomainContributor.java`: hoàn thiện đủ 7 miền liên kết trên `DomainContextCoordinator` DAG (`ORG -> PERMISSION -> POLICY -> SCHEDULE -> LEAVE -> ATTENDANCE -> PAYROLL`).
+- `DomainGraphQueryService.java` & `DomainGraphQueryTool.java` (`query_domain_graph`): hợp nhất toàn bộ 7 miền đọc & truy vết (`traceTo`) sau 1 trục truy vấn đồ thị duy nhất với schema phẳng gọn, tự động kéo ngữ cảnh liên kết xuyên miền.
+- `ChatbotTool.java`, `ChatbotToolRegistry.java`, `UnifiedAgentOrchestrator.java`: tách `getSpecsForChatAgent(...)` để Chat Agent chỉ thấy duy nhất `query_domain_graph` cho tầng đọc (giữ `getSpecsForUser(...)` cho `DocumentParserService` và unit test nội bộ); cập nhật `Plan-before-Execute Guard` và system prompt tương thích đầy đủ với `query_domain_graph`.
+- **Kiểm thử:** bổ sung 18 test thực tế & biên trong `DomainGraphQueryServiceTest.java` (quyền Trưởng phòng Nhân sự thêm ca OT, lọc quyền phòng ban, khử trùng lặp scope, Zero-Oracle khi `PERMISSION_DENIED`, `scope=COMPANY` không lộ anchor cá nhân, trùng tên nhân sự, `focus` dạng chuỗi/rỗng, tháng quá khứ/hiện tại/tương lai, `POLICY` không lặp vào `linkedContext`, tự kéo DAG xuyên miền `ORG+PERMISSION+POLICY`, end-to-end vòng ReAct + `PLAN_GUARD` + đổi ngày, `isPublicPolicyCacheable`, `PAYROLL` nhân sự khác không lộ quyền, `catalogOnly`) — chạy đủ 68/68 test PASS trên 5 bộ test chatbot & parser.
+
+---
+
 2026-12-24 ; Refactor - Gom toàn bộ miền Quy chế & Thông báo về 1 cổng duy nhất `PolicySearchTool` (Phương án A), gỡ `POLICY` khỏi `OrgGraphInspectTool`
 
 #### Mô tả:

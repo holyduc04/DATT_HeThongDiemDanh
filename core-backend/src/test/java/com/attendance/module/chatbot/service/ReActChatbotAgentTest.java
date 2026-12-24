@@ -138,7 +138,6 @@ class ReActChatbotAgentTest {
         ReflectionTestUtils.setField(graphService, "branchRepository", branchRepository);
         ReflectionTestUtils.setField(graphService, "departmentRepository", departmentRepository);
         ReflectionTestUtils.setField(graphService, "userRepository", userRepository);
-        ReflectionTestUtils.setField(graphService, "policyRepository", policyRepository);
 
         graphInspectTool = new OrgGraphInspectTool(graphService, support);
         ReflectionTestUtils.setField(graphInspectTool, "userRepository", userRepository);
@@ -378,22 +377,16 @@ class ReActChatbotAgentTest {
     }
 
     @Test
-    @DisplayName("8. Policy Catalog trên Graph & Thống kê Chấm công theo Phòng ban qua ResourceContext (không cache quyền theo lượt)")
+    @DisplayName("8. Policy đã tách khỏi OrgGraphSnapshot & Thống kê Chấm công theo Phòng ban qua ResourceContext")
     void shouldInspectPolicyCatalogOnGraphAndEnforceDepartmentScopeOnUnitAttendanceStats() throws Exception {
-        Policy p1 = Policy.builder().id(1L).title("Quy chế Chấm công 2026").isActive(true)
-                .visibility(PolicyVisibility.PUBLIC).effectiveFrom(LocalDate.of(2026, 11, 1)).build();
-        Policy p2 = Policy.builder().id(2L).title("Quy chế Nội bộ Ban Giám đốc").isActive(true)
-                .visibility(PolicyVisibility.PUBLIC).effectiveFrom(LocalDate.of(2026, 11, 5)).build();
-        when(policyRepository.findAll()).thenReturn(List.of(p1, p2));
         graphService.invalidate();
 
-        // Nhân viên chỉ được cấp quyền xem policyId=1 -> org_graph_inspect(type="POLICY") chỉ trả 1 quy chế
+        // POLICY không còn dựng tĩnh trong OrgGraphSnapshot (toàn bộ đi qua PolicySearchTool / query_domain_graph focus=POLICY)
         ToolExecutionContext policyCtx = new ToolExecutionContext(employee, LocalDate.of(2026, 11, 26), Set.of(1L), null);
         String policyJson = graphInspectTool.execute(policyCtx, Map.of("type", "POLICY"));
         var policyNode = new ObjectMapper().readTree(policyJson);
-        assertEquals("OK", policyNode.get("status").asText());
-        assertEquals(1, policyNode.get("matchedNodeCount").asInt());
-        assertEquals("Quy chế Chấm công 2026", policyNode.get("nodes").get(0).get("name").asText());
+        assertEquals("EMPTY", policyNode.get("status").asText());
+        assertEquals(0, policyNode.get("matchedNodeCount").asInt());
 
         // Nhân viên thường hỏi thống kê chấm công cả Phòng Nhân sự (departmentId=11) -> bị chặn qua canAccessDepartment
         when(dataScopeService.canAccessDepartment(11L, "attendance:read")).thenReturn(false);

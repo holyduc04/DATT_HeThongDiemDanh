@@ -13,8 +13,6 @@ import com.attendance.module.chatbot.engine.subject.EntityType;
 import com.attendance.module.chatbot.engine.tool.ChatbotQuerySupport;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.repository.ShiftRepository;
-import com.attendance.module.system.model.Policy;
-import com.attendance.module.system.repository.PolicyRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,15 +51,6 @@ public class OrganizationGraphService {
 
     @Autowired(required = false)
     private ShiftRepository shiftRepository;
-
-    @Autowired(required = false)
-    private PolicyRepository policyRepository;
-
-    @Autowired(required = false)
-    private com.attendance.module.chatbot.repository.PolicyKnowledgeChunkRepository policyChunkRepository;
-
-    @Autowired(required = false)
-    private com.attendance.module.chatbot.service.client.EmbeddingClientFactory embeddingClientFactory;
 
     private volatile OrgGraphSnapshot cachedSnapshot;
 
@@ -202,7 +191,7 @@ public class OrganizationGraphService {
             }
         }
 
-        // 6. SHIFT catalog nodes
+        // 6. SHIFT catalog nodes (giữ cho DocumentParserService đọc danh mục ca khi parse văn bản)
         for (Shift s : shifts) {
             if (s == null || s.getId() == null) continue;
             Map<String, Object> props = new LinkedHashMap<>();
@@ -213,188 +202,10 @@ public class OrganizationGraphService {
                     new GraphNode(OrgGraphSnapshot.shiftNodeId(s.getId()), OrgGraphSnapshot.TYPE_SHIFT, s.getId(), s.getShiftName(), props));
         }
 
-        // 7. POLICY catalog nodes + clause-level lifecycle & AMENDS edges
-        buildPolicyGraphNodes(nodes, edges);
+        // Lưu ý: POLICY không còn dựng tĩnh trong OrgGraphSnapshot; toàn bộ tra cứu Quy chế & Thông báo
+        // đi qua PolicySearchTool + PolicyDomainContributor để đảm bảo chính xác theo hiệu lực & lịch sử thay thế.
 
         return new OrgGraphSnapshot(nodes, edges, builtAtMs);
-    }
-
-    private void buildPolicyGraphNodes(Map<String, GraphNode> nodes, List<GraphEdge> edges) {
-        List<Policy> policies = policyRepository != null ? policyRepository.findAll() : List.of();
-        if (policies == null || policies.isEmpty()) {
-            return;
-        }
-        java.time.LocalDate today = java.time.LocalDate.now();
-        String activeProvider = (embeddingClientFactory != null && embeddingClientFactory.getClient() != null)
-                ? embeddingClientFactory.getClient().getProviderName()
-                : null;
-
-        Map<Long, Policy> policyById = new LinkedHashMap<>();
-        for (Policy p : policies) {
-            if (p == null || p.getId() == null || !Boolean.TRUE.equals(p.getIsActive())) continue;
-            if (p.getEffectiveFrom() != null && p.getEffectiveFrom().isAfter(today)) continue;
-            if (p.getEffectiveTo() != null && p.getEffectiveTo().isBefore(today)) continue;
-            policyById.put(p.getId(), p);
-        }
-        if (policyById.isEmpty()) {
-            return;
-        }
-
-        if (policyChunkRepository == null) {
-            for (Policy p : policyById.values()) {
-                Map<String, Object> props = new LinkedHashMap<>();
-                if (p.getCategory() != null) props.put("category", p.getCategory());
-                if (p.getEffectiveFrom() != null) props.put("effectiveFrom", p.getEffectiveFrom().toString());
-                if (p.getEffectiveTo() != null) props.put("effectiveTo", p.getEffectiveTo().toString());
-                if (p.getVisibility() != null) props.put("visibility", p.getVisibility().name());
-                props.put("lifecycleStatus", "ACTIVE_FULL");
-                nodes.put(OrgGraphSnapshot.policyNodeId(p.getId()),
-                        new GraphNode(OrgGraphSnapshot.policyNodeId(p.getId()), OrgGraphSnapshot.TYPE_POLICY, p.getId(), p.getTitle(), props));
-            }
-            return;
-        }
-
-        Map<Long, List<com.attendance.module.chatbot.model.PolicyKnowledgeChunk>> chunksByPolicy = new LinkedHashMap<>();
-        Map<Long, com.attendance.module.chatbot.model.PolicyKnowledgeChunk> chunkById = new LinkedHashMap<>();
-        for (Policy p : policyById.values()) {
-            List<com.attendance.module.chatbot.model.PolicyKnowledgeChunk> allForPolicy =
-                    policyChunkRepository.findByPolicyId(p.getId());
-            if (allForPolicy == null || allForPolicy.isEmpty()) {
-                chunksByPolicy.put(p.getId(), List.of());
-                continue;
-            }
-            List<com.attendance.module.chatbot.model.PolicyKnowledgeChunk> filtered = allForPolicy;
-            if (activeProvider != null) {
-                List<com.attendance.module.chatbot.model.PolicyKnowledgeChunk> byProvider = allForPolicy.stream()
-                        .filter(c -> c != null && activeProvider.equalsIgnoreCase(c.getEmbeddingProvider()))
-                        .toList();
-                if (!byProvider.isEmpty()) {
-                    filtered = byProvider;
-                }
-            }
-            // Chỉ lấy các chunk đang ACTIVE hoặc các chunk đã ARCHIVED thông qua con trỏ supersededByChunkId
-            List<com.attendance.module.chatbot.model.PolicyKnowledgeChunk> relevant = filtered.stream()
-                    .filter(c -> c != null && (Boolean.TRUE.equals(c.getIsActive()) || c.getSupersededByChunkId() != null))
-                    .toList();
-            if (relevant.isEmpty()) {
-                relevant = filtered;
-            }
-            chunksByPolicy.put(p.getId(), relevant);
-            for (com.attendance.module.chatbot.model.PolicyKnowledgeChunk c : relevant) {
-                if (c.getId() != null) {
-                    chunkById.put(c.getId(), c);
-                }
-            }
-        }
-
-        Set<Long> completelySupersededPolicyIds = new LinkedHashSet<>();
-        Map<Long, List<String>> activeClauseTitlesByPolicy = new LinkedHashMap<>();
-        Map<Long, List<String>> supersededClauseTitlesByPolicy = new LinkedHashMap<>();
-
-        for (Policy p : policyById.values()) {
-            List<com.attendance.module.chatbot.model.PolicyKnowledgeChunk> pChunks =
-                    chunksByPolicy.getOrDefault(p.getId(), List.of());
-            if (pChunks.isEmpty()) {
-                activeClauseTitlesByPolicy.put(p.getId(), List.of());
-                supersededClauseTitlesByPolicy.put(p.getId(), List.of());
-                continue;
-            }
-            List<String> activeTitles = new ArrayList<>();
-            List<String> supersededTitles = new ArrayList<>();
-            for (com.attendance.module.chatbot.model.PolicyKnowledgeChunk c : pChunks) {
-                if (Boolean.TRUE.equals(c.getIsActive())) {
-                    activeTitles.add(c.getTitle());
-                } else {
-                    supersededTitles.add(c.getTitle());
-                }
-            }
-            if (activeTitles.isEmpty()) {
-                completelySupersededPolicyIds.add(p.getId());
-            } else {
-                activeClauseTitlesByPolicy.put(p.getId(), activeTitles);
-                supersededClauseTitlesByPolicy.put(p.getId(), supersededTitles);
-            }
-        }
-
-        // Xác định quan hệ sửa đổi/thay thế giữa các Policy dựa trên con trỏ supersededByChunkId
-        Map<Long, Set<Long>> amendsTargetsByNewPolicy = new LinkedHashMap<>();
-        Map<Long, List<String>> completelyReplacedTitlesByNewPolicy = new LinkedHashMap<>();
-
-        for (Policy oldP : policyById.values()) {
-            List<com.attendance.module.chatbot.model.PolicyKnowledgeChunk> pChunks =
-                    chunksByPolicy.getOrDefault(oldP.getId(), List.of());
-            for (com.attendance.module.chatbot.model.PolicyKnowledgeChunk oc : pChunks) {
-                if (oc.getSupersededByChunkId() == null) continue;
-                com.attendance.module.chatbot.model.PolicyKnowledgeChunk targetChunk = chunkById.get(oc.getSupersededByChunkId());
-                if (targetChunk == null || targetChunk.getPolicy() == null || targetChunk.getPolicy().getId() == null) continue;
-                Long newPid = targetChunk.getPolicy().getId();
-                if (Objects.equals(newPid, oldP.getId())) continue;
-
-                if (completelySupersededPolicyIds.contains(oldP.getId())) {
-                    String label = oldP.getTitle() + (oldP.getEffectiveFrom() != null ? " (Hiệu lực " + oldP.getEffectiveFrom() + " — Đã hết hiệu lực do bị thay thế toàn bộ)" : " (Đã bị thay thế toàn bộ)");
-                    List<String> list = completelyReplacedTitlesByNewPolicy.computeIfAbsent(newPid, k -> new ArrayList<>());
-                    if (!list.contains(label)) {
-                        list.add(label);
-                    }
-                } else {
-                    amendsTargetsByNewPolicy.computeIfAbsent(newPid, k -> new LinkedHashSet<>()).add(oldP.getId());
-                }
-            }
-        }
-
-        for (Policy p : policyById.values()) {
-            if (completelySupersededPolicyIds.contains(p.getId())) {
-                // Văn bản cũ đã bị thay thế 100% điều khoản -> không tạo nút POLICY hiện hành
-                continue;
-            }
-            List<String> activeClauses = activeClauseTitlesByPolicy.getOrDefault(p.getId(), List.of());
-            List<String> supersededClauses = supersededClauseTitlesByPolicy.getOrDefault(p.getId(), List.of());
-            boolean amendsAnother = amendsTargetsByNewPolicy.containsKey(p.getId());
-
-            Map<String, Object> props = new LinkedHashMap<>();
-            if (p.getCategory() != null) props.put("category", p.getCategory());
-            if (p.getEffectiveFrom() != null) props.put("effectiveFrom", p.getEffectiveFrom().toString());
-            if (p.getEffectiveTo() != null) props.put("effectiveTo", p.getEffectiveTo().toString());
-            if (p.getVisibility() != null) props.put("visibility", p.getVisibility().name());
-
-            String lifecycleStatus;
-            if (!supersededClauses.isEmpty()) {
-                lifecycleStatus = "PARTIALLY_AMENDED";
-            } else if (amendsAnother) {
-                lifecycleStatus = "ACTIVE_AMENDMENT";
-            } else {
-                lifecycleStatus = "ACTIVE_FULL";
-            }
-            props.put("lifecycleStatus", lifecycleStatus);
-
-            if (!activeClauses.isEmpty()) {
-                props.put("activeClauseCount", activeClauses.size());
-                props.put("activeClauses", activeClauses);
-            }
-            if (!supersededClauses.isEmpty()) {
-                props.put("supersededClauseCount", supersededClauses.size());
-                props.put("supersededClauses", supersededClauses);
-            }
-            List<String> replacedCompletely = completelyReplacedTitlesByNewPolicy.get(p.getId());
-            if (replacedCompletely != null && !replacedCompletely.isEmpty()) {
-                props.put("replacesCompletely", replacedCompletely);
-            }
-
-            nodes.put(OrgGraphSnapshot.policyNodeId(p.getId()),
-                    new GraphNode(OrgGraphSnapshot.policyNodeId(p.getId()), OrgGraphSnapshot.TYPE_POLICY, p.getId(), p.getTitle(), props));
-        }
-
-        // Dựng cạnh POLICY:new --[AMENDS]--> POLICY:old
-        for (Map.Entry<Long, Set<Long>> entry : amendsTargetsByNewPolicy.entrySet()) {
-            String fromNodeId = OrgGraphSnapshot.policyNodeId(entry.getKey());
-            if (!nodes.containsKey(fromNodeId)) continue;
-            for (Long oldPid : entry.getValue()) {
-                String toNodeId = OrgGraphSnapshot.policyNodeId(oldPid);
-                if (nodes.containsKey(toNodeId)) {
-                    edges.add(new GraphEdge(fromNodeId, OrgGraphSnapshot.REL_AMENDS, toNodeId, "Sửa đổi, bổ sung điều khoản quy chế"));
-                }
-            }
-        }
     }
 
     // ==================== 3-TIER SEARCH ====================

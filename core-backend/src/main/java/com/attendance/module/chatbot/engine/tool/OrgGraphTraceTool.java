@@ -32,6 +32,11 @@ public class OrgGraphTraceTool implements ChatbotTool {
     }
 
     @Override
+    public boolean exposeToChatAgent() {
+        return false;
+    }
+
+    @Override
     public ToolSpec specForUser(User currentUser) {
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("fromSelf", Map.of(

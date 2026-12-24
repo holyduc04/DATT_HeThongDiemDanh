@@ -3,9 +3,12 @@ package com.attendance.module.chatbot.engine.tool;
 import com.attendance.enums.AccountStatus;
 import com.attendance.module.auth.model.Branch;
 import com.attendance.module.auth.model.Department;
+import com.attendance.module.auth.model.Permission;
+import com.attendance.module.auth.model.PermissionGrant;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
+import com.attendance.module.auth.repository.PermissionGrantRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
@@ -50,6 +53,9 @@ public class ChatbotQuerySupport {
 
     @Autowired(required = false)
     private BranchRepository branchRepository;
+
+    @Autowired(required = false)
+    private PermissionGrantRepository permissionGrantRepository;
 
     @Autowired(required = false)
     private DataScopeService dataScopeService;
@@ -481,5 +487,157 @@ public class ChatbotQuerySupport {
         } catch (Exception e) {
             return String.valueOf(obj);
         }
+    }
+
+    // ==================== DYNAMIC PERMISSION OVERLAY (Zanzibar / ReBAC) ====================
+
+    /**
+     * Đọc trực tiếp các quyền hiệu lực từ {@code permission_grants} của CHÍNH {@code currentUser}.
+     * Không cache vào đồ thị tổ chức dùng chung để đảm bảo cô lập quyền giữa các user.
+     */
+    public List<Map<String, Object>> myActivePermissions(User currentUser, String keywordOrPrefix) {
+        if (currentUser == null || currentUser.getId() == null || permissionGrantRepository == null) {
+            return List.of();
+        }
+        List<PermissionGrant> grants = permissionGrantRepository.findActiveGrantsForSubject(
+                currentUser.getId(), java.time.LocalDateTime.now());
+        if (grants == null || grants.isEmpty()) {
+            return List.of();
+        }
+        String kw = fold(keywordOrPrefix);
+        Map<String, PermissionGrant> widestByCode = new LinkedHashMap<>();
+        for (PermissionGrant g : grants) {
+            if (g == null || g.getPermission() == null || g.getPermission().getCode() == null) continue;
+            Permission p = g.getPermission();
+            if (!kw.isEmpty() && !matchesPermissionKeyword(p, kw)) {
+                continue;
+            }
+            String code = p.getCode();
+            PermissionGrant existing = widestByCode.get(code);
+            if (existing == null || scopeRank(g.getScopeType()) > scopeRank(existing.getScopeType())) {
+                widestByCode.put(code, g);
+            }
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (PermissionGrant g : widestByCode.values()) {
+            result.add(toPermissionView(g));
+        }
+        return result;
+    }
+
+    /**
+     * Lọc các quyền hiệu lực của {@code currentUser} có tác dụng trên một {@code departmentId} cụ thể
+     * (gồm {@code SCOPE_TENANT} và {@code SCOPE_DEPT_DIRECT} khớp phòng ban).
+     */
+    public List<Map<String, Object>> myPermissionsOnDepartment(User currentUser, Long departmentId) {
+        if (currentUser == null || currentUser.getId() == null || departmentId == null || permissionGrantRepository == null) {
+            return List.of();
+        }
+        List<PermissionGrant> grants = permissionGrantRepository.findActiveGrantsForSubject(
+                currentUser.getId(), java.time.LocalDateTime.now());
+        if (grants == null || grants.isEmpty()) {
+            return List.of();
+        }
+        Long userDeptId = currentUser.getDepartmentEntity() != null ? currentUser.getDepartmentEntity().getId() : null;
+        Map<String, PermissionGrant> widestByCode = new LinkedHashMap<>();
+        for (PermissionGrant g : grants) {
+            if (g == null || g.getPermission() == null || g.getPermission().getCode() == null) continue;
+            String scope = g.getScopeType() != null ? g.getScopeType().trim().toUpperCase(Locale.ROOT) : "";
+            boolean applies = "SCOPE_TENANT".equals(scope)
+                    || ("SCOPE_DEPT_DIRECT".equals(scope) && (Objects.equals(g.getDepartmentId(), departmentId)
+                    || (g.getDepartmentId() == null && Objects.equals(userDeptId, departmentId))));
+            if (!applies) continue;
+            String code = g.getPermission().getCode();
+            PermissionGrant existing = widestByCode.get(code);
+            if (existing == null || scopeRank(scope) > scopeRank(existing.getScopeType())) {
+                widestByCode.put(code, g);
+            }
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (PermissionGrant g : widestByCode.values()) {
+            result.add(toPermissionView(g));
+        }
+        return result;
+    }
+
+    /**
+     * Lọc các quyền hiệu lực của {@code currentUser} liên quan đến một hoặc nhiều tiền tố mã quyền
+     * (ví dụ: {@code "shift:"}, {@code "schedule:"}, {@code "leave:approve_ot"}).
+     */
+    public List<Map<String, Object>> myActivePermissionsByPrefixes(User currentUser, Collection<String> prefixes) {
+        if (currentUser == null || currentUser.getId() == null || prefixes == null || prefixes.isEmpty()
+                || permissionGrantRepository == null) {
+            return List.of();
+        }
+        List<Map<String, Object>> all = myActivePermissions(currentUser, null);
+        if (all.isEmpty()) return List.of();
+        List<String> lowerPrefixes = prefixes.stream()
+                .filter(Objects::nonNull)
+                .map(s -> s.trim().toLowerCase(Locale.ROOT))
+                .filter(s -> !s.isEmpty())
+                .toList();
+        return all.stream()
+                .filter(item -> {
+                    String code = String.valueOf(item.getOrDefault("code", "")).toLowerCase(Locale.ROOT);
+                    return lowerPrefixes.stream().anyMatch(p -> code.startsWith(p) || code.equals(p));
+                })
+                .toList();
+    }
+
+    private boolean matchesPermissionKeyword(Permission p, String foldedKw) {
+        if (foldedKw.isEmpty()) return true;
+        String code = fold(p.getCode());
+        String name = fold(p.getName());
+        String module = fold(p.getModule());
+        String desc = fold(p.getDescription());
+        if (code.contains(foldedKw) || name.contains(foldedKw) || module.contains(foldedKw) || desc.contains(foldedKw)) {
+            return true;
+        }
+        // Đồng nghĩa nghiệp vụ phổ biến (OT / ca / lịch / phép / công / lương)
+        if ((foldedKw.contains("ot") || foldedKw.contains("tang ca") || foldedKw.contains("lam them"))
+                && (code.contains("ot") || code.startsWith("shift:") || code.startsWith("schedule:"))) {
+            return true;
+        }
+        if ((foldedKw.contains("ca") || foldedKw.contains("lich") || foldedKw.contains("phan ca"))
+                && (code.startsWith("shift:") || code.startsWith("schedule:"))) {
+            return true;
+        }
+        return false;
+    }
+
+    private int scopeRank(String scopeType) {
+        if (scopeType == null) return 0;
+        return switch (scopeType.trim().toUpperCase(Locale.ROOT)) {
+            case "SCOPE_TENANT" -> 4;
+            case "SCOPE_ASSIGNED_BRANCH" -> 3;
+            case "SCOPE_DEPT_DIRECT" -> 2;
+            case "SCOPE_SELF" -> 1;
+            default -> 0;
+        };
+    }
+
+    public String scopeLabel(String scopeType) {
+        if (scopeType == null) return "Chưa xác định";
+        return switch (scopeType.trim().toUpperCase(Locale.ROOT)) {
+            case "SCOPE_TENANT" -> "Toàn công ty";
+            case "SCOPE_ASSIGNED_BRANCH" -> "Chi nhánh được giao";
+            case "SCOPE_DEPT_DIRECT" -> "Phòng ban trực tiếp";
+            case "SCOPE_SELF" -> "Cá nhân";
+            default -> scopeType;
+        };
+    }
+
+    private Map<String, Object> toPermissionView(PermissionGrant g) {
+        Permission p = g.getPermission();
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("code", p.getCode());
+        m.put("name", p.getName());
+        m.put("module", p.getModule());
+        m.put("scopeType", g.getScopeType());
+        m.put("scopeLabel", scopeLabel(g.getScopeType()));
+        if (g.getDepartmentId() != null) {
+            m.put("departmentId", g.getDepartmentId());
+        }
+        return m;
     }
 }

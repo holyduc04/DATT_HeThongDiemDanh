@@ -14,4 +14,13 @@ public interface ChatbotTool {
     ToolSpec specForUser(User currentUser);
 
     String execute(ToolExecutionContext context, Map<String, Object> arguments);
+
+    /**
+     * Có hiển thị tool này cho ReAct Chat Agent (MCP) hay không.
+     * Các tool đọc chuyên biệt nội bộ (đã hợp nhất sau {@code query_domain_graph}) có thể trả {@code false}
+     * để tránh trùng lặp schema với LLM trong khi vẫn hoạt động như bean nội bộ / cho parser.
+     */
+    default boolean exposeToChatAgent() {
+        return true;
+    }
 }

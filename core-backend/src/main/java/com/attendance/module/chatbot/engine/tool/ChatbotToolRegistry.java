@@ -34,6 +34,19 @@ public class ChatbotToolRegistry {
                 .toList();
     }
 
+    /**
+     * Danh sách tool MCP dành riêng cho ReAct Chat Agent (đã lọc các tool đọc phân mảnh
+     * được hợp nhất sau trục {@code query_domain_graph}).
+     */
+    public List<ToolSpec> getSpecsForChatAgent(User user) {
+        return tools.values().stream()
+                .filter(ChatbotTool::exposeToChatAgent)
+                .map(t -> t.specForUser(user))
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(ToolSpec::name))
+                .toList();
+    }
+
     public String execute(String toolName, ToolExecutionContext context, Map<String, Object> arguments) {
         if (toolName == null || !tools.containsKey(toolName)) {
             return "TOOL_ERROR: Công cụ '" + toolName + "' không tồn tại trên hệ thống.";
