@@ -1,20 +1,25 @@
 package com.attendance.module.attendance.scheduler;
 
-import com.attendance.enums.AttendanceStatus;
-import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
-
-import com.attendance.module.attendance.model.Attendance;
-import com.attendance.module.auth.model.User;
-import com.attendance.enums.UserRole;
 import com.attendance.enums.AccountStatus;
+import com.attendance.enums.AttendanceStatus;
+import com.attendance.enums.TimesheetPeriodStatus;
+import com.attendance.enums.UserRole;
+import com.attendance.module.attendance.model.Attendance;
+import com.attendance.module.attendance.model.TimesheetPeriod;
 import com.attendance.module.attendance.repository.AttendanceRepository;
+import com.attendance.module.attendance.repository.TimesheetPeriodRepository;
+import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
+import com.attendance.module.leave.service.workday.ResolvedWorkday;
+import com.attendance.module.leave.service.workday.WorkdayResolutionCoordinator;
+import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
+import com.attendance.module.system.recovery.RecoveryTask;
 import com.attendance.module.system.service.EmailService;
-import com.attendance.module.leave.service.EffectiveDayRuleService;
-import com.attendance.module.leave.service.WorkingDayService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.annotation.Order;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,80 +27,173 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-import com.attendance.module.schedule.model.Shift;
-import com.attendance.module.attendance.service.AttendanceService;
-
+/**
+ * Chốt công cuối ngày (23:00) và phục hồi bù dữ liệu vắng mặt / quên Check-out trên nền
+ * khi server khởi động lại sau sự cố hoặc tắt máy.
+ */
+@Slf4j
 @Component
+@Order(50)
 @RequiredArgsConstructor
-public class AttendanceScheduler {
+public class AttendanceScheduler implements RecoveryTask {
+
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private final UserRepository userRepository;
     private final AttendanceRepository attendanceRepository;
     private final EmailService emailService;
-    private final WorkingDayService workingDayService;
-    private final AttendanceService attendanceService;
-    private final com.attendance.module.schedule.repository.UserShiftScheduleRepository scheduleRepository;
+    private final UserShiftScheduleRepository scheduleRepository;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private EffectiveDayRuleService effectiveDayRuleService;
+    @Autowired(required = false)
+    private WorkdayResolutionCoordinator workdayResolutionCoordinator;
+
+    @Autowired(required = false)
+    private TimesheetPeriodRepository timesheetPeriodRepository;
+
+    @Override
+    public String taskName() {
+        return "attendance-reconciliation";
+    }
 
     /**
-     * Quét bù ngay khi ứng dụng khởi động xong để chốt mọi ca mở quá hạn từ các ngày trước
-     * (tránh treo ca cũ khi server/Docker tắt qua đêm hoặc qua cuối tuần).
+     * Phục hồi bù trên nền sau khi server khởi động lại:
+     * 1. Quét bù ABSENT từ đầu tháng hiện tại đến hôm qua (idempotent, bỏ qua kỳ đã khóa, không spam email).
+     * 2. Chốt mọi ca quên Check-out quá hạn từ các ngày trước.
      */
-    @EventListener(ApplicationReadyEvent.class)
+    @Override
     @Transactional
-    public void sweepOverdueForgotCheckoutsOnStartup() {
-        int closed = sweepOverdueForgotCheckouts(false);
-        if (closed > 0) {
-            System.out.println("=== [STARTUP SWEEP] Đã tự động chốt " + closed + " ca quên Check-out từ các ngày trước ===");
+    public void recover() {
+        LocalDate today = LocalDate.now();
+        int absentsCreated = reconcileAbsencesInRange(today.withDayOfMonth(1), today.minusDays(1), false);
+        int closedForgot = sweepOverdueForgotCheckouts(false);
+        log.info("[ATTENDANCE_RECOVERY] Đã bù {} bản ghi ABSENT và chốt {} ca quên Check-out.",
+                absentsCreated, closedForgot);
+    }
+
+    @Scheduled(cron = "${attendance.scheduler.cron:0 0 23 * * *}")
+    @Transactional
+    public void autoCheckDailyAttendance() {
+        LocalDate today = LocalDate.now();
+        int absentsCreated = reconcileAbsenceForDate(today, true);
+        int closedForgot = sweepOverdueForgotCheckouts(true);
+        log.info("[ATTENDANCE_CRON] Ngày {}: sinh {} bản ghi ABSENT và chốt {} ca quên Check-out.",
+                today, absentsCreated, closedForgot);
+    }
+
+    @Transactional
+    public int reconcileAbsencesInRange(LocalDate from, LocalDate to, boolean sendEmail) {
+        if (from == null || to == null || to.isBefore(from)) {
+            return 0;
         }
+        int totalCreated = 0;
+        LocalDate cur = from;
+        while (!cur.isAfter(to)) {
+            totalCreated += reconcileAbsenceForDate(cur, sendEmail);
+            cur = cur.plusDays(1);
+        }
+        return totalCreated;
+    }
+
+    /**
+     * Đối soát & sinh bù ABSENT cho 1 ngày cụ thể (idempotent):
+     * - Bỏ qua nếu kỳ chấm công đã LOCKED/ARCHIVED.
+     * - Dùng duy nhất {@link WorkdayResolutionCoordinator} để tự loại trừ ngày lễ, cuối tuần, nghỉ hoán đổi và APPROVED_LEAVE.
+     */
+    @Transactional
+    public int reconcileAbsenceForDate(LocalDate targetDate, boolean sendEmail) {
+        if (targetDate == null || isTimesheetPeriodLocked(targetDate)) {
+            return 0;
+        }
+        Date sqlDate = Date.valueOf(targetDate);
+        List<User> allUsers = userRepository.findAll();
+        List<Attendance> existingAttendances = attendanceRepository.findByDate(sqlDate);
+        List<Attendance> toSave = new ArrayList<>();
+        String dateStr = targetDate.format(DATE_FMT);
+
+        for (User user : allUsers) {
+            UserRole role = UserRole.fromValue(user.getRole());
+            if (role == UserRole.ADMIN || role == UserRole.EXECUTIVE
+                    || user.getStatus() != AccountStatus.ACTIVE) {
+                continue;
+            }
+
+            if (workdayResolutionCoordinator != null) {
+                ResolvedWorkday resolved = workdayResolutionCoordinator.resolveDay(user, targetDate);
+                if (resolved != null && (!resolved.isWorkingDay() || resolved.isDayOff())) {
+                    continue;
+                }
+            }
+
+            var schedules = scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(user.getId(), sqlDate);
+            for (var schedule : schedules) {
+                Shift shift = schedule.getShift();
+                if (shift == null || (shift.getEndTime() != null && shift.getStartTime() != null
+                        && shift.getEndTime().isBefore(shift.getStartTime()))) {
+                    continue;
+                }
+                boolean alreadyRecorded = existingAttendances.stream().anyMatch(a ->
+                        a.getUser() != null && user.getId().equals(a.getUser().getId())
+                                && a.getShift() != null && shift.getId().equals(a.getShift().getId()));
+                if (alreadyRecorded) {
+                    continue;
+                }
+                toSave.add(Attendance.builder()
+                        .user(user)
+                        .shift(shift)
+                        .date(sqlDate)
+                        .status(AttendanceStatus.ABSENT)
+                        .note("Hệ thống ghi nhận vắng mặt cho ca đã phân công.")
+                        .build());
+                if (sendEmail && emailService != null) {
+                    try {
+                        emailService.sendAbsenceWarningEmail(user.getEmail(), user.getFullName(), dateStr);
+                    } catch (Exception e) {
+                        log.warn("[ATTENDANCE] Không gửi được email cảnh báo vắng mặt cho {}: {}",
+                                user.getFullName(), e.getMessage());
+                    }
+                }
+            }
+        }
+
+        if (!toSave.isEmpty()) {
+            attendanceRepository.saveAll(toSave);
+        }
+        return toSave.size();
     }
 
     /**
      * Quét và chốt FORGOT_CHECKOUT cho TẤT CẢ nhân sự (bao gồm cả Admin & Giám đốc) đang có ca mở quá hạn.
-     * @param includeTodayDayShifts true khi chạy cron 23:00 cuối ngày để chốt luôn ca ngày hôm nay.
      */
     @Transactional
     public int sweepOverdueForgotCheckouts(boolean includeTodayDayShifts) {
         LocalDate todayLocal = LocalDate.now();
         LocalDateTime now = LocalDateTime.now();
-        Date today = Date.valueOf(todayLocal);
-        java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy");
 
         List<User> allUsers = userRepository.findAll();
         List<Attendance> toClose = new ArrayList<>();
 
         for (User user : allUsers) {
             Optional<Attendance> activeCheckIn = attendanceRepository.findActiveCheckInForCheckOut(user.getId());
-            if (activeCheckIn.isEmpty()) {
-                continue;
-            }
+            if (activeCheckIn.isEmpty()) continue;
+
             Attendance active = activeCheckIn.get();
-            if (active.getStatus() == AttendanceStatus.APPROVED_LEAVE || active.getDate() == null) {
-                continue;
-            }
+            if (active.getStatus() == AttendanceStatus.APPROVED_LEAVE || active.getDate() == null) continue;
+
             LocalDate activeDate = active.getDate().toLocalDate();
             Shift shift = active.getShift();
             boolean isOvernight = shift != null && shift.getStartTime() != null && shift.getEndTime() != null
                     && shift.getEndTime().isBefore(shift.getStartTime());
 
             if (activeDate.equals(todayLocal)) {
-                // Trong ngày hôm nay: chỉ chốt ca ngày khi chạy cron cuối ngày (23:00), luôn bỏ qua ca đêm đang chạy
-                if (!includeTodayDayShifts || isOvernight) {
-                    continue;
-                }
+                if (!includeTodayDayShifts || isOvernight) continue;
             } else if (activeDate.equals(todayLocal.minusDays(1)) && isOvernight) {
-                // Ca đêm bắt đầu từ hôm qua: chỉ chốt nếu đã quá giờ kết thúc ca đêm + 2 giờ ân hạn
                 LocalDateTime overnightCutoff = LocalDateTime.of(todayLocal, shift.getEndTime()).plusHours(2);
-                if (now.isBefore(overnightCutoff)) {
-                    continue;
-                }
+                if (now.isBefore(overnightCutoff)) continue;
             } else if (activeDate.isAfter(todayLocal)) {
                 continue;
             }
@@ -104,10 +202,14 @@ public class AttendanceScheduler {
             active.setNote("Hệ thống tự động chốt ca do nhân viên quên Check-out cuối ca.");
             toClose.add(active);
 
-            try {
-                emailService.sendForgotCheckOutEmail(user.getEmail(), user.getFullName(), sdf.format(active.getDate()));
-            } catch (Exception e) {
-                System.out.println("-> [LỖI MAIL] Đã chốt QUÊN CHECK-OUT nhưng lỗi gửi email: " + user.getFullName());
+            if (emailService != null) {
+                try {
+                    emailService.sendForgotCheckOutEmail(
+                            user.getEmail(), user.getFullName(), activeDate.format(DATE_FMT));
+                } catch (Exception e) {
+                    log.warn("[ATTENDANCE] Đã chốt FORGOT_CHECKOUT nhưng lỗi gửi email cho {}: {}",
+                            user.getFullName(), e.getMessage());
+                }
             }
         }
 
@@ -117,72 +219,13 @@ public class AttendanceScheduler {
         return toClose.size();
     }
 
-    // Tự động quét vào lúc 23:00 hàng ngày
-    @Scheduled(cron = "${attendance.scheduler.cron:0 0 23 * * *}")
-    @Transactional
-    public void autoCheckDailyAttendance() {
-        System.out.println("\n=== [CRON JOB] BẮT ĐẦU QUÉT TỰ ĐỘNG CHỐT CÔNG CUỐI NGÀY ===");
-
-        LocalDate todayLocalDate = LocalDate.now();
-
-        if (effectiveDayRuleService == null && !workingDayService.isEffectiveWorkingDay(todayLocalDate)) {
-            int closed = sweepOverdueForgotCheckouts(true);
-            System.out.println("-> Hôm nay là ngày nghỉ, bỏ qua sinh vắng mặt; đã chốt " + closed + " ca quên Check-out.");
-            System.out.println("=== [CRON JOB] KẾT THÚC QUÉT DỮ LIỆU ===\n");
-            return;
-        }
-
-        Date today = Date.valueOf(todayLocalDate);
-
-        // Tối ưu hiệu năng: Lấy dữ liệu 1 lần lên RAM xử lý
-        List<User> allUsers = userRepository.findAll();
-        List<Attendance> todayAttendances = attendanceRepository.findByDate(today);
-
-        List<Attendance> recordsToSave = new ArrayList<>();
-        java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy");
-        String dateStr = sdf.format(today);
-
-        for (User user : allUsers) {
-            // Chỉ bỏ qua Quản trị viên, Ban Lãnh Đạo và nhân sự nghỉ việc ở bước tự sinh ABSENT
-            UserRole role = UserRole.fromValue(user.getRole());
-            if (role == UserRole.ADMIN || role == UserRole.EXECUTIVE
-                    || user.getStatus() != AccountStatus.ACTIVE) {
-                continue;
-            }
-
-            var schedules = scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(user.getId(), today);
-            for (var schedule : schedules) {
-                Shift shift = schedule.getShift();
-                if (shift.getEndTime().isBefore(shift.getStartTime())) continue;
-                boolean isWorkingForUserShift = effectiveDayRuleService != null
-                        ? effectiveDayRuleService.resolve(user, todayLocalDate, shift).isWorkingDay()
-                        : workingDayService.isEffectiveWorkingDay(todayLocalDate);
-                if (!isWorkingForUserShift) {
-                    continue;
-                }
-                boolean present = todayAttendances.stream().anyMatch(a -> a.getUser().getId().equals(user.getId())
-                        && a.getShift() != null && a.getShift().getId().equals(shift.getId()));
-                if (!present) {
-                    recordsToSave.add(Attendance.builder().user(user).shift(shift)
-                            .date(today).status(com.attendance.enums.AttendanceStatus.ABSENT)
-                            .note("Hệ thống ghi nhận vắng mặt cho ca đã phân công.").build());
-                    try {
-                        emailService.sendAbsenceWarningEmail(user.getEmail(), user.getFullName(), dateStr);
-                    } catch (Exception e) {
-                        System.out.println("Cannot send absence email: " + e.getMessage());
-                    }
-                }
-            }
-        }
-
-        // Thực thi cập nhật/thêm mới đồng loạt xuống Database
-        if (!recordsToSave.isEmpty()) {
-            attendanceRepository.saveAll(recordsToSave);
-        }
-
-        // Chốt QUÊN CHECK-OUT cho TẤT CẢ nhân sự (không loại trừ ADMIN / EXECUTIVE)
-        int closedForgot = sweepOverdueForgotCheckouts(true);
-        System.out.println("\n-> Đã sinh " + recordsToSave.size() + " bản ghi vắng mặt và chốt " + closedForgot + " ca quên Check-out.");
-        System.out.println("=== [CRON JOB] KẾT THÚC QUÉT DỮ LIỆU THÀNH CÔNG ===\n");
+    private boolean isTimesheetPeriodLocked(LocalDate date) {
+        if (timesheetPeriodRepository == null) return false;
+        TimesheetPeriod period = timesheetPeriodRepository
+                .findByMonthAndYear(date.getMonthValue(), date.getYear())
+                .orElse(null);
+        return period != null && period.getStatus() != null
+                && (period.getStatus() == TimesheetPeriodStatus.LOCKED
+                    || period.getStatus() == TimesheetPeriodStatus.ARCHIVED);
     }
 }

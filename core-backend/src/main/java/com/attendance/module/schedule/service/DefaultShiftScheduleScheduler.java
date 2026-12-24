@@ -1,34 +1,39 @@
 package com.attendance.module.schedule.service;
 
+import com.attendance.module.system.recovery.RecoveryTask;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.YearMonth;
 
 /**
- * Kích hoạt phân ca mặc định bất đồng bộ lúc khởi động và đầu mỗi tháng
- * thông qua bean tách biệt để proxy {@code @Async} hoạt động chuẩn.
+ * Kích hoạt phân ca mặc định lúc đầu mỗi tháng và phục hồi bù trên nền khi khởi động.
  */
 @Component
+@Order(20)
 @RequiredArgsConstructor
-public class DefaultShiftScheduleScheduler {
+public class DefaultShiftScheduleScheduler implements RecoveryTask {
 
     private final DefaultShiftScheduleService defaultShiftScheduleService;
 
     @Value("${attendance.schedule.auto-seed-default-enabled:true}")
     private boolean autoSeedDefaultEnabled = true;
 
-    @EventListener(ApplicationReadyEvent.class)
-    public void seedCurrentAndNextMonthAsync() {
+    @Override
+    public String taskName() {
+        return "default-shift-schedule";
+    }
+
+    @Override
+    public void recover() {
         if (!autoSeedDefaultEnabled) {
             return;
         }
         YearMonth current = YearMonth.now();
-        defaultShiftScheduleService.ensureDefaultShiftsForActiveUsersAsync(
+        defaultShiftScheduleService.ensureDefaultShiftsForActiveUsers(
                 current.atDay(1), current.plusMonths(1).atEndOfMonth());
     }
 
@@ -39,6 +44,6 @@ public class DefaultShiftScheduleScheduler {
         }
         YearMonth nextMonth = YearMonth.now().plusMonths(1);
         defaultShiftScheduleService.ensureDefaultShiftsForActiveUsersAsync(
-                nextMonth.atDay(1), nextMonth.atEndOfMonth());
+                nextMonth.atDay(1), nextMonth.plusMonths(1).atEndOfMonth());
     }
 }

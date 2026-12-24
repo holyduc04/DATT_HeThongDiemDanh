@@ -2,6 +2,9 @@ package com.attendance.module.chatbot.engine.tool;
 
 import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.auth.model.User;
+import com.attendance.module.chatbot.engine.common.PeriodInfo;
+import com.attendance.module.chatbot.engine.common.PeriodLookup;
+import com.attendance.module.chatbot.engine.common.ToolResponse;
 import com.attendance.module.chatbot.service.client.ToolSpec;
 import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
@@ -35,6 +38,9 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
     @Autowired(required = false)
     private EmployeeRequestRepository employeeRequestRepository;
 
+    @Autowired(required = false)
+    private PeriodLookup periodLookup;
+
     @Override
     public String getName() {
         return TOOL_NAME;
@@ -62,6 +68,11 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
         props.put("branchId", Map.of(
                 "type", "integer",
                 "description", "ID chi nhánh (dùng khi cần thống kê đơn nghỉ phép của cả chi nhánh)."
+        ));
+        props.put("scope", Map.of(
+                "type", "string",
+                "enum", List.of("DEPARTMENT", "BRANCH", "COMPANY"),
+                "description", "Phạm vi thống kê tập thể: DEPARTMENT (kèm departmentId), BRANCH (kèm branchId), hoặc COMPANY (toàn công ty)."
         ));
         props.put("year", Map.of(
                 "type", "integer",
@@ -91,11 +102,9 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
     public String execute(ToolExecutionContext context, Map<String, Object> arguments) {
         Map<String, Object> args = arguments != null ? arguments : Map.of();
         User currentUser = context.getCurrentUser();
-        boolean self = support.asBoolean(args.get("self"));
-        Long userId = support.parsePositiveLong(args.get("userId"));
-        String userName = support.asString(args.get("userName"));
-        Long departmentId = support.parsePositiveLong(args.get("departmentId"));
-        Long branchId = support.parsePositiveLong(args.get("branchId"));
+        if (support.hasInvalidDate(args.get("startDate")) || support.hasInvalidDate(args.get("endDate"))) {
+            return support.toJson(Map.of("status", "EMPTY", "message", "Định dạng ngày không hợp lệ, cần định dạng YYYY-MM-DD."));
+        }
         LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
         LocalDate start = support.parseDate(args.get("startDate"), null);
         LocalDate end = support.parseDate(args.get("endDate"), start);
@@ -104,31 +113,28 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
                 ? explicitYear
                 : (start != null ? start.getYear() : today.getYear());
 
-        if (!self && userId == null && userName == null && (departmentId != null || branchId != null)) {
-            return executeUnitLeaveStats(context, currentUser, departmentId, branchId, start, end);
+        ChatbotQuerySupport.TargetResolution resolved = support.resolveTarget(args, currentUser, "leave:read");
+        if (!resolved.isOk()) {
+            if (resolved.isPermissionDenied()) {
+                context.markPermissionDenied(resolved.message());
+            }
+            return support.toJson(Map.of("status", resolved.status(), "message", resolved.message()));
         }
-
-        Optional<User> targetOpt = support.resolveTargetUser(userId, self, userName, currentUser);
-        if (targetOpt.isEmpty()) {
-            return support.toJson(Map.of("status", "EMPTY", "message", "Không tìm thấy nhân sự phù hợp."));
+        if (resolved.isUnit()) {
+            return executeUnitLeaveStats(context, resolved, start, end);
         }
-        User target = targetOpt.get();
+        User target = resolved.singleUser();
 
         log.info("[TOOL:query_leave] targetUserId={} year={} range={}..{}", target.getId(), year, start, end);
 
-        if (!support.canAccessPrivateUser(target.getId(), currentUser, "leave:read")) {
-            String deniedMsg = "Bạn không có quyền xem dữ liệu nghỉ phép của nhân sự được yêu cầu.";
-            context.markPermissionDenied(deniedMsg);
-            return support.toJson(Map.of("status", "PERMISSION_DENIED", "message", deniedMsg));
-        }
-
-        Double availableDays = null;
+        AnnualLeaveService.Balance balance = null;
+        String balanceError = null;
         if (annualLeaveService != null) {
             try {
-                AnnualLeaveService.Balance bal = annualLeaveService.balance(target.getId(), year);
-                if (bal != null) availableDays = (double) bal.availableDays();
+                balance = annualLeaveService.balance(target.getId(), year);
             } catch (Exception e) {
                 log.debug("Không lấy được số dư phép năm của userId={}: {}", target.getId(), e.getMessage());
+                balanceError = e.getMessage();
             }
         }
 
@@ -161,40 +167,44 @@ public class LeaveQueryTool implements ChatbotTool, DomainContextContributor {
         out.put("status", "OK");
         out.put("user", support.buildUserBrief(target));
         out.put("year", year);
-        if (availableDays != null) out.put("annualLeaveAvailableDays", availableDays);
+        PeriodInfo leaveInfo = (periodLookup != null ? periodLookup : new PeriodLookup())
+                .leavePeriod(balance, balanceError, year);
+        if (balance != null || balanceError != null) {
+            out.put("annualLeavePeriodInitialized", leaveInfo.exists());
+            if (balance != null && balance.periodInitialized()) {
+                out.put("annualLeaveAvailableDays", (double) balance.availableDays());
+            }
+        }
         if (annualLeaveService != null && start != null && end != null && start.getYear() != end.getYear()) {
-            Map<String, Double> byYear = new LinkedHashMap<>();
-            if (availableDays != null) byYear.put(String.valueOf(start.getYear()), availableDays);
+            Map<String, Object> byYear = new LinkedHashMap<>();
+            if (balance != null) {
+                byYear.put(String.valueOf(start.getYear()),
+                        balance.periodInitialized() ? (double) balance.availableDays() : "CHUA_KHOI_TAO");
+            }
             try {
                 AnnualLeaveService.Balance endBal = annualLeaveService.balance(target.getId(), end.getYear());
-                if (endBal != null) byYear.put(String.valueOf(end.getYear()), (double) endBal.availableDays());
+                if (endBal != null) {
+                    byYear.put(String.valueOf(end.getYear()),
+                            endBal.periodInitialized() ? (double) endBal.availableDays() : "CHUA_KHOI_TAO");
+                }
             } catch (Exception ignored) { }
             if (!byYear.isEmpty()) out.put("annualLeaveByYear", byYear);
         }
         out.put("requests", reqList);
 
-        String json = support.toJson(out);
+        String json = support.toJson(ToolResponse.from(leaveInfo, out).toMap());
         context.addDatabaseFact(json);
         return json;
     }
 
     private String executeUnitLeaveStats(
             ToolExecutionContext context,
-            User currentUser,
-            Long departmentId,
-            Long branchId,
+            ChatbotQuerySupport.TargetResolution resolved,
             LocalDate start,
             LocalDate end) {
-        boolean authorized = departmentId != null
-                ? support.canAccessDepartment(departmentId, currentUser, "leave:read")
-                : support.canAccessBranch(branchId, currentUser, "leave:read");
-        if (!authorized) {
-            String deniedMsg = "Bạn không có quyền xem thống kê nghỉ phép của đơn vị được yêu cầu.";
-            context.markPermissionDenied(deniedMsg);
-            return support.toJson(Map.of("status", "PERMISSION_DENIED", "message", deniedMsg));
-        }
-
-        List<User> unitUsers = support.resolveUsersInUnit(departmentId, branchId);
+        List<User> unitUsers = resolved.unitUsers() != null ? resolved.unitUsers() : List.of();
+        Long departmentId = resolved.departmentId();
+        Long branchId = resolved.branchId();
         int approved = 0;
         int pending = 0;
         int rejected = 0;

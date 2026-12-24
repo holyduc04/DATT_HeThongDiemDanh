@@ -8,6 +8,9 @@ import com.attendance.module.chatbot.engine.graph.OrgGraphSnapshot.GraphNode;
 import com.attendance.module.chatbot.engine.graph.OrganizationGraphService;
 import com.attendance.module.chatbot.engine.subject.EntityRef;
 import com.attendance.module.chatbot.service.client.ToolSpec;
+import com.attendance.module.system.model.Policy;
+import com.attendance.module.system.model.PolicyDocumentType;
+import com.attendance.module.system.repository.PolicyRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +36,9 @@ public class OrgGraphInspectTool implements ChatbotTool {
 
     @Autowired(required = false)
     private UserRepository userRepository;
+
+    @Autowired(required = false)
+    private PolicyRepository policyRepository;
 
     @Override
     public String getName() {
@@ -71,6 +77,19 @@ public class OrgGraphInspectTool implements ChatbotTool {
                 "type", "string",
                 "description", "Lọc nhân sự có chức danh này (vd: 'Trưởng phòng', 'Giám đốc Chi nhánh')."
         ));
+        props.put("documentType", Map.of(
+                "type", "string",
+                "enum", List.of("ALL", "POLICY", "ANNOUNCEMENT"),
+                "description", "Chỉ dùng khi type=POLICY: lọc theo loại văn bản (POLICY=Quy chế dài hạn, ANNOUNCEMENT=Thông báo lịch lễ/làm bù/sự kiện)."
+        ));
+        props.put("month", Map.of(
+                "type", "integer",
+                "description", "Chỉ dùng khi type=POLICY: lọc văn bản/thông báo có hiệu lực trong tháng (1..12)."
+        ));
+        props.put("year", Map.of(
+                "type", "integer",
+                "description", "Chỉ dùng khi type=POLICY: lọc văn bản/thông báo có hiệu lực trong năm (vd 2026)."
+        ));
 
         return new ToolSpec(
                 TOOL_NAME,
@@ -96,6 +115,9 @@ public class OrgGraphInspectTool implements ChatbotTool {
         String branchName = support.asString(args.get("branchName"));
         String departmentName = support.asString(args.get("departmentName"));
         String jobTitle = support.asString(args.get("jobTitle"));
+        String documentTypeFilter = support.asString(args.get("documentType"));
+        Integer monthFilter = support.parsePositiveInt(args.get("month"));
+        Integer yearFilter = support.parsePositiveInt(args.get("year"));
 
         log.info("[TOOL:org_graph_inspect] type={} nodeId={} name={} self={} branchName={} deptName={} jobTitle={}",
                 type, nodeId, name, self, branchName, departmentName, jobTitle);
@@ -121,6 +143,15 @@ public class OrgGraphInspectTool implements ChatbotTool {
         }
 
         Set<Long> authorizedPolicyIds = context.getAuthorizedPolicyIds();
+        Map<Long, Policy> policyById = Collections.emptyMap();
+        if ("POLICY".equalsIgnoreCase(type) && policyRepository != null) {
+            policyById = new HashMap<>();
+            for (Policy p : policyRepository.findAll()) {
+                if (p != null && p.getId() != null) {
+                    policyById.put(p.getId(), p);
+                }
+            }
+        }
         List<Map<String, Object>> nodesOut = new ArrayList<>(matched.size());
         List<EntityRef> refs = new ArrayList<>();
         for (GraphNode node : matched) {
@@ -129,7 +160,33 @@ public class OrgGraphInspectTool implements ChatbotTool {
                     && (node.entityId() == null || !authorizedPolicyIds.contains(node.entityId()))) {
                 continue;
             }
+            Policy pEntity = OrgGraphSnapshot.TYPE_POLICY.equals(node.type()) && node.entityId() != null
+                    ? policyById.get(node.entityId())
+                    : null;
+            if (pEntity != null) {
+                PolicyDocumentType dt = pEntity.getDocumentType() != null ? pEntity.getDocumentType() : PolicyDocumentType.POLICY;
+                if (documentTypeFilter != null && !"ALL".equalsIgnoreCase(documentTypeFilter)
+                        && !dt.name().equalsIgnoreCase(documentTypeFilter)) {
+                    continue;
+                }
+                if (monthFilter != null && yearFilter != null && pEntity.getEffectiveFrom() != null) {
+                    if (pEntity.getEffectiveFrom().getMonthValue() != monthFilter
+                            || pEntity.getEffectiveFrom().getYear() != yearFilter) {
+                        continue;
+                    }
+                }
+            }
             Map<String, Object> inspected = graphService.inspectNode(snap, node);
+            if (pEntity != null) {
+                PolicyDocumentType dt = pEntity.getDocumentType() != null ? pEntity.getDocumentType() : PolicyDocumentType.POLICY;
+                inspected.put("documentType", dt.name());
+                if (pEntity.getEffectiveFrom() != null) inspected.put("effectiveFrom", pEntity.getEffectiveFrom().toString());
+                if (pEntity.getEffectiveTo() != null) inspected.put("effectiveTo", pEntity.getEffectiveTo().toString());
+                if (pEntity.getContent() != null && !pEntity.getContent().isBlank()) {
+                    String content = pEntity.getContent().trim();
+                    inspected.put("content", content.length() > 600 ? content.substring(0, 600) + "..." : content);
+                }
+            }
             if (OrgGraphSnapshot.TYPE_USER.equals(node.type())
                     && node.entityId() != null
                     && support.canAccessPrivateUser(node.entityId(), currentUser, "user:read")

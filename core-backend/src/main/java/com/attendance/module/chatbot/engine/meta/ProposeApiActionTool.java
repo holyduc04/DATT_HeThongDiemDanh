@@ -6,12 +6,16 @@ import com.attendance.module.chatbot.dto.ChatResponse;
 import com.attendance.module.chatbot.engine.action.ActionEvaluationResult;
 import com.attendance.module.chatbot.engine.tool.ChatbotTool;
 import com.attendance.module.chatbot.engine.tool.ToolExecutionContext;
+import com.attendance.module.chatbot.engine.validation.ActionValidationContext;
+import com.attendance.module.chatbot.engine.validation.ActionValidator;
+import com.attendance.module.chatbot.engine.validation.ValidationResult;
 import com.attendance.module.chatbot.service.client.ToolSpec;
 import com.attendance.module.chatbot.service.contract.ActionStateEnvelope;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
 import java.util.*;
 
 /**
@@ -31,6 +35,9 @@ public class ProposeApiActionTool implements ChatbotTool {
 
     @Autowired(required = false)
     private DataScopeService dataScopeService;
+
+    @Autowired(required = false)
+    private ActionValidator actionValidator;
 
     @Override
     public String getName() {
@@ -151,6 +158,16 @@ public class ProposeApiActionTool implements ChatbotTool {
         if (!missing.isEmpty()) {
             return "MISSING_REQUIRED_FIELDS: Chưa thể lập thẻ xác nhận vì còn thiếu trường bắt buộc: "
                     + String.join(", ", missing) + ". Hãy hỏi người dùng bổ sung đúng các thông tin này.";
+        }
+
+        if (actionValidator != null) {
+            LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
+            ActionValidationContext validationCtx = new ActionValidationContext(
+                    currentUser, spec.operationId(), pathParams, payload, today);
+            ValidationResult checkResult = actionValidator.validate(validationCtx);
+            if (checkResult != null && !checkResult.allowed()) {
+                return "ACTION_BLOCKED: " + checkResult.reason();
+            }
         }
 
         PendingApiDraftStore.PendingApiDraft saved = draftStore.save(

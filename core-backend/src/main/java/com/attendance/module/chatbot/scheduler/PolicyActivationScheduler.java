@@ -4,12 +4,12 @@ import com.attendance.module.chatbot.model.PolicyKnowledgeChunk;
 import com.attendance.module.chatbot.repository.PolicyKnowledgeChunkRepository;
 import com.attendance.module.chatbot.service.PolicyEmbeddingService;
 import com.attendance.module.system.model.Policy;
+import com.attendance.module.system.recovery.RecoveryTask;
 import com.attendance.module.system.service.AuditLogService;
 import com.attendance.module.system.service.PolicyService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,35 +21,32 @@ import java.util.stream.Collectors;
 
 /**
  * Scheduler tự động kích hoạt quy chế và đồng bộ tham số vận hành khi đến ngày hiệu lực.
- * Bao gồm 2 lớp bảo vệ:
- * 1. Cron Job chạy lúc 00:00:00 hàng ngày.
- * 2. Startup Reconciliation (ApplicationReadyEvent) tự động kích hoạt bù nếu server bị tắt lúc 00:00.
+ * Chạy theo cron 00:00 hằng ngày và chạy bù trên nền qua {@link RecoveryTask} nếu server bị tắt lúc 00:00.
  */
 @Slf4j
 @Component
+@Order(40)
 @RequiredArgsConstructor
-public class PolicyActivationScheduler {
+public class PolicyActivationScheduler implements RecoveryTask {
 
     private final PolicyKnowledgeChunkRepository chunkRepository;
     private final PolicyEmbeddingService embeddingService;
     private final PolicyService policyService;
     private final AuditLogService auditLogService;
 
-    /**
-     * LỚP 1: Chạy định kỳ lúc 00:00:00 mỗi ngày.
-     */
-    @Scheduled(cron = "${policy.activation.cron:0 0 0 * * *}")
-    public void scheduleDailyActivation() {
-        log.info("[POLICY_SCHEDULER] Bắt đầu quét kích hoạt quy chế định kỳ lúc 00:00...");
+    @Override
+    public String taskName() {
+        return "policy-activation";
+    }
+
+    @Override
+    public void recover() {
         activatePendingPolicies();
     }
 
-    /**
-     * LỚP 2: BẢO HIỂM - Chạy ngay khi Server khởi động (Khắc phục việc 0h00 server bị tắt/bảo trì).
-     */
-    @EventListener(ApplicationReadyEvent.class)
-    public void onApplicationStartup() {
-        log.info("[POLICY_SCHEDULER] Server vừa khởi động. Bắt đầu quét kích hoạt bù (Catch-up Reconciliation)...");
+    @Scheduled(cron = "${policy.activation.cron:0 0 0 * * *}")
+    public void scheduleDailyActivation() {
+        log.info("[POLICY_SCHEDULER] Bắt đầu quét kích hoạt quy chế định kỳ lúc 00:00...");
         activatePendingPolicies();
     }
 
@@ -80,15 +77,11 @@ public class PolicyActivationScheduler {
                 log.info("[POLICY_SCHEDULER] Đang kích hoạt quy chế id={} ('{}') có hiệu lực từ {}",
                         policy.getId(), policy.getTitle(), policy.getEffectiveFrom());
 
-                // 1. Chuyển phân lô STAGING -> ACTIVE và chạy Granular Node Patching đè chunk cũ
                 embeddingService.promotePolicyToActive(policy);
-
-                // 2. Đồng bộ tham số vận hành vào system_metadata, hệ số tăng ca và ngày nghỉ lễ
                 policyService.syncOperationalParametersFromContent(policy.getContent());
                 policyService.syncOvertimePoliciesFromPolicyContent(policy, policy.getCreatedBy());
                 policyService.syncHolidayAnnouncement(policy);
 
-                // 3. Ghi log kiểm toán
                 if (auditLogService != null) {
                     auditLogService.record("ACTIVATE_POLICY_EFFECTIVE_DATE", "Policy", policy.getId(),
                             policy.getCreatedBy(), null,

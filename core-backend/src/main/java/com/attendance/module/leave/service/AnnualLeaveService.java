@@ -57,7 +57,13 @@ public class AnnualLeaveService {
     private com.attendance.module.leave.service.workday.WorkdayResolutionCoordinator workdayResolutionCoordinator;
 
     public record Balance(int year, int openingDays, int grantedDays, int carryoverDays,
-                          int adjustmentDays, long reservedDays, long availableDays) { }
+                          int adjustmentDays, long reservedDays, long availableDays,
+                          boolean periodInitialized) {
+        public Balance(int year, int openingDays, int grantedDays, int carryoverDays,
+                       int adjustmentDays, long reservedDays, long availableDays) {
+            this(year, openingDays, grantedDays, carryoverDays, adjustmentDays, reservedDays, availableDays, true);
+        }
+    }
 
     public record EntitlementProfile(LocalDate serviceStartDate, String category,
                                      String basis, Long verifiedBy, LocalDateTime verifiedAt) { }
@@ -449,14 +455,18 @@ public class AnnualLeaveService {
         };
     }
 
+    public boolean hasPeriod(Long userId, int year) {
+        return userId != null && periodRepository.findByUserIdAndLeaveYear(userId, year).isPresent();
+    }
+
     public Balance balance(Long userId, int year) {
         AnnualLeavePeriod period = periodRepository.findByUserIdAndLeaveYear(userId, year).orElse(null);
         requireCurrentCertification(userId, period);
         long reserved = dayRepository.countReservedAnnualDays(userId, year, null);
         return period == null
-                ? new Balance(year, 0, 0, 0, 0, reserved, -reserved)
+                ? new Balance(year, 0, 0, 0, 0, reserved, -reserved, false)
                 : new Balance(year, period.getOpeningDays(), period.getGrantedDays(), period.getCarryoverDays(),
-                    period.getAdjustmentDays(), reserved, period.totalDays() - reserved);
+                    period.getAdjustmentDays(), reserved, period.totalDays() - reserved, true);
     }
 
     public AnnualLeavePeriod setPeriod(Long userId, int year, int granted, int carryover, int adjustment,
@@ -564,6 +574,11 @@ public class AnnualLeaveService {
         int year = date.getYear();
         long available = remaining.computeIfAbsent(year, y -> {
             AnnualLeavePeriod period = periodRepository.findByUserIdAndLeaveYear(leave.getUser().getId(), y).orElse(null);
+            if (period == null) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Quỹ phép năm " + y + " chưa được khởi tạo, chưa thể tạo đơn nghỉ phép năm cho năm " + y
+                                + ". Vui lòng đợi hệ thống cấp quỹ phép hoặc chọn nghỉ không hưởng lương nếu cần.");
+            }
             try {
                 requireCurrentCertification(leave.getUser().getId(), period);
             } catch (AppException ex) {
@@ -571,7 +586,7 @@ public class AnnualLeaveService {
                 // để không chặn luồng nộp/xem trước đơn (toàn bộ ngày vượt quỹ sẽ cần xác nhận không lương).
                 return 0L;
             }
-            long total = period == null ? 0 : period.totalDays();
+            long total = period.totalDays();
             return total - dayRepository.countReservedAnnualDays(leave.getUser().getId(), y, leave.getId());
         });
         if (available > 0) {

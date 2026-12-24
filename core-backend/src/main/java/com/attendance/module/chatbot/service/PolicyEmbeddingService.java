@@ -319,6 +319,65 @@ public class PolicyEmbeddingService {
     }
 
     /**
+     * Đồng bộ tăng dần khi khởi động: bỏ qua reindex nếu mọi văn bản đang hoạt động đã có chunk khớp dimension hiện tại;
+     * chỉ reindex khi có văn bản chưa được index hoặc có chunk lệch chiều vector.
+     */
+    @Transactional
+    public int ensureActivePoliciesIndexed() {
+        List<Policy> policies = new ArrayList<>(policyRepository.findAllByIsActiveTrueOrderByUpdatedAtDesc());
+        if (policies.isEmpty()) {
+            return 0;
+        }
+        EmbeddingClient pinnedClient = clientFactory.getClient();
+        int expectedDim = pinnedClient.getDimension();
+
+        List<PolicyKnowledgeChunk> existingChunks = chunkRepository.findAll().stream()
+                .filter(c -> c != null && Boolean.TRUE.equals(c.getIsActive()))
+                .toList();
+        Map<Long, List<PolicyKnowledgeChunk>> chunksByPolicyId = existingChunks.stream()
+                .filter(c -> c.getPolicy() != null && c.getPolicy().getId() != null)
+                .collect(Collectors.groupingBy(c -> c.getPolicy().getId()));
+
+        List<Policy> toIndex = new ArrayList<>();
+        boolean anyDimMismatch = false;
+        for (Policy p : policies) {
+            List<PolicyKnowledgeChunk> pChunks = chunksByPolicyId.get(p.getId());
+            if (pChunks == null || pChunks.isEmpty()) {
+                toIndex.add(p);
+                continue;
+            }
+            boolean mismatched = pChunks.stream().anyMatch(c ->
+                    c.getEmbeddingVector() == null || c.getEmbeddingVector().length != expectedDim);
+            if (mismatched) {
+                anyDimMismatch = true;
+                toIndex.add(p);
+            }
+        }
+
+        if (toIndex.isEmpty()) {
+            log.info("Policy embeddings already up-to-date ({} active policies, {} chunks, dim={}). Skipping full reindex.",
+                    policies.size(), existingChunks.size(), expectedDim);
+            return existingChunks.size();
+        }
+
+        if (anyDimMismatch) {
+            log.info("Detected embedding dimension mismatch (expected dim={}). Running full reindex...", expectedDim);
+            return reindexAllPolicies();
+        }
+
+        toIndex.sort(Comparator
+                .comparing(Policy::getEffectiveFrom, Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(Policy::getId, Comparator.nullsFirst(Comparator.naturalOrder())));
+        log.info("Incremental embedding init: indexing {} missing active policies with provider={} (dim={})",
+                toIndex.size(), pinnedClient.getProviderName(), expectedDim);
+        int indexed = 0;
+        for (Policy p : toIndex) {
+            indexed += indexPolicyWithClient(p, pinnedClient);
+        }
+        return indexed;
+    }
+
+    /**
      * Search for Top-K most relevant chunks using Cosine Similarity in-memory.
      * Enforces Document-Level Security (RBAC): Only searches chunks belonging to authorizedPolicyIds.
      */

@@ -1,4 +1,41 @@
 
+2026-12-24 ; Fix & Refactor - Xóa toàn bộ 7 fallback ngầm trong Chatbot Tools, gom `resolveTarget` dùng chung (cá nhân + `DEPARTMENT`/`BRANCH`/`COMPANY`), nâng cấp `OrgGraphInspectTool(POLICY)` & tách `onTimeDays`
+
+#### Mô tả:
+- `ChatbotQuerySupport.java`: xóa fallback ngầm về `currentUser` và xóa lấy bừa `matched.get(0)` khi trùng nhiều tên; bổ sung `resolveTarget(...)` dùng chung (hỗ trợ cá nhân + phạm vi RBAC `DEPARTMENT`/`BRANCH`/`COMPANY` với `canAccessCompany`) và `hasInvalidDate(...)` chặn nuốt lỗi định dạng ngày.
+- `AttendanceQueryTool.java`, `LeaveQueryTool.java`, `ScheduleQueryTool.java`, `PayrollQueryTool.java`, `OrgGraphTraceTool.java`: dùng chung `support.resolveTarget(...)`, xóa số hardcode `: 22` trong `PayrollQueryTool`, xóa nhánh phụ `workdayResolutionCoordinator == null` trong `ScheduleQueryTool`, bỏ lấy bừa `found.get(0)` trong `OrgGraphTraceTool`, và bổ sung `onTimeDays` trong `AttendanceQueryTool.summary`.
+- `OrgGraphInspectTool.java` (`type="POLICY"`): nạp trực tiếp metadata (`documentType`, `effectiveFrom`, `effectiveTo`) và `content` từ bảng `policies` (kèm bộ lọc `documentType`, `month`, `year`) để thống kê danh mục và tra cứu nội dung văn bản (kể cả văn bản đã lưu trữ/bị thay thế) mà không bị sót qua RAG.
+- `PolicyEmbeddingService.java`: lọc `is_active = true` trong `ensureActivePoliciesIndexed()` để các chunk cũ đã tắt (768d/1536d) không kích hoạt reindex thừa.
+
+---
+
+2026-12-24 ; Feat & Perf - Bộ điều phối phục hồi chạy nền `StartupRecoveryRunner` (`@Async`), quét bù `ABSENT` & tăng tốc khởi động RAG embedding
+
+#### Mô tả:
+- Tạo khung phục hồi dùng chung `com.attendance.module.system.recovery` (`RecoveryTask` + `StartupRecoveryRunner`) và thread pool riêng `recoveryExecutor` trong `AsyncConfig.java`: gom toàn bộ 6 tác vụ phục hồi khi khởi động (`TimesheetPeriodScheduler`, `DefaultShiftScheduleScheduler`, `AnnualLeaveResetScheduler`, `PolicyActivationScheduler`, `AttendanceScheduler`, `PolicyEmbeddingInitializer`) chạy tuần tự theo `@Order` trên 1 thread nền, cô lập lỗi từng task và **không chặn luồng khởi động chính**.
+- `AttendanceScheduler.java`: bổ sung quét bù `ABSENT` cho các ngày quá khứ trong tháng hiện tại (đến `today - 1`, idempotent, không spam email) khi server khởi động lại sau sự cố; quy về 1 nguồn sự thật `WorkdayResolutionCoordinator` (tự loại trừ ngày lễ, ngày nghỉ và `APPROVED_LEAVE`) và bỏ qua kỳ chấm công đã `LOCKED`/`ARCHIVED`.
+- `PolicyEmbeddingService.java` & `PolicyEmbeddingInitializer.java`: bổ sung `ensureActivePoliciesIndexed()` — bỏ qua reindex toàn bộ nếu mọi văn bản đang hoạt động đã có chunk khớp dimension hiện tại (giảm ~6s startup), chỉ index bù khi thiếu hoặc lệch dimension.
+- **Kiểm thử:** tạo `StartupRecoveryAndAttendanceReconciliationTest.java` (**4 test**).
+
+---
+
+2026-12-24 ; Feat & Refactor - Chuẩn hóa `chatbot/engine/common` (`PayloadParser`, `PeriodLookup`, `ToolResponse`), `ActionValidator` 6 rule & chặn `AnnualLeaveService` năm chưa khởi tạo
+
+#### Mô tả:
+- `AnnualLeaveService.java`: bổ sung cờ `periodInitialized` vào `Balance` (giữ tương thích constructor 7 tham số cũ) và hàm `hasPeriod(userId, year)`; trong `allocateAnnualLeaveDay`, chặn fail-fast khi gửi đơn `NGHI_PHEP` cho năm chưa có bản ghi `annual_leave_periods` (không ép sang `UNPAID`), vẫn cho phép `NGHI_KHONG_LUONG` chủ động.
+- Tạo package dùng chung `com.attendance.module.chatbot.engine.common`:
+  - `PayloadParser`: parse an toàn `String`, `LocalDate`, `Long`, `int`, `BigDecimal` từ payload/pathParams.
+  - `PeriodLookup` + `PeriodInfo`: 1 nguồn sự thật tra cứu trạng thái kỳ thật trong DB (`annual_leave_periods`, `TimesheetPeriodStatus`, `PayrollPeriodStatus`) dùng chung cho cả Read Tool lẫn Validation Rule.
+  - `ToolResponse`: khung JSON chuẩn (`found`, `canSubmit`, `reason`, dữ liệu gốc) cho `LeaveQueryTool`, `AttendanceQueryTool`, `PayrollQueryTool`.
+- Tạo package `com.attendance.module.chatbot.engine.validation`:
+  - `ActionValidator`, `ActionValidationRule`, `ActionValidationContext`, `ValidationResult` cắm trực tiếp vào `ProposeApiActionTool` trước khi lưu draft.
+  - 6 rule độc lập theo `@Order`: `EmployeeStatusRule`, `DateScheduleRule`, `PeriodLockRule`, `DuplicateRequestRule`, `CancelRequestRule`, `TargetInputRule` phủ toàn bộ 10 nghiệp vụ `@ChatbotCapable`.
+- `UnifiedAgentOrchestrator.java`: bổ sung quy tắc đọc khung `ToolResponse` và **Output Guardrail** chặn cứng trường hợp LLM bịa *"đã tạo/đã gửi/đã lập đơn"* khi `actionDraft == null` (ghi đè bằng lý do thật từ `ACTION_BLOCKED`).
+- `ScheduleQueryTool.java` & `PayrollQueryTool.java`: xóa toàn bộ ~190 dòng nhánh dự phòng cũ (`effectiveDayRuleService`, `workingDayService`), quy về 1 nguồn sự thật `WorkdayResolutionCoordinator`; tách rõ `totalCalendarDays`, `holidayDays`, `restDays` và sửa câu `note` tránh LLM đọc nhầm ngày lễ/ngày nghỉ nằm trong số ngày đã phân ca.
+- **Kiểm thử:** tạo `ChatbotActionValidationAndToolResultTest.java` (**14 test**) và bổ sung test Output Guardrail `ACTION_BLOCKED` vào `ChatbotMultiTurnActionFlowTest.java` (**17 test**).
+
+---
+
 2026-12-24 ; Fix - Tận dụng `chat_conversations.focus_json` & `chatbot_action_jobs` cho hội thoại đa lượt, sửa `year` của `LeaveQueryTool` và giữ draft khi lỗi 4xx
 
 #### Mô tả:

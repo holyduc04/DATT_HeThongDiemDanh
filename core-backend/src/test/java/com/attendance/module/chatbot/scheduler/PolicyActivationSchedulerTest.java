@@ -100,7 +100,7 @@ class PolicyActivationSchedulerTest {
         when(chunkRepository.findPendingActivationChunks(eq("STAGING"), any(LocalDate.class)))
                 .thenReturn(Collections.emptyList());
 
-        scheduler.onApplicationStartup();
+        scheduler.recover();
 
         verify(chunkRepository, times(1)).findPendingActivationChunks(eq("STAGING"), any(LocalDate.class));
     }

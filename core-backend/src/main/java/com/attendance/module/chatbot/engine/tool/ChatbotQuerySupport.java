@@ -1,5 +1,6 @@
 package com.attendance.module.chatbot.engine.tool;
 
+import com.attendance.enums.AccountStatus;
 import com.attendance.module.auth.model.Branch;
 import com.attendance.module.auth.model.Department;
 import com.attendance.module.auth.model.User;
@@ -101,6 +102,18 @@ public class ChatbotQuerySupport {
         }
     }
 
+    /** Trả về true nếu người dùng có truyền chuỗi ngày nhưng sai định dạng YYYY-MM-DD. */
+    public boolean hasInvalidDate(Object raw) {
+        String s = asString(raw);
+        if (s == null) return false;
+        try {
+            LocalDate.parse(s);
+            return false;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
     public String fold(String input) {
         if (input == null || input.isBlank()) return "";
         String norm = Normalizer.normalize(input.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFD);
@@ -177,13 +190,33 @@ public class ChatbotQuerySupport {
         return false;
     }
 
+    public boolean canAccessCompany(User currentUser, String permission) {
+        if (currentUser == null) return false;
+        if (dataScopeService != null && permission != null && !permission.isBlank()) {
+            ResourceContext rc = ResourceContext.builder()
+                    .resourceKind("COMPANY")
+                    .build();
+            return dataScopeService.authorize(permission, rc);
+        }
+        return false;
+    }
+
     public List<User> resolveUsersInUnit(Long departmentId, Long branchId) {
+        return resolveUsersInScope(null, departmentId, branchId);
+    }
+
+    public List<User> resolveUsersInScope(String scope, Long departmentId, Long branchId) {
         if (userRepository == null) return List.of();
         List<User> all = userRepository.findAll();
+        boolean company = "COMPANY".equalsIgnoreCase(scope);
         List<User> out = new ArrayList<>();
         for (User u : all) {
             if (u == null || u.getId() == null) continue;
-            if (departmentId != null) {
+            if (company) {
+                if (u.getStatus() == null || u.getStatus() == AccountStatus.ACTIVE) {
+                    out.add(u);
+                }
+            } else if (departmentId != null) {
                 if (u.getDepartmentEntity() != null && Objects.equals(u.getDepartmentEntity().getId(), departmentId)) {
                     out.add(u);
                 }
@@ -195,6 +228,94 @@ public class ChatbotQuerySupport {
             }
         }
         return out;
+    }
+
+    public record TargetResolution(
+            String status,
+            String message,
+            User singleUser,
+            String unitScope,
+            Long departmentId,
+            Long branchId,
+            List<User> unitUsers
+    ) {
+        public boolean isOk() { return "OK".equals(status); }
+        public boolean isPermissionDenied() { return "PERMISSION_DENIED".equals(status); }
+        public boolean isUnit() { return unitUsers != null; }
+    }
+
+    /**
+     * Phân giải đối tượng & kiểm tra RBAC cứng dùng chung cho mọi Query Tool:
+     * - Không fallback ngầm về currentUser khi thiếu đối tượng.
+     * - Không tự chọn người đầu tiên khi trùng tên.
+     * - Hỗ trợ thống nhất cá nhân (self/userId/userName) và tập thể (scope=DEPARTMENT/BRANCH/COMPANY).
+     */
+    public TargetResolution resolveTarget(Map<String, Object> args, User currentUser, String permission) {
+        Map<String, Object> safeArgs = args != null ? args : Map.of();
+        boolean self = asBoolean(safeArgs.get("self"));
+        Long userId = parsePositiveLong(safeArgs.get("userId"));
+        String userName = asString(safeArgs.get("userName"));
+        String scope = asString(safeArgs.get("scope"));
+        Long departmentId = parsePositiveLong(safeArgs.get("departmentId"));
+        Long branchId = parsePositiveLong(safeArgs.get("branchId"));
+
+        // 1. Phạm vi tập thể (COMPANY / DEPARTMENT / BRANCH)
+        if (!self && userId == null && userName == null
+                && (scope != null || departmentId != null || branchId != null)) {
+            String effectiveScope = scope != null ? scope.toUpperCase(Locale.ROOT)
+                    : (departmentId != null ? "DEPARTMENT" : "BRANCH");
+            boolean authorized;
+            if ("COMPANY".equals(effectiveScope)) {
+                authorized = canAccessCompany(currentUser, permission);
+            } else if ("DEPARTMENT".equals(effectiveScope) && departmentId != null) {
+                authorized = canAccessDepartment(departmentId, currentUser, permission);
+            } else if ("BRANCH".equals(effectiveScope) && branchId != null) {
+                authorized = canAccessBranch(branchId, currentUser, permission);
+            } else {
+                return new TargetResolution("EMPTY",
+                        "Chưa xác định rõ mã phòng ban hoặc chi nhánh cần thống kê.", null, null, null, null, null);
+            }
+            if (!authorized) {
+                String scopeLabel = "COMPANY".equals(effectiveScope) ? "toàn công ty"
+                        : ("DEPARTMENT".equals(effectiveScope) ? "phòng ban được yêu cầu" : "chi nhánh được yêu cầu");
+                return new TargetResolution("PERMISSION_DENIED",
+                        "Bạn không có quyền xem dữ liệu của " + scopeLabel + ".", null, effectiveScope, departmentId, branchId, null);
+            }
+            List<User> users = resolveUsersInScope(effectiveScope, departmentId, branchId);
+            return new TargetResolution("OK", null, null, effectiveScope, departmentId, branchId, users);
+        }
+
+        // 2. Cá nhân: bắt buộc có self=true, userId hoặc userName (KHÔNG fallback ngầm về currentUser)
+        if (!self && userId == null && userName == null) {
+            return new TargetResolution("EMPTY",
+                    "Chưa xác định rõ đối tượng cần tra cứu (cá nhân, phòng ban, chi nhánh hay toàn công ty). Vui lòng hỏi lại người dùng để làm rõ.",
+                    null, null, null, null, null);
+        }
+
+        if (!self && userId == null && userName != null && userRepository != null) {
+            List<User> matched = userRepository.findAll().stream()
+                    .filter(u -> matchesUserName(u, userName))
+                    .toList();
+            if (matched.size() > 1) {
+                String candidates = matched.stream().limit(5)
+                        .map(u -> u.getFullName() + (u.getDepartmentEntity() != null ? " (" + u.getDepartmentEntity().getDepartmentName() + ")" : ""))
+                        .collect(java.util.stream.Collectors.joining(", "));
+                return new TargetResolution("EMPTY",
+                        "Tìm thấy nhiều nhân sự trùng tên '" + userName + "': " + candidates + ". Vui lòng hỏi lại người dùng chọn đúng người.",
+                        null, null, null, null, null);
+            }
+        }
+
+        Optional<User> targetOpt = resolveTargetUser(userId, self, userName, currentUser);
+        if (targetOpt.isEmpty()) {
+            return new TargetResolution("EMPTY", "Không tìm thấy nhân sự phù hợp.", null, null, null, null, null);
+        }
+        User target = targetOpt.get();
+        if (permission != null && !permission.isBlank() && !canAccessPrivateUser(target.getId(), currentUser, permission)) {
+            return new TargetResolution("PERMISSION_DENIED",
+                    "Bạn không có quyền xem dữ liệu của nhân sự được yêu cầu.", null, null, null, null, null);
+        }
+        return new TargetResolution("OK", null, target, null, null, null, null);
     }
 
     public Optional<User> resolveTargetUser(Long userId, boolean self, User currentUser) {
@@ -222,12 +343,9 @@ public class ChatbotQuerySupport {
             if (matched.size() == 1) {
                 return Optional.of(matched.get(0));
             }
-            if (!matched.isEmpty()) {
-                return Optional.of(matched.get(0));
-            }
             return Optional.empty();
         }
-        return resolveCurrentUser(currentUser);
+        return Optional.empty();
     }
 
     private Optional<User> resolveCurrentUser(User currentUser) {

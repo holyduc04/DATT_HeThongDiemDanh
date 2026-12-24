@@ -3,6 +3,9 @@ package com.attendance.module.chatbot.engine.tool;
 import com.attendance.enums.PayrollRevisionState;
 import com.attendance.module.attendance.repository.TimesheetPeriodRepository;
 import com.attendance.module.auth.model.User;
+import com.attendance.module.chatbot.engine.common.PeriodInfo;
+import com.attendance.module.chatbot.engine.common.PeriodLookup;
+import com.attendance.module.chatbot.engine.common.ToolResponse;
 import com.attendance.module.chatbot.service.client.ToolSpec;
 import com.attendance.module.payroll.model.ContractSalaryVersion;
 import com.attendance.module.payroll.model.PayrollLine;
@@ -63,6 +66,9 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
     private TimesheetPeriodRepository timesheetPeriodRepository;
 
     @Autowired(required = false)
+    private PeriodLookup periodLookup;
+
+    @Autowired(required = false)
     private PayrollRunRepository payrollRunRepository;
 
     @Autowired(required = false)
@@ -76,9 +82,6 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
 
     @Autowired(required = false)
     private com.attendance.module.leave.service.workday.WorkdayResolutionCoordinator workdayResolutionCoordinator;
-
-    @Autowired(required = false)
-    private com.attendance.module.leave.service.EffectiveDayRuleService effectiveDayRuleService;
 
     @Autowired(required = false)
     private com.attendance.module.leave.service.WorkingDayService workingDayService;
@@ -127,20 +130,19 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
     public String execute(ToolExecutionContext context, Map<String, Object> arguments) {
         Map<String, Object> args = arguments != null ? arguments : Map.of();
         User currentUser = context.getCurrentUser();
-        boolean self = support.asBoolean(args.get("self"));
-        Long userId = support.parsePositiveLong(args.get("userId"));
-        String userName = support.asString(args.get("userName"));
         LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
         Integer monthArg = support.parsePositiveInt(args.get("month"));
         Integer yearArg = support.parsePositiveInt(args.get("year"));
         int month = (monthArg != null && monthArg >= 1 && monthArg <= 12) ? monthArg : today.getMonthValue();
         int year = (yearArg != null && yearArg >= 2000 && yearArg <= 2100) ? yearArg : today.getYear();
 
-        Optional<User> targetOpt = support.resolveTargetUser(userId, self, userName, currentUser);
-        if (targetOpt.isEmpty()) {
-            return support.toJson(Map.of("status", "EMPTY", "message", "Không tìm thấy nhân sự phù hợp."));
+        ChatbotQuerySupport.TargetResolution targetRes = support.resolveTarget(args, currentUser, null);
+        if (!targetRes.isOk() || targetRes.singleUser() == null) {
+            return support.toJson(Map.of(
+                    "status", targetRes.isOk() ? "EMPTY" : targetRes.status(),
+                    "message", targetRes.message() != null ? targetRes.message() : "Vui lòng chỉ định rõ nhân sự cần tra cứu lương."));
         }
-        User target = targetOpt.get();
+        User target = targetRes.singleUser();
 
         log.info("[TOOL:query_payroll] targetUserId={} period={}/{}", target.getId(), month, year);
 
@@ -161,12 +163,9 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
         out.put("status", "OK");
         out.put("user", support.buildUserBrief(target));
         out.put("period", Map.of("month", month, "year", year));
-        int standardWorkingDays = workdayResolutionCoordinator != null
-                ? workdayResolutionCoordinator.countNominalWorkdays(target, month, year)
-                : (effectiveDayRuleService != null
-                ? effectiveDayRuleService.countNominalWorkdaysInMonth(target, year, month)
-                : (workingDayService != null ? workingDayService.countWorkingDaysInMonth(month, year) : 22));
-        out.put("standardWorkingDays", standardWorkingDays);
+        if (workdayResolutionCoordinator != null) {
+            out.put("standardWorkingDays", workdayResolutionCoordinator.countNominalWorkdays(target, month, year));
+        }
         if (workingDayService != null) {
             var holidaysInMonth = workingDayService.findActiveHolidaysInMonth(month, year);
             if (!holidaysInMonth.isEmpty()) {
@@ -264,7 +263,17 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
             ));
         }
 
-        String json = support.toJson(out);
+        PeriodInfo periodInfo = periodLookup != null
+                ? periodLookup.payrollPeriod(month, year)
+                : PeriodInfo.open(null);
+        if (periodInfo.dbStatus() != null) {
+            out.put("payrollPeriodStatus", periodInfo.dbStatus());
+        }
+        ToolResponse response = (!periodInfo.exists() && out.containsKey("contractBaseSalaryVnd"))
+                ? ToolResponse.ready(out)
+                : ToolResponse.from(periodInfo, out);
+
+        String json = support.toJson(response.toMap());
         context.addDatabaseFact(json);
         return json;
     }

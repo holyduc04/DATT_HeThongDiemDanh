@@ -110,11 +110,8 @@ class AttendanceRuleAndSchedulerTest {
                 userRepository,
                 attendanceRepository,
                 emailService,
-                workingDayService,
-                attendanceService,
                 userShiftScheduleRepository
         );
-        ReflectionTestUtils.setField(attendanceScheduler, "effectiveDayRuleService", effectiveDayRuleService);
 
         dayShift = Shift.builder()
                 .id(1L).shiftCode("HC").shiftName("Ca hành chính")
@@ -288,9 +285,26 @@ class AttendanceRuleAndSchedulerTest {
         // Đảm bảo kể cả khi chạy test vào cuối tuần, hôm nay vẫn được xem là ngày làm việc chuẩn của Hà Nội
         WorkingDayService alwaysWorkday = new WorkingDayService("1,2,3,4,5,6,7");
         EffectiveDayRuleService ruleService = new EffectiveDayRuleService(calendarExceptionRepository, alwaysWorkday);
+        com.attendance.module.leave.service.workday.WorkdayResolutionCoordinator coordinator =
+                new com.attendance.module.leave.service.workday.WorkdayResolutionCoordinator(
+                        ruleService,
+                        userShiftScheduleRepository,
+                        org.mockito.Mockito.mock(com.attendance.module.leave.repository.LeaveRequestDayRepository.class),
+                        org.mockito.Mockito.mock(com.attendance.module.payroll.repository.EmploymentProfileRepository.class),
+                        List.of(
+                                new com.attendance.module.leave.service.workday.rule.PublicHolidayRule(),
+                                new com.attendance.module.leave.service.workday.rule.StopWorkExcusedRule(),
+                                new com.attendance.module.leave.service.workday.rule.AdjustedOffRule(),
+                                new com.attendance.module.leave.service.workday.rule.ApprovedLeaveRule(),
+                                new com.attendance.module.leave.service.workday.rule.AssignedWorkdayRule(),
+                                new com.attendance.module.leave.service.workday.rule.RotatingShiftOffRule(),
+                                new com.attendance.module.leave.service.workday.rule.UnscheduledWorkdayRule(),
+                                new com.attendance.module.leave.service.workday.rule.WeeklyRestRule()
+                        )
+                );
         AttendanceScheduler scheduler = new AttendanceScheduler(
-                userRepository, attendanceRepository, emailService, alwaysWorkday, attendanceService, userShiftScheduleRepository);
-        ReflectionTestUtils.setField(scheduler, "effectiveDayRuleService", ruleService);
+                userRepository, attendanceRepository, emailService, userShiftScheduleRepository);
+        ReflectionTestUtils.setField(scheduler, "workdayResolutionCoordinator", coordinator);
 
         CalendarException danangStopWork = CalendarException.builder()
                 .id(8L).title("Đà Nẵng ngừng việc bão 70%")
@@ -307,7 +321,7 @@ class AttendanceRuleAndSchedulerTest {
         when(attendanceRepository.findActiveCheckInForCheckOut(any())).thenReturn(Optional.empty());
         when(userShiftScheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(hanoiUser.getId(), Date.valueOf(today)))
                 .thenReturn(List.of(UserShiftSchedule.builder().id(1L).user(hanoiUser).shift(dayShift).scheduleDate(Date.valueOf(today)).build()));
-        when(userShiftScheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(danangUser.getId(), Date.valueOf(today)))
+        lenient().when(userShiftScheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(danangUser.getId(), Date.valueOf(today)))
                 .thenReturn(List.of(UserShiftSchedule.builder().id(2L).user(danangUser).shift(dayShift).scheduleDate(Date.valueOf(today)).build()));
 
         scheduler.autoCheckDailyAttendance();

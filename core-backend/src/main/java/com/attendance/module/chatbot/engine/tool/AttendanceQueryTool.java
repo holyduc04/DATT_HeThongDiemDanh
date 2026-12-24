@@ -4,6 +4,9 @@ import com.attendance.enums.AttendanceStatus;
 import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.auth.model.User;
+import com.attendance.module.chatbot.engine.common.PeriodInfo;
+import com.attendance.module.chatbot.engine.common.PeriodLookup;
+import com.attendance.module.chatbot.engine.common.ToolResponse;
 import com.attendance.module.chatbot.service.client.ToolSpec;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +34,9 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
 
     @Autowired(required = false)
     private AttendanceRepository attendanceRepository;
+
+    @Autowired(required = false)
+    private PeriodLookup periodLookup;
 
     @Autowired(required = false)
     private DomainContextCoordinator domainContextCoordinator;
@@ -63,6 +69,11 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
                 "type", "integer",
                 "description", "ID chi nhánh (dùng khi hỏi thống kê chấm công của cả một chi nhánh)."
         ));
+        props.put("scope", Map.of(
+                "type", "string",
+                "enum", List.of("DEPARTMENT", "BRANCH", "COMPANY"),
+                "description", "Phạm vi thống kê tập thể: DEPARTMENT (kèm departmentId), BRANCH (kèm branchId), hoặc COMPANY (toàn công ty)."
+        ));
         props.put("startDate", Map.of(
                 "type", "string",
                 "description", "Ngày bắt đầu định dạng YYYY-MM-DD (vd: hỏi tháng 11/2026 -> '2026-11-01'; bỏ trống mặc định hôm nay)."
@@ -91,11 +102,9 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
         }
         Map<String, Object> args = arguments != null ? arguments : Map.of();
         User currentUser = context.getCurrentUser();
-        boolean self = support.asBoolean(args.get("self"));
-        Long userId = support.parsePositiveLong(args.get("userId"));
-        String userName = support.asString(args.get("userName"));
-        Long departmentId = support.parsePositiveLong(args.get("departmentId"));
-        Long branchId = support.parsePositiveLong(args.get("branchId"));
+        if (support.hasInvalidDate(args.get("startDate")) || support.hasInvalidDate(args.get("endDate"))) {
+            return support.toJson(Map.of("status", "EMPTY", "message", "Định dạng ngày không hợp lệ, cần định dạng YYYY-MM-DD."));
+        }
         LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
         LocalDate start = support.parseDate(args.get("startDate"), today);
         LocalDate end = support.parseDate(args.get("endDate"), start);
@@ -112,23 +121,19 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
             start = end;
         }
 
-        if (!self && userId == null && userName == null && (departmentId != null || branchId != null)) {
-            return executeUnitAttendanceStats(context, currentUser, departmentId, branchId, start, end);
+        ChatbotQuerySupport.TargetResolution resolved = support.resolveTarget(args, currentUser, "attendance:read");
+        if (!resolved.isOk()) {
+            if (resolved.isPermissionDenied()) {
+                context.markPermissionDenied(resolved.message());
+            }
+            return support.toJson(Map.of("status", resolved.status(), "message", resolved.message()));
         }
-
-        Optional<User> targetOpt = support.resolveTargetUser(userId, self, userName, currentUser);
-        if (targetOpt.isEmpty()) {
-            return support.toJson(Map.of("status", "EMPTY", "message", "Không tìm thấy nhân sự phù hợp."));
+        if (resolved.isUnit()) {
+            return executeUnitAttendanceStats(context, resolved, start, end);
         }
-        User target = targetOpt.get();
+        User target = resolved.singleUser();
 
         log.info("[TOOL:query_attendance] targetUserId={} range={}..{}", target.getId(), start, end);
-
-        if (!support.canAccessPrivateUser(target.getId(), currentUser, "attendance:read")) {
-            String deniedMsg = "Bạn không có quyền xem dữ liệu chấm công của nhân sự được yêu cầu.";
-            context.markPermissionDenied(deniedMsg);
-            return support.toJson(Map.of("status", "PERMISSION_DENIED", "message", deniedMsg));
-        }
 
         List<Attendance> rows = attendanceRepository.findByDateBetweenAndUserIdIn(
                 Date.valueOf(start), Date.valueOf(end), List.of(target.getId()));
@@ -140,6 +145,7 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
                 .toList();
 
         Set<LocalDate> workingDates = new HashSet<>();
+        int onTimeDays = 0;
         int lateCount = 0;
         int earlyLeaveCount = 0;
         int absentCount = 0;
@@ -156,6 +162,9 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
                     || st == AttendanceStatus.HALF_DAY
                     || st == AttendanceStatus.REMOTE) {
                 workingDates.add(d);
+            }
+            if (st == AttendanceStatus.ON_TIME) {
+                onTimeDays++;
             }
             if (st == AttendanceStatus.LATE || st == AttendanceStatus.LATE_AND_EARLY_LEAVE) {
                 lateCount++;
@@ -182,6 +191,7 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
 
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("workingDays", workingDates.size());
+        summary.put("onTimeDays", onTimeDays);
         summary.put("lateCount", lateCount);
         summary.put("earlyLeaveCount", earlyLeaveCount);
         summary.put("absentCount", absentCount);
@@ -211,32 +221,33 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
         out.put("summary", summary);
         out.put("records", records);
 
-        String json = support.toJson(out);
+        PeriodInfo periodInfo = periodLookup != null
+                ? periodLookup.timesheetPeriod(start.getMonthValue(), start.getYear())
+                : PeriodInfo.open(null);
+        if (periodInfo.dbStatus() != null) {
+            out.put("timesheetPeriodStatus", periodInfo.dbStatus());
+        }
+        ToolResponse response = (!periodInfo.exists() && !records.isEmpty())
+                ? ToolResponse.ready(out)
+                : ToolResponse.from(periodInfo, out);
+
+        String json = support.toJson(response.toMap());
         context.addDatabaseFact(json);
         return json;
     }
 
     private String executeUnitAttendanceStats(
             ToolExecutionContext context,
-            User currentUser,
-            Long departmentId,
-            Long branchId,
+            ChatbotQuerySupport.TargetResolution resolved,
             LocalDate start,
             LocalDate end) {
-        boolean authorized = departmentId != null
-                ? support.canAccessDepartment(departmentId, currentUser, "attendance:read")
-                : support.canAccessBranch(branchId, currentUser, "attendance:read");
-        if (!authorized) {
-            String deniedMsg = "Bạn không có quyền xem thống kê dữ liệu chấm công của đơn vị được yêu cầu.";
-            context.markPermissionDenied(deniedMsg);
-            return support.toJson(Map.of("status", "PERMISSION_DENIED", "message", deniedMsg));
-        }
-
-        List<User> unitUsers = support.resolveUsersInUnit(departmentId, branchId);
-        if (unitUsers.isEmpty()) {
+        List<User> unitUsers = resolved.unitUsers();
+        if (unitUsers == null || unitUsers.isEmpty()) {
             return support.toJson(Map.of("status", "EMPTY", "totalEmployees", 0,
-                    "message", "Không có nhân sự nào trong đơn vị được yêu cầu."));
+                    "message", "Không có nhân sự nào trong phạm vi được yêu cầu."));
         }
+        Long departmentId = resolved.departmentId();
+        Long branchId = resolved.branchId();
         List<Long> userIds = unitUsers.stream().map(User::getId).toList();
         List<Attendance> rows = attendanceRepository.findByDateBetweenAndUserIdIn(
                 Date.valueOf(start), Date.valueOf(end), userIds);

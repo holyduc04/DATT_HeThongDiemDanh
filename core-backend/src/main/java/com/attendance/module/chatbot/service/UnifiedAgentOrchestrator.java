@@ -171,6 +171,7 @@ public class UnifiedAgentOrchestrator {
 
         String systemInstruction = buildAgentSystemInstruction(today, currentUser, entityContextSummary);
         String lastToolSummary = null;
+        String lastActionBlockedReason = null;
         boolean invokedAnyTool = false;
         boolean encounteredModelError = false;
         List<ToolCall> allExecutedCalls = new ArrayList<>();
@@ -229,9 +230,15 @@ public class UnifiedAgentOrchestrator {
                 boolean cacheable = !collectingWithoutDraft && isPublicPolicyCacheable(allExecutedCalls, bundle);
                 if (turn.text() != null && !turn.text().isBlank()) {
                     String naturalReply = sanitizeUserFacingReply(turn.text());
-                    // Chỉ fallback sang câu chuẩn nếu LLM lỡ bịa "đã tạo/đã gửi đơn" khi chưa có draft
-                    if (collectingWithoutDraft && looksLikePrematureClaim(naturalReply)) {
-                        naturalReply = resolveCollectingSlotsReply(bundle);
+                    // Output Guardrail: cấm tuyệt đối LLM bịa "đã tạo/đã gửi đơn" khi không có actionDraft
+                    if (bundle.actionDraft() == null && looksLikePrematureClaim(naturalReply)) {
+                        if (lastActionBlockedReason != null) {
+                            naturalReply = "Chưa thể tạo đơn vì: " + lastActionBlockedReason;
+                        } else if (collectingWithoutDraft) {
+                            naturalReply = resolveCollectingSlotsReply(bundle);
+                        } else {
+                            naturalReply = "Hiện chưa có thẻ xác nhận đơn nào được tạo trên hệ thống. Bạn vui lòng kiểm tra và xác nhận lại thông tin để mình chuẩn bị thẻ gửi duyệt.";
+                        }
                     }
                     return AgentLoopOutcome.success(ChatResponse.builder()
                             .reply(naturalReply)
@@ -287,6 +294,9 @@ public class UnifiedAgentOrchestrator {
                     completedReadTools.add(call.name());
                 }
                 lastToolSummary = result;
+                if (result != null && result.startsWith("ACTION_BLOCKED:")) {
+                    lastActionBlockedReason = result.substring("ACTION_BLOCKED:".length()).trim();
+                }
                 log.info("[REACT_AGENT] step={} tool={} args={} -> {}",
                         step, call.name(), call.arguments(),
                         result != null && result.length() > 240 ? result.substring(0, 240) + "..." : result);
@@ -586,6 +596,7 @@ public class UnifiedAgentOrchestrator {
                    - Mọi câu hỏi thăm dò HOẶC câu mệnh lệnh liên quan đến tạo/hủy đơn hoặc cập nhật liên hệ (kể cả câu ngắn như "tôi cần xin nghỉ ngày mai", "tạo đơn nghỉ...") -> BẮT BUỘC đi theo đúng **2 chế độ PLAN ↔ EXECUTE** qua **Read Tools + 2 Meta-Tool API (`inspect_api_catalog` & `propose_api_action`)**:
                      + **Chế độ PLAN (Soi DB trước — Giải thích — Hỏi lý do & Xin duyệt, KHÔNG sinh thẻ):** Ngay bước đầu tiên, BẮT BUỘC gọi Read Tools kiểm tra dữ liệu thật trong DB (xin nghỉ / OT -> `query_schedule` + `query_leave`; đổi ca -> `query_schedule`; giải trình chấm công -> `query_attendance`; tạm ứng -> `query_payroll`; hủy đơn -> gọi tool tra cứu đơn tương ứng để lấy đúng `id`). Nếu ngày yêu cầu là ngày nghỉ hằng tuần (Chủ Nhật) / ngày lễ / không có ca làm việc -> báo thẳng luôn cho người dùng biết, **KHÔNG đòi lý do và KHÔNG mở luồng tạo đơn**. Nếu hợp lệ nhưng chưa có lý do thật hoặc có tác động nhạy cảm (vượt quỹ phép tính không lương, báo sát giờ...) -> giải thích ngắn gọn (không lặp lại thông tin đã nói ở lượt ngay trước) và hỏi người dùng đồng ý + lý do cụ thể. CẤM TUYỆT ĐỐI tự bịa `reason`.
                      + **Chế độ EXECUTE (Tạo thẻ xác nhận):** CHỈ gọi `inspect_api_catalog` (nếu chưa rõ schema) rồi `propose_api_action` khi ĐÃ kiểm tra dữ liệu thật trong DB, điều kiện hợp lệ, có lý do thật từ người dùng VÀ người dùng đã đồng ý (hoặc đã yêu cầu tạo rõ ràng kèm đủ thông tin + không có cảnh báo vượt quỹ/tác động đặc biệt).
+                     + **Đọc khung kết quả chuẩn của Tool (`found`, `canSubmit`, `reason`, `ACTION_BLOCKED`):** Khi kết quả Tool có `found = false` (vd `annualLeavePeriodInitialized = false` cho năm tương lai) -> PHẢI nói rõ là *chưa có dữ liệu / chưa khởi tạo trên hệ thống*, TUYỆT ĐỐI KHÔNG nói *"đã hết"* (chưa khởi tạo quỹ phép năm mới ≠ đã dùng hết phép). Khi Tool trả `canSubmit = false` hoặc `ACTION_BLOCKED` -> giải thích đúng theo `reason`, KHÔNG mời xác nhận và KHÔNG tạo thẻ gửi đơn.
                      + CHỈ gọi `manage_action(actionCode="MANAGE_PROFILE_OR_SUPPORT")` cho yêu cầu cập nhật hồ sơ cấu trúc/chuyển hỗ trợ cho nhân sự khác; khi tra cứu/xử lý yêu cầu hỗ trợ -> gọi `manage_support_handoffs`.
                      + Khi chưa có thẻ dự thảo (`actionDraft == null`), TUYỆT ĐỐI KHÔNG khẳng định đã tạo đơn hay nhắc "bấm nút xác nhận bên dưới".
                    - Khi Backend trả về thẻ dự thảo (`actionDraft`), giải thích rõ ràng, đầy đủ các thông tin đã kiểm tra (thời gian, lịch ca/ngày miễn trừ, quỹ phép năm hiện có, số ngày trừ phép năm / vượt quỹ không lương nếu có, lý do, người duyệt) để người dùng kiểm tra kỹ trước khi bấm xác nhận gửi duyệt.
@@ -606,7 +617,13 @@ public class UnifiedAgentOrchestrator {
     private boolean looksLikePrematureClaim(String text) {
         if (text == null || text.isBlank()) return false;
         String lower = text.toLowerCase();
-        return lower.contains("đã tạo đơn") || lower.contains("đã gửi đơn") || lower.contains("đang tiến hành tạo đơn");
+        return lower.contains("đã tạo đơn")
+                || lower.contains("đã gửi đơn")
+                || lower.contains("đã lập đơn")
+                || lower.contains("đã nộp đơn")
+                || lower.contains("đang tiến hành tạo đơn")
+                || lower.contains("đơn của bạn đã được tạo")
+                || lower.contains("đơn đã được gửi");
     }
 
     private boolean looksLikeRawJson(String text) {

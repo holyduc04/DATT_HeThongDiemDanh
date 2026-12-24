@@ -108,7 +108,7 @@ public class OrgGraphTraceTool implements ChatbotTool {
         }
         if (name != null) {
             List<GraphNode> found = graphService.searchNodes(snap, null, name);
-            if (!found.isEmpty()) return found.get(0);
+            if (found.size() == 1) return found.get(0);
         }
         return null;
     }

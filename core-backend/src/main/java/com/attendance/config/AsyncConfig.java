@@ -29,6 +29,19 @@ public class AsyncConfig {
         return executor;
     }
 
+    @Bean(name = "recoveryExecutor")
+    public Executor recoveryExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setQueueCapacity(16);
+        executor.setThreadNamePrefix("StartupRecovery-");
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        executor.initialize();
+        return executor;
+    }
+
     /**
      * Java 21 Virtual Threads cho tác vụ song song I/O-bound của Chatbot.
      * [CONTEXT_PROPAGATION] Tự động truyền cả {@code conversationId} lẫn Spring {@link SecurityContext}

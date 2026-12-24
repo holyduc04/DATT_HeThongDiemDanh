@@ -283,13 +283,11 @@ class ChatbotMultiTurnActionFlowTest {
                 .startDate(Date.valueOf("2026-12-16")).endDate(Date.valueOf("2026-12-16"))
                 .reason("việc cá nhân").payloadJson("{\"type\":\"Nghỉ không hưởng lương\"}").build();
 
-        when(support.asBoolean(true)).thenReturn(true);
-        when(support.parsePositiveLong(null)).thenReturn(null);
         when(support.parsePositiveInt(1999)).thenReturn(1999); // year ngoài [2000..2100] -> phải rơi về startDate.getYear() = 2027
         when(support.parseDate("2027-01-01", null)).thenReturn(LocalDate.of(2027, 1, 1));
         when(support.parseDate("2027-01-31", LocalDate.of(2027, 1, 1))).thenReturn(LocalDate.of(2027, 1, 31));
-        when(support.resolveTargetUser(any(), eq(true), any(), eq(user))).thenReturn(Optional.of(user));
-        when(support.canAccessPrivateUser(19L, user, "leave:read")).thenReturn(true);
+        when(support.resolveTarget(any(), eq(user), eq("leave:read")))
+                .thenReturn(new ChatbotQuerySupport.TargetResolution("OK", null, user, null, null, null, null));
         when(support.buildUserBrief(user)).thenReturn(Map.of("id", 19L));
         when(support.toJson(any())).thenAnswer(inv -> new ObjectMapper().writeValueAsString(inv.getArgument(0)));
         when(annualLeaveService.balance(19L, 2027)).thenReturn(new AnnualLeaveService.Balance(2027, 0, 12, 0, 0, 0, 12));
@@ -579,11 +577,9 @@ class ChatbotMultiTurnActionFlowTest {
         ReflectionTestUtils.setField(tool, "annualLeaveService", annualLeaveService);
 
         User requester = buildUser(19L);
-        User other = buildUser(99L);
-        when(support.asBoolean(false)).thenReturn(false);
-        when(support.parsePositiveLong(99L)).thenReturn(99L);
-        when(support.resolveTargetUser(99L, false, null, requester)).thenReturn(Optional.of(other));
-        when(support.canAccessPrivateUser(99L, requester, "leave:read")).thenReturn(false);
+        when(support.resolveTarget(any(), eq(requester), eq("leave:read")))
+                .thenReturn(new ChatbotQuerySupport.TargetResolution(
+                        "PERMISSION_DENIED", "Bạn không có quyền xem dữ liệu của nhân sự được yêu cầu.", null, null, null, null, null));
         when(support.toJson(any())).thenAnswer(inv -> new ObjectMapper().writeValueAsString(inv.getArgument(0)));
 
         ToolExecutionContext ctx = new ToolExecutionContext(requester, LocalDate.of(2026, 12, 24), Set.of(), null);
@@ -603,11 +599,9 @@ class ChatbotMultiTurnActionFlowTest {
         ReflectionTestUtils.setField(tool, "annualLeaveService", annualLeaveService);
 
         User user = buildUser(19L);
-        when(support.asBoolean(true)).thenReturn(true);
-        when(support.parsePositiveLong(null)).thenReturn(null);
         when(support.parsePositiveInt(2027)).thenReturn(2027);
-        when(support.resolveTargetUser(any(), eq(true), any(), eq(user))).thenReturn(Optional.of(user));
-        when(support.canAccessPrivateUser(19L, user, "leave:read")).thenReturn(true);
+        when(support.resolveTarget(any(), eq(user), eq("leave:read")))
+                .thenReturn(new ChatbotQuerySupport.TargetResolution("OK", null, user, null, null, null, null));
         when(support.buildUserBrief(user)).thenReturn(Map.of("id", 19L));
         when(support.toJson(any())).thenAnswer(inv -> new ObjectMapper().writeValueAsString(inv.getArgument(0)));
         when(annualLeaveService.balance(19L, 2027)).thenThrow(new IllegalStateException("Chưa khởi tạo kỳ phép 2027"));
@@ -619,5 +613,41 @@ class ChatbotMultiTurnActionFlowTest {
         assertThat(out).contains("\"year\":2027");
         assertThat(out).doesNotContain("annualLeaveAvailableDays");
         verify(annualLeaveService, never()).balance(19L, 2026);
+    }
+
+    @Test
+    @DisplayName("Output Guardrail: khi propose_api_action trả ACTION_BLOCKED mà LLM vẫn bịa 'Mình đã tạo đơn...' -> ghi đè bằng lý do chặn thật")
+    void outputGuardrail_overridesHallucinatedClaimWhenActionBlocked() {
+        User user = buildUser(19L);
+        ChatModelClient llm = mock(ChatModelClient.class);
+        ChatbotToolRegistry registry = mock(ChatbotToolRegistry.class);
+        ConversationEntityMemory memory = new ConversationEntityMemory();
+        memory.useConversation("conv-action-blocked");
+
+        when(llm.isAvailable()).thenReturn(true);
+        when(registry.getSpecsForUser(user)).thenReturn(standardLeaveToolSpecs());
+        memory.recordPrecheckState(19L, Set.of("query_schedule", "query_leave"), "2027-01-15");
+
+        ToolCall proposeCall = new ToolCall("c3", ProposeApiActionTool.TOOL_NAME, Map.of(
+                "operationId", "create_leave_request",
+                "payload", Map.of("startDate", "2027-01-15", "endDate", "2027-01-15", "reason", "khám bệnh")
+        ));
+        when(llm.generateWithTools(anyString(), anyList(), anyList()))
+                .thenReturn(new ModelTurnResult(null, List.of(proposeCall)))
+                .thenReturn(new ModelTurnResult(
+                        "Mình đã tạo đơn nghỉ không hưởng lương cho bạn với lý do khám bệnh vào ngày 15/01/2027.",
+                        List.of()));
+        when(registry.execute(eq(ProposeApiActionTool.TOOL_NAME), any(ToolExecutionContext.class), any()))
+                .thenReturn("ACTION_BLOCKED: Quỹ phép năm 2027 chưa được hệ thống khởi tạo.");
+
+        UnifiedAgentOrchestrator orchestrator = buildOrchestrator(registry, llm, memory, null);
+        var respOpt = orchestrator.runLoop("làm đi", user, Set.of(), null);
+
+        assertThat(respOpt).isPresent();
+        ChatResponse resp = respOpt.get();
+        assertThat(resp.getActionDraft()).isNull();
+        assertThat(resp.getReply()).contains("Chưa thể tạo đơn vì:");
+        assertThat(resp.getReply()).contains("Quỹ phép năm 2027 chưa được hệ thống khởi tạo");
+        assertThat(resp.getReply()).doesNotContain("Mình đã tạo đơn");
     }
 }

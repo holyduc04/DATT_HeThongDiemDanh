@@ -145,13 +145,10 @@ class ConversationEntityMemoryTest {
         ReflectionTestUtils.setField(tool, "annualLeaveService", annualLeaveService);
 
         User user = User.builder().id(19L).fullName("Đặng Hồng Nhung").build();
-        when(support.asBoolean(true)).thenReturn(true);
-        when(support.parsePositiveLong(null)).thenReturn(null);
         when(support.parsePositiveInt(2027)).thenReturn(2027);
         when(support.parseDate(null, null)).thenReturn(null);
-        when(support.resolveTargetUser(any(), org.mockito.ArgumentMatchers.eq(true), any(), org.mockito.ArgumentMatchers.eq(user)))
-                .thenReturn(java.util.Optional.of(user));
-        when(support.canAccessPrivateUser(19L, user, "leave:read")).thenReturn(true);
+        when(support.resolveTarget(any(), org.mockito.ArgumentMatchers.eq(user), org.mockito.ArgumentMatchers.eq("leave:read")))
+                .thenReturn(new ChatbotQuerySupport.TargetResolution("OK", null, user, null, null, null, null));
         when(support.buildUserBrief(user)).thenReturn(Map.of("id", 19L, "fullName", "Đặng Hồng Nhung"));
         when(support.toJson(any())).thenAnswer(inv -> new ObjectMapper().writeValueAsString(inv.getArgument(0)));
         when(annualLeaveService.balance(19L, 2027)).thenReturn(new AnnualLeaveService.Balance(2027, 0, 12, 0, 0, 0, 12));
