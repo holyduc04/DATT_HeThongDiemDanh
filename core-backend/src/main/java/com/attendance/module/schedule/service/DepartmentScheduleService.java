@@ -16,7 +16,9 @@ import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 
 import com.attendance.security.ResourceContext;
 
+import com.attendance.enums.EmploymentStatus;
 import com.attendance.enums.ErrorCode;
+import com.attendance.enums.UserRole;
 import com.attendance.exception.AppException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -40,14 +42,43 @@ public class DepartmentScheduleService {
 
     public record CapacityView(Long departmentId, Long shiftId, int maxSlots) {}
     public record AssignableDepartment(Long id, String name) {}
-    public record AssignableUser(Long id, String fullName, Long departmentId, String departmentName) {}
+    public record AssignableUser(
+            Long id,
+            String fullName,
+            Long departmentId,
+            String departmentName,
+            String department,
+            String employmentStatus
+    ) {}
 
     @Transactional(readOnly = true)
     public List<AssignableUser> assignableUsers() {
         Set<Long> userIds = dataScopeService.visibleUserIds("schedule:assign");
+        if (userIds == null || userIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, EmploymentStatus> statusByUserId = new HashMap<>();
+        if (employmentProfileRepository != null) {
+            List<EmploymentProfile> profiles = employmentProfileRepository.findByUserIdIn(userIds);
+            if (profiles != null) {
+                for (EmploymentProfile profile : profiles) {
+                    if (profile != null && profile.getUserId() != null && profile.getEmploymentStatus() != null) {
+                        statusByUserId.put(profile.getUserId(), profile.getEmploymentStatus());
+                    }
+                }
+            }
+        }
         return userRepository.findByIdIn(userIds).stream()
                 .filter(u -> u.getDepartmentId() != null)
-                .map(u -> new AssignableUser(u.getId(), u.getFullName(), u.getDepartmentId(), u.getDepartment()))
+                .map(u -> {
+                    EmploymentStatus status = statusByUserId.get(u.getId());
+                    if (status == null && UserRole.INTERN.value().equals(u.getRole())) {
+                        status = EmploymentStatus.INTERN;
+                    }
+                    String statusCode = status != null ? status.name() : EmploymentStatus.ACTIVE.name();
+                    String deptName = u.getDepartment();
+                    return new AssignableUser(u.getId(), u.getFullName(), u.getDepartmentId(), deptName, deptName, statusCode);
+                })
                 .toList();
     }
 

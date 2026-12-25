@@ -28,6 +28,18 @@ public interface PermissionGrantRepository extends JpaRepository<PermissionGrant
     @Query("SELECT g FROM PermissionGrant g "
             + "JOIN FETCH g.permission p "
             + "WHERE g.userId = :userId "
+            + "AND UPPER(p.module) = UPPER(:module) "
+            + "AND g.status = com.attendance.enums.PermissionGrantStatus.ACTIVE "
+            + "AND (g.validTo IS NULL OR g.validTo > :now)")
+    List<PermissionGrant> findActiveGrantsForSubjectAndModule(
+            @Param("userId") Long userId,
+            @Param("module") String module,
+            @Param("now") LocalDateTime now
+    );
+
+    @Query("SELECT g FROM PermissionGrant g "
+            + "JOIN FETCH g.permission p "
+            + "WHERE g.userId = :userId "
             + "AND p.code = :permissionCode "
             + "AND g.status = com.attendance.enums.PermissionGrantStatus.ACTIVE "
             + "AND (g.validTo IS NULL OR g.validTo > :now)")

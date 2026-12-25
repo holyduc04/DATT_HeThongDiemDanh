@@ -162,9 +162,9 @@ public class OrgGraphInspectTool implements ChatbotTool {
                     } else {
                         Map<String, Integer> byMod = new LinkedHashMap<>();
                         for (Map<String, Object> p : deptPerms) {
-                            byMod.merge(String.valueOf(p.getOrDefault("module", "OTHER")), 1, Integer::sum);
+                            byMod.merge(String.valueOf(p.getOrDefault("moduleLabel", "Khác")), 1, Integer::sum);
                         }
-                        inspected.put("myDepartmentPermissionSummaryByModule", byMod);
+                        inspected.put("myDepartmentPermissionSummaryByGroup", byMod);
                     }
                 }
             }

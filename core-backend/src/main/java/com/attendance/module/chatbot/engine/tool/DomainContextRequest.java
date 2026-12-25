@@ -23,6 +23,7 @@ public record DomainContextRequest(
     public static final String KEY_DOCUMENT_TYPE = "documentType";
     public static final String KEY_ONLY_SUPERSEDED = "onlySuperseded";
     public static final String KEY_FOCUS_DOMAIN = "focusDomain";
+    public static final String KEY_PERMISSION_MODULE = "permissionModule";
 
     public DomainContextRequest {
         attributes = attributes != null

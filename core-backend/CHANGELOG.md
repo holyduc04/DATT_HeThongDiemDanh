@@ -1,4 +1,13 @@
 
+2026-12-25 ; Fix - Bổ sung `employmentStatus` và đồng bộ tên phòng ban cho `GET /api/v1/schedules/assignable-users`
+
+#### Mô tả:
+- `EmploymentProfileRepository.java`: bổ sung truy vấn lô `findByUserIdIn(Collection<Long>)` tránh N+1 query.
+- `DepartmentScheduleService.java`: mở rộng record `AssignableUser` kèm `departmentName`, `department` và `employmentStatus` (đọc theo lô từ `EmploymentProfileRepository`, fallback `INTERN` theo `ROLE_INTERN` nếu chưa có hồ sơ) để màn hình Xếp Ca Tuần Onboarding hiển thị đúng tên phòng ban và lọc đúng nhóm nhân sự Thực tập / Thử việc.
+- `DepartmentScheduleServiceTest.java`: bổ sung unit test `assignableUsersIncludesDepartmentAndEmploymentStatus`.
+
+---
+
 2026-12-24 ; Fix - Bổ sung cạnh phân cấp `Branch.parent -> TSC` & `Department.parent` vào `OrganizationGraphService` để đồ thị tổ chức liên thông đúng cây đơn vị
 
 #### Mô tả:
@@ -14,6 +23,16 @@
 - `PolicyChunkingService.java`: xóa `resolveDocumentPrefix` đoán loại văn bản từ chuỗi tiêu đề, chuyển sang lấy nhãn trực tiếp từ `PolicyDocumentType` (`POLICY`/`ANNOUNCEMENT`) của bản ghi `Policy`; bổ sung **recursive size splitting** (`MAX_CHUNK_CHARS=1800`, `OVERLAP_CHARS=200`) theo ranh giới đoạn → dòng → câu → khoảng trắng khi một điều khoản quá dài.
 - `UnifiedAgentOrchestrator.java`, `ToolExecutionContext.java`, `PolicySearchTool.java`: xóa nhánh speculative prefetch bằng regex từ khóa cứng trong `UnifiedAgentOrchestrator` và các trường/hàm prefetch đi kèm (`attachSpeculativePolicyPrefetch`, `tryConsumePrefetchedPolicy`), để Agent đọc trực tiếp RAM cache (`PolicyVectorMemoryCache`, `< 2ms`) qua `query_domain_graph`/`search_policy`.
 - **Kiểm thử:** cập nhật `PolicyChunkingServiceTest.java` (thêm test `PolicyDocumentType` và recursive split có overlap) và `PolicyEmbeddingServiceTest.java` (kiểm chứng cả nhánh LLM Batch Reconciliation nối phả hệ `#1 → #4 → #5` + Forward/Backward lineage lẫn nhánh Offline Semantic Fallback không regex) — xác minh **90/90** test PASS trên 10 bộ test chatbot & quy chế trong Docker Maven.
+
+---
+
+2026-12-25 ; Fix - Lọc quyền thẳng tại MySQL theo `permissions.module` (`permissionModule`), nhãn nhóm tiếng Việt & chia batch embedding 25 câu/lần
+
+#### Mô tả:
+- `PermissionGrantRepository.java`: thêm `findActiveGrantsForSubjectAndModule(userId, module, now)` lọc thẳng `UPPER(p.module) = UPPER(:module)` ngay ở tầng DB (không load cả 120 quyền).
+- `DomainGraphQueryTool.java`, `DomainGraphQueryService.java`, `PermissionDomainContributor.java`, `DomainContextRequest.java`: bổ sung tham số `permissionModule` (10 nhóm từ DB); hỏi nhóm nào chỉ trả đúng nhóm đó (không lộ `PAYROLL`, `LEAVE`... khi đang hỏi `POLICY`); trả `hint` hướng dẫn truyền `permissionModule` khi xem tóm tắt.
+- `ChatbotQuerySupport.java` & `OrgGraphInspectTool.java`: ánh xạ 10 `module` sang nhãn tiếng Việt (`Chính sách & Quy chế`, `Nghỉ phép & Tăng ca`...) trong `permissionSummaryByGroup` và `moduleLabel`; chia nhỏ `embedBatch` tối đa 25 câu/lần tránh timeout 5s ở `LocalHttpEmbeddingClient`.
+- **Kiểm thử:** bổ sung test #22 và cập nhật test #21 trong `DomainGraphQueryServiceTest.java`.
 
 ---
 

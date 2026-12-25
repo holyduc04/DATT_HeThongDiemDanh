@@ -504,7 +504,25 @@ public class ChatbotQuerySupport {
     // ==================== DYNAMIC PERMISSION OVERLAY (Zanzibar / ReBAC) ====================
 
     private static final int MAX_FILTERED_PERMISSIONS = 8;
+    private static final int EMBEDDING_BATCH_CHUNK_SIZE = 25;
     private static final double MIN_PERMISSION_SEMANTIC_SIMILARITY = 0.38;
+
+    /**
+     * Lọc thẳng quyền hiệu lực theo 1 {@code permissions.module} ngay tại MySQL
+     * (không load cả 120 quyền), kết hợp xếp hạng nếu có thêm {@code keywordOrPrefix}.
+     */
+    public List<Map<String, Object>> myActivePermissionsByModule(
+            User currentUser, String module, String keywordOrPrefix) {
+        if (currentUser == null || currentUser.getId() == null || module == null || module.isBlank()
+                || permissionGrantRepository == null) {
+            return List.of();
+        }
+        String normModule = module.trim().toUpperCase(Locale.ROOT);
+        List<PermissionGrant> grants = permissionGrantRepository.findActiveGrantsForSubjectAndModule(
+                currentUser.getId(), normModule, java.time.LocalDateTime.now());
+        boolean hasKw = keywordOrPrefix != null && !keywordOrPrefix.isBlank();
+        return filterAndRankGrants(grants, keywordOrPrefix, hasKw);
+    }
 
     /**
      * Đọc trực tiếp các quyền hiệu lực từ {@code permission_grants} của CHÍNH {@code currentUser}.
@@ -522,15 +540,15 @@ public class ChatbotQuerySupport {
     }
 
     /**
-     * Tóm tắt số lượng quyền hiệu lực theo từng module (dùng khi không có bộ lọc cụ thể
-     * để tránh xả hàng trăm quyền thô vào prompt).
+     * Tóm tắt số lượng quyền hiệu lực theo từng nhóm tiếng Việt (không lộ mã kỹ thuật tiếng Anh
+     * và không xả hàng trăm quyền thô vào prompt).
      */
     public Map<String, Integer> myPermissionSummaryByModule(User currentUser) {
         List<Map<String, Object>> all = myActivePermissions(currentUser, null);
         Map<String, Integer> byModule = new LinkedHashMap<>();
         for (Map<String, Object> item : all) {
-            String mod = String.valueOf(item.getOrDefault("module", "OTHER"));
-            byModule.merge(mod, 1, Integer::sum);
+            String modLabel = String.valueOf(item.getOrDefault("moduleLabel", "Khác"));
+            byModule.merge(modLabel, 1, Integer::sum);
         }
         return byModule;
     }
@@ -675,13 +693,17 @@ public class ChatbotQuerySupport {
                 }
             }
             if (!uncachedTexts.isEmpty()) {
-                List<float[]> vectors = client.embedBatch(uncachedTexts);
-                if (vectors != null) {
-                    int n = Math.min(vectors.size(), uncachedKeys.size());
-                    for (int i = 0; i < n; i++) {
-                        float[] v = vectors.get(i);
-                        if (v != null && v.length > 0) {
-                            permissionVectorCache.put(uncachedKeys.get(i), v);
+                // Chia nhỏ tối đa 25 câu/batch để không bao giờ vượt timeout 5s của local embedding service
+                for (int start = 0; start < uncachedTexts.size(); start += EMBEDDING_BATCH_CHUNK_SIZE) {
+                    int end = Math.min(start + EMBEDDING_BATCH_CHUNK_SIZE, uncachedTexts.size());
+                    List<float[]> vectors = client.embedBatch(uncachedTexts.subList(start, end));
+                    if (vectors != null) {
+                        int n = Math.min(vectors.size(), end - start);
+                        for (int i = 0; i < n; i++) {
+                            float[] v = vectors.get(i);
+                            if (v != null && v.length > 0) {
+                                permissionVectorCache.put(uncachedKeys.get(start + i), v);
+                            }
                         }
                     }
                 }
@@ -784,12 +806,30 @@ public class ChatbotQuerySupport {
         };
     }
 
+    public String moduleLabel(String module) {
+        if (module == null || module.isBlank()) return "Khác";
+        return switch (module.trim().toUpperCase(Locale.ROOT)) {
+            case "POLICY" -> "Chính sách & Quy chế";
+            case "LEAVE" -> "Nghỉ phép & Tăng ca";
+            case "ATTENDANCE" -> "Chấm công";
+            case "CORRECTION" -> "Giải trình công";
+            case "SHIFT" -> "Ca làm việc";
+            case "SCHEDULE" -> "Lịch phân ca";
+            case "PAYROLL" -> "Bảng lương & Tạm ứng";
+            case "ORGANIZATION" -> "Cơ cấu tổ chức";
+            case "USER" -> "Nhân sự & Hồ sơ";
+            case "SYSTEM" -> "Quản trị hệ thống";
+            default -> "Khác";
+        };
+    }
+
     private Map<String, Object> toPermissionView(PermissionGrant g) {
         Permission p = g.getPermission();
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("code", p.getCode());
         m.put("name", p.getName());
         m.put("module", p.getModule());
+        m.put("moduleLabel", moduleLabel(p.getModule()));
         m.put("scopeType", g.getScopeType());
         m.put("scopeLabel", scopeLabel(g.getScopeType()));
         if (g.getDepartmentId() != null) {

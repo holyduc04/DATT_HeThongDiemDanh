@@ -94,9 +94,17 @@ public class DomainGraphQueryTool implements ChatbotTool {
                 "type", "integer",
                 "description", "Năm (vd: 2026, 2027)."
         ));
+        props.put("permissionModule", Map.of(
+                "type", "string",
+                "enum", List.of("POLICY", "LEAVE", "ATTENDANCE", "CORRECTION", "SHIFT", "SCHEDULE", "PAYROLL", "ORGANIZATION", "USER", "SYSTEM"),
+                "description", "BẮT BUỘC truyền khi focus chứa PERMISSION và người dùng hỏi chi tiết quyền của 1 nhóm/nghiệp vụ cụ thể: "
+                        + "POLICY (chính sách & quy chế), LEAVE (nghỉ phép, khởi tạo phép năm, OT), ATTENDANCE (chấm công), "
+                        + "CORRECTION (giải trình công), SHIFT (ca làm việc), SCHEDULE (phân ca), PAYROLL (lương/tạm ứng), "
+                        + "ORGANIZATION (phòng ban/chi nhánh), USER (nhân sự/hồ sơ), SYSTEM (quản trị hệ thống)."
+        ));
         props.put("query", Map.of(
                 "type", "string",
-                "description", "Từ khóa tìm kiếm nội dung quy chế/thông báo (khi focus chứa POLICY) hoặc từ khóa lọc quyền (vd: 'ot', 'ca', 'lương')."
+                "description", "Từ khóa tìm kiếm nội dung quy chế/thông báo (khi focus chứa POLICY) hoặc lọc thêm quyền cụ thể trong nhóm (khi focus chứa PERMISSION)."
         ));
         props.put("documentType", Map.of(
                 "type", "string",

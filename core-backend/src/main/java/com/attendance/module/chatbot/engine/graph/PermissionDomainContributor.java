@@ -59,16 +59,28 @@ public class PermissionDomainContributor implements DomainContextContributor {
         Long deptId = request.getLong(DomainContextRequest.KEY_DEPARTMENT_ID);
         String keyword = request.getString(DomainContextRequest.KEY_QUERY);
         String focusDomain = request.getString(DomainContextRequest.KEY_FOCUS_DOMAIN);
+        String permissionModule = request.getString(DomainContextRequest.KEY_PERMISSION_MODULE);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("subjectUserId", currentUser.getId());
         out.put("subjectFullName", currentUser.getFullName());
 
+        boolean hasModule = permissionModule != null && !permissionModule.isBlank();
         boolean hasKeyword = keyword != null && !keyword.isBlank();
         String normFocus = focusDomain != null ? focusDomain.trim().toUpperCase(Locale.ROOT) : null;
         boolean hasDomainFilter = normFocus != null && DOMAIN_PERMISSION_PREFIXES.containsKey(normFocus);
 
-        // Chỉ trả đúng nhóm quyền đang hỏi — tuyệt đối không xả hàng trăm quyền không liên quan
+        // Ưu tiên 1: Lọc thẳng theo permissions.module ngay tại MySQL (chỉ trả đúng 1 nhóm, không lộ nhóm khác)
+        if (hasModule) {
+            List<Map<String, Object>> relevant = support.myActivePermissionsByModule(currentUser, permissionModule, keyword);
+            out.put("moduleLabel", support.moduleLabel(permissionModule));
+            if (hasKeyword) out.put("filterQuery", keyword);
+            out.put("activePermissionCount", relevant.size());
+            out.put("activePermissions", relevant);
+            return Optional.of(out);
+        }
+
+        // Ưu tiên 2: Lọc theo từ khóa (Semantic Vector + Token thuần, tối đa 8 quyền)
         if (hasKeyword) {
             List<Map<String, Object>> relevant = deptId != null
                     ? support.myPermissionsOnDepartment(currentUser, deptId, keyword)
@@ -83,23 +95,25 @@ public class PermissionDomainContributor implements DomainContextContributor {
             return Optional.of(out);
         }
 
+        // Ưu tiên 3: Khi đi kèm 1 miền nghiệp vụ cụ thể (vd SCHEDULE, LEAVE, POLICY...) -> chỉ trả quyền thuộc miền đó
         if (hasDomainFilter) {
             List<Map<String, Object>> relevant = support.myActivePermissionsByPrefixes(
                     currentUser, DOMAIN_PERMISSION_PREFIXES.get(normFocus));
-            out.put("filterDomain", normFocus);
+            out.put("moduleLabel", support.moduleLabel(normFocus));
             out.put("activePermissionCount", relevant.size());
             out.put("activePermissions", relevant);
             return relevant.isEmpty() ? Optional.empty() : Optional.of(out);
         }
 
-        // Không có cả query lẫn focusDomain -> chỉ trả tóm tắt theo module (không xả trăm quyền thô)
+        // Không có bộ lọc -> chỉ trả tóm tắt theo tên nhóm tiếng Việt (không lộ mã kỹ thuật & không xả 120 quyền)
         Map<String, Integer> summary = support.myPermissionSummaryByModule(currentUser);
         if (summary.isEmpty()) {
             return Optional.empty();
         }
         int total = summary.values().stream().mapToInt(Integer::intValue).sum();
         out.put("totalActivePermissionCount", total);
-        out.put("permissionSummaryByModule", summary);
+        out.put("permissionSummaryByGroup", summary);
+        out.put("hint", "Để xem chi tiết quyền của một nhóm cụ thể, gọi lại query_domain_graph với focus=['PERMISSION'] và truyền tham số permissionModule tương ứng (POLICY, LEAVE, ATTENDANCE, CORRECTION, SHIFT, SCHEDULE, PAYROLL, ORGANIZATION, USER, SYSTEM).");
         return Optional.of(out);
     }
 }

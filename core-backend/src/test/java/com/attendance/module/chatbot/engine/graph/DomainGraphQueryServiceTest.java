@@ -753,8 +753,36 @@ class DomainGraphQueryServiceTest {
 
         var permNode = objectMapper.readTree(json).get("results").get("PERMISSION");
         assertEquals(21, permNode.get("totalActivePermissionCount").asInt());
-        assertEquals(20, permNode.get("permissionSummaryByModule").get("PAYROLL").asInt());
-        assertEquals(1, permNode.get("permissionSummaryByModule").get("LEAVE").asInt());
+        assertEquals(20, permNode.get("permissionSummaryByGroup").get("Bảng lương & Tạm ứng").asInt());
+        assertEquals(1, permNode.get("permissionSummaryByGroup").get("Nghỉ phép & Tăng ca").asInt());
+        assertFalse(permNode.get("permissionSummaryByGroup").has("PAYROLL"), "Không được lộ mã kỹ thuật PAYROLL ra summary");
+        assertNotNull(permNode.get("hint"));
         assertNull(permNode.get("activePermissions"), "Không xả mảng quyền thô khi không có bộ lọc");
+    }
+
+    @Test
+    @DisplayName("22. Lọc thẳng ở MySQL theo permissionModule=POLICY -> chỉ trả đúng 2 quyền Chính sách, KHÔNG query/lộ PAYROLL hay LEAVE")
+    void shouldQuerySinglePermissionModuleDirectlyFromDbWithoutLeakingOtherModules() throws Exception {
+        when(permissionGrantRepository.findActiveGrantsForSubjectAndModule(eq(19L), eq("POLICY"), any()))
+                .thenReturn(List.of(
+                        grant(19L, "policy:manage", "Quản lý chính sách", "POLICY", "SCOPE_TENANT", null),
+                        grant(19L, "policy:read", "Xem chính sách công khai", "POLICY", "SCOPE_TENANT", null)
+                ));
+
+        ToolExecutionContext ctx = new ToolExecutionContext(hrManager, LocalDate.of(2026, 12, 25), Set.of(1L), null);
+        String json = domainGraphQueryTool.execute(ctx, Map.of(
+                "focus", List.of("PERMISSION"),
+                "self", true,
+                "permissionModule", "POLICY"
+        ));
+
+        var permNode = objectMapper.readTree(json).get("results").get("PERMISSION");
+        assertEquals("Chính sách & Quy chế", permNode.get("moduleLabel").asText());
+        assertEquals(2, permNode.get("activePermissionCount").asInt());
+        assertTrue(permNode.toString().contains("policy:manage"));
+        assertTrue(permNode.toString().contains("policy:read"));
+        assertFalse(permNode.toString().contains("PAYROLL"));
+        assertFalse(permNode.toString().contains("LEAVE"));
+        verify(permissionGrantRepository, never()).findActiveGrantsForSubject(eq(19L), any());
     }
 }

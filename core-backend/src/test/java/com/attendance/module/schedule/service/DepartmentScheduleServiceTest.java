@@ -1,5 +1,6 @@
 package com.attendance.module.schedule.service;
 
+import com.attendance.enums.EmploymentStatus;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
 import com.attendance.module.auth.model.Department;
@@ -225,6 +226,39 @@ class DepartmentScheduleServiceTest {
 
         assertThat(saved.getScheduleDate()).isEqualTo(date);
         verify(scheduleRepository).saveAndFlush(any(UserShiftSchedule.class));
+    }
+
+    @Test
+    void assignableUsersIncludesDepartmentAndEmploymentStatus() {
+        Department hrDept = Department.builder().id(16L).departmentName("Phòng Nhân sự").build();
+        User activeUser = User.builder().id(1L).fullName("Đặng Hồng Nhung").role("ROLE_MANAGER").departmentEntity(hrDept).build();
+        User probationUser = User.builder().id(2L).fullName("Nguyễn Văn Thử").role("ROLE_EMPLOYEE").departmentEntity(hrDept).build();
+        User internUser = User.builder().id(3L).fullName("Lê Thực Tập").role("ROLE_INTERN").departmentEntity(hrDept).build();
+
+        when(dataScopeService.visibleUserIds("schedule:assign")).thenReturn(java.util.Set.of(1L, 2L, 3L));
+        when(userRepository.findByIdIn(any())).thenReturn(List.of(activeUser, probationUser, internUser));
+        when(employmentProfileRepository.findByUserIdIn(any())).thenReturn(List.of(
+                EmploymentProfile.builder().userId(1L).employmentStatus(EmploymentStatus.ACTIVE).build(),
+                EmploymentProfile.builder().userId(2L).employmentStatus(EmploymentStatus.PROBATION).build()
+        ));
+
+        List<DepartmentScheduleService.AssignableUser> result = service.assignableUsers();
+
+        assertThat(result).hasSize(3);
+        assertThat(result).anySatisfy(u -> {
+            assertThat(u.id()).isEqualTo(1L);
+            assertThat(u.departmentName()).isEqualTo("Phòng Nhân sự");
+            assertThat(u.department()).isEqualTo("Phòng Nhân sự");
+            assertThat(u.employmentStatus()).isEqualTo("ACTIVE");
+        });
+        assertThat(result).anySatisfy(u -> {
+            assertThat(u.id()).isEqualTo(2L);
+            assertThat(u.employmentStatus()).isEqualTo("PROBATION");
+        });
+        assertThat(result).anySatisfy(u -> {
+            assertThat(u.id()).isEqualTo(3L);
+            assertThat(u.employmentStatus()).isEqualTo("INTERN");
+        });
     }
 
     private void givenAccessibleUser(User user) {

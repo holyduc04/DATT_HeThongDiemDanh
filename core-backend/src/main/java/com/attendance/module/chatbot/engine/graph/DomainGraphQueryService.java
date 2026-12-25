@@ -92,6 +92,7 @@ public class DomainGraphQueryService {
         String branchName = support.asString(args.get("branchName"));
         String jobTitle = support.asString(args.get("jobTitle"));
         String queryText = support.asString(args.get("query"));
+        String permissionModule = support.asString(args.get("permissionModule"));
         String documentType = support.asString(args.get("documentType"));
         boolean onlySuperseded = support.asBoolean(args.get("onlySuperseded"));
         String detail = support.asString(args.get("detail"));
@@ -127,7 +128,7 @@ public class DomainGraphQueryService {
         for (String domain : focus) {
             Object domainResult = switch (domain) {
                 case "ORG" -> executeOrg(context, nodeType, nodeId, name, self, branchName, departmentName, jobTitle);
-                case "PERMISSION" -> executePermission(context, anchorDeptId, queryText, focus);
+                case "PERMISSION" -> executePermission(context, anchorDeptId, permissionModule, queryText, focus);
                 case "POLICY" -> executePolicy(context, queryText, documentType, month, year, onlySuperseded);
                 case "SCHEDULE" -> executeSchedule(context, self, scope, name, departmentName, branchName, startDate, endDate, queryText);
                 case "ATTENDANCE" -> executeAttendance(context, self, scope, name, departmentName, branchName, startDate, endDate, detail);
@@ -154,6 +155,7 @@ public class DomainGraphQueryService {
             if (month != null) boardAttrs.put(DomainContextRequest.KEY_MONTH, month);
             if (year != null) boardAttrs.put(DomainContextRequest.KEY_YEAR, year);
             if (queryText != null) boardAttrs.put(DomainContextRequest.KEY_QUERY, queryText);
+            if (permissionModule != null) boardAttrs.put(DomainContextRequest.KEY_PERMISSION_MODULE, permissionModule);
             if (documentType != null) boardAttrs.put(DomainContextRequest.KEY_DOCUMENT_TYPE, documentType);
             if (onlySuperseded) boardAttrs.put(DomainContextRequest.KEY_ONLY_SUPERSEDED, true);
             boardAttrs.put(DomainContextRequest.KEY_FOCUS_DOMAIN, focus.get(0));
@@ -290,12 +292,13 @@ public class DomainGraphQueryService {
         return parseJsonOrWrap(orgGraphTraceTool.execute(ctx, a));
     }
 
-    private Object executePermission(ToolExecutionContext ctx, Long deptId, String queryText, List<String> focus) {
+    private Object executePermission(ToolExecutionContext ctx, Long deptId, String permissionModule, String queryText, List<String> focus) {
         if (permissionDomainContributor == null) return Map.of("status", "UNAVAILABLE");
         Map<String, Object> attrs = new LinkedHashMap<>();
         if (deptId != null) attrs.put(DomainContextRequest.KEY_DEPARTMENT_ID, deptId);
+        if (permissionModule != null) attrs.put(DomainContextRequest.KEY_PERMISSION_MODULE, permissionModule);
         if (queryText != null) attrs.put(DomainContextRequest.KEY_QUERY, queryText);
-        // Nếu hỏi kết hợp PERMISSION + 1 miền nghiệp vụ (vd SCHEDULE), ưu tiên lọc theo miền đó khi không có query
+        // Nếu hỏi kết hợp PERMISSION + 1 miền nghiệp vụ (vd SCHEDULE), ưu tiên lọc theo miền đó khi không có query/module
         String secondaryDomain = focus.stream()
                 .filter(d -> !"PERMISSION".equals(d) && !"ORG".equals(d))
                 .findFirst().orElse(null);
