@@ -1,4 +1,20 @@
 
+2026-12-25 ; Fix - Siết chặt quy tắc bổ nhiệm Trưởng phòng ban (chỉ từ nhân sự trong phòng đi lên, chặn kiêm nhiệm 2 phòng & miễn nhiệm)
+
+#### Mô tả:
+- `core-backend` & `frontend`: chuẩn hóa bổ nhiệm trưởng phòng theo đúng phòng ban trực thuộc (`DepartmentService`, `DepartmentController`, `ManageDepartments.jsx`), chặn bổ nhiệm chéo phòng / kiêm 2 phòng / thực tập sinh / tạo phòng mới chưa có người, tự nâng `ROLE_MANAGER` khi đề bạt từ nhân viên trong phòng chuyên môn, bổ sung miễn nhiệm (`DELETE /api/v1/departments/{id}/manager`) kèm `AuditLog` và đồng bộ OpenAPI; dọn dữ liệu bổ nhiệm nhầm tại `Phòng Kỹ thuật & Triển khai` (`HN-TECH`).
+
+---
+
+2026-12-25 ; Feat - Kiến trúc lõi Hexagon (`module/workday`), kỳ chốt công nối tiếp linh hoạt (`V125`) & xử lý trực tiếp trên bảng công nháp
+
+#### Mô tả:
+- `core-backend`: tập trung toàn bộ luật đối soát/đánh giá/đóng kỳ công vào lõi Hexagon Pure Java (`com.attendance.module.workday`), bổ sung migration `V125__add_period_date_range_to_timesheet_periods.sql` hỗ trợ kỳ chốt công nối tiếp (`prev.end_date + 1 → cutoffDate`, hỗ trợ chốt sớm lễ/Tết), đồng bộ cổng kiểm tra `Confirm = Lock`, sửa `manual-checkout` theo đúng ngày/ca và thêm `manual-mark-absent`, đồng bộ `openapi.json` / `openapi.yaml`.
+- `frontend`: bổ sung hiển thị khoảng kỳ công, `DatePicker` chọn ngày chốt công trên modal *Số liệu công nháp* & *Khóa bảng công*, và nút thao tác xử lý tại chỗ (*Chốt giờ ra*, *Duyệt từ xa / Từ chối*, *Chốt vắng mặt*) trên `Timesheets.jsx`.
+- Xác minh: **60/60** unit test Backend PASS (`BUILD SUCCESS`, gồm `WorkdayHexagonDomainTest` 5/5 & `OpenApiGeneratorTest` 1/1) và Frontend `oxlint` **0 errors**.
+
+---
+
 2026-12-25 ; Fix - Sửa job bù công `AttendanceScheduler` (bỏ ngoại lệ role cứng, chốt đủ ca quên Check-out) & tự động `EXPIRED` đơn nghỉ xung đột khi đã chấm công
 
 #### Mô tả:

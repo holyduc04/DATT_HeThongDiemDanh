@@ -72,6 +72,15 @@ public class CheckInController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.leave.service.EffectiveDayRuleService effectiveDayRuleService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.attendance.service.TimesheetRequestGateService requestGate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.auth.repository.UserRepository userRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.schedule.repository.ShiftRepository shiftRepository;
+
     @PostMapping("/presign-frames")
     public ResponseEntity<ApiResponse<Map<String, Object>>> presignVerificationFrames(
             @RequestBody(required = false) Map<String, Object> payload) {
@@ -410,7 +419,10 @@ public class CheckInController {
     }
 
     @PostMapping("/manual-checkout/{id}")
-    public ResponseEntity<ApiResponse<Void>> manualCheckout(@PathVariable Long id) {
+    @org.springframework.transaction.annotation.Transactional
+    public ResponseEntity<ApiResponse<Void>> manualCheckout(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body) {
         User operator = authenticatedUserService.getCurrentUser();
         Attendance att = attendanceRepository.findById(id).orElse(null);
         if (att == null) {
@@ -425,23 +437,71 @@ public class CheckInController {
         if (att.getCheckOutTime() != null) {
             throw new AppException(ErrorCode.ATTENDANCE_ALREADY_CHECKED_OUT, "Bản ghi đã được check-out từ trước!");
         }
+        if (att.getCheckInTime() == null || att.getDate() == null) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Bản ghi chưa có giờ vào ca hợp lệ để chốt giờ ra!");
+        }
+        if (requestGate != null) {
+            requestGate.assertOpenForRequest(att.getDate().toLocalDate(), att.getDate().toLocalDate(),
+                    att.getUser().getDepartmentId());
+        }
 
         String oldValues = describeAttendance(att);
-        Timestamp now = new Timestamp(System.currentTimeMillis());
-        att.setCheckOutTime(now);
-
-        if (att.getCheckInTime() != null) {
-            LocalDateTime checkIn = att.getCheckInTime().toLocalDateTime();
-            LocalDateTime checkOut = now.toLocalDateTime();
-            Duration duration = Duration.between(checkIn, checkOut);
-            att.setWorkedMinutes((int) duration.toMinutes());
+        LocalDateTime checkIn = att.getCheckInTime().toLocalDateTime();
+        java.time.LocalDate workDate = att.getDate().toLocalDate();
+        LocalDateTime checkOut;
+        String rawTime = body != null ? body.get("checkOutTime") : null;
+        if (rawTime != null && !rawTime.isBlank()) {
+            try {
+                java.time.LocalTime parsed = java.time.LocalTime.parse(rawTime.trim());
+                checkOut = workDate.atTime(parsed);
+                if (!checkOut.isAfter(checkIn)) {
+                    checkOut = workDate.plusDays(1).atTime(parsed);
+                }
+            } catch (Exception ex) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED, "Định dạng giờ ra không hợp lệ (HH:mm)");
+            }
+        } else if (att.getShift() != null && att.getShift().getEndTime() != null
+                && !workDate.equals(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")))) {
+            java.time.LocalTime shiftEnd = att.getShift().getEndTime();
+            boolean overnight = att.getShift().getStartTime() != null && shiftEnd.isBefore(att.getShift().getStartTime());
+            checkOut = (overnight ? workDate.plusDays(1) : workDate).atTime(shiftEnd);
+        } else {
+            checkOut = LocalDateTime.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
         }
+
+        if (!checkOut.isAfter(checkIn)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Giờ ra ca phải sau giờ vào ca!");
+        }
+        if (Duration.between(checkIn, checkOut).toHours() > 24) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Khoảng thời gian ca vượt quá 24 giờ, vui lòng kiểm tra lại giờ ra!");
+        }
+
+        Timestamp checkOutTs = Timestamp.valueOf(checkOut);
+        att.setCheckOutTime(checkOutTs);
+        if (att.getShift() != null) {
+            att.setWorkedMinutes(attendanceService.calculateActualWorkingMinutes(
+                    checkIn, checkOut, att.getShift(), att.getUser(), att.getDate()));
+            att.setOvertimeMinutes(attendanceService.calculateApprovedOvertimeMinutes(
+                    att.getShift(), att.getUser(), att.getDate(), checkIn, checkOut));
+            AttendanceStatus baseCheckInStatus = attendanceService.evaluateCheckInStatus(
+                    att.getShift(), att.getUser(), att.getDate(), checkIn);
+            att.setStatus(baseCheckInStatus);
+            attendanceService.calculateAndSetCheckOutStatus(att, att.getUser(), checkOut, att.getDate());
+        } else {
+            att.setWorkedMinutes((int) Duration.between(checkIn, checkOut).toMinutes());
+            att.setStatus(AttendanceStatus.ON_TIME);
+        }
+
+        String reason = body != null && body.get("reason") != null ? body.get("reason").trim() : "";
+        String noteSuffix = "Chốt giờ ra thủ công bởi " + operator.getFullName()
+                + (reason.isEmpty() ? "" : ": " + reason);
+        att.setNote(noteSuffix.length() > 255 ? noteSuffix.substring(0, 255) : noteSuffix);
 
         attendanceRepository.save(att);
         attendanceService.recordLog(
                 att.getId(),
                 AttendanceLogEventType.CHECK_OUT,
-                now,
+                checkOutTs,
                 AttendanceVerifyMethod.MANUAL,
                 att.getUser() != null && att.getUser().getBranch() != null ? att.getUser().getBranch().getId() : null,
                 null,
@@ -461,7 +521,81 @@ public class CheckInController {
                 .build();
         auditLogRepository.save(log);
 
-        return ResponseEntity.ok(ApiResponse.successMessage("Đã cập nhật check-out thành công!"));
+        return ResponseEntity.ok(ApiResponse.successMessage("Đã chốt giờ ra ca thành công!"));
+    }
+
+    @PostMapping("/manual-mark-absent")
+    @org.springframework.transaction.annotation.Transactional
+    public ResponseEntity<ApiResponse<Void>> manualMarkAbsent(@RequestBody Map<String, Object> body) {
+        if (body == null || body.get("userId") == null || body.get("shiftId") == null || body.get("workDate") == null) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Thiếu thông tin userId, shiftId hoặc workDate");
+        }
+        Long userId = Long.valueOf(body.get("userId").toString());
+        Long shiftId = Long.valueOf(body.get("shiftId").toString());
+        java.time.LocalDate workDate = java.time.LocalDate.parse(body.get("workDate").toString().trim());
+        String reason = body.get("reason") != null ? body.get("reason").toString().trim() : "";
+
+        User operator = authenticatedUserService.getCurrentUser();
+        if (!dataScopeService.canAccessUser(userId)) {
+            throw new AppException(ErrorCode.UNAUTHORIZED, "Bạn không có quyền thao tác ngoài phạm vi phòng ban của mình!");
+        }
+        if (!workDate.isBefore(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")))) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, "Chỉ có thể chốt vắng mặt cho các ngày trước hôm nay");
+        }
+        User employee = userRepository != null
+                ? userRepository.findById(userId).orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND))
+                : null;
+        Shift shift = shiftRepository != null
+                ? shiftRepository.findById(shiftId).orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy ca làm việc"))
+                : null;
+        if (employee == null || shift == null) {
+            throw new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy nhân viên hoặc ca làm việc");
+        }
+        if (requestGate != null) {
+            requestGate.assertOpenForRequest(workDate, workDate, employee.getDepartmentId());
+        }
+
+        java.sql.Date sqlDate = java.sql.Date.valueOf(workDate);
+        Optional<Attendance> existingOpt = attendanceRepository.findByUserIdAndDateAndShiftId(userId, sqlDate, shiftId);
+        Attendance att;
+        String oldValues = null;
+        if (existingOpt.isPresent()) {
+            att = existingOpt.get();
+            if (att.getStatus() != AttendanceStatus.REJECTED) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Ca làm việc này đã có dữ liệu chấm công (" + att.getStatus() + "), không thể chốt vắng mặt");
+            }
+            oldValues = describeAttendance(att);
+            att.setCheckInTime(null);
+            att.setCheckOutTime(null);
+            att.setWorkedMinutes(0);
+            att.setOvertimeMinutes(0);
+            att.setStatus(AttendanceStatus.ABSENT);
+        } else {
+            att = Attendance.builder()
+                    .user(employee)
+                    .shift(shift)
+                    .date(sqlDate)
+                    .status(AttendanceStatus.ABSENT)
+                    .workedMinutes(0)
+                    .overtimeMinutes(0)
+                    .build();
+        }
+        String noteText = "Chốt vắng mặt bởi " + operator.getFullName() + (reason.isEmpty() ? "" : ": " + reason);
+        att.setNote(noteText.length() > 255 ? noteText.substring(0, 255) : noteText);
+        Attendance saved = attendanceRepository.save(att);
+
+        auditLogRepository.save(AuditLog.builder()
+                .action("MANUAL_MARK_ABSENT")
+                .entityName("Attendance")
+                .entityId(saved.getId())
+                .performedByUserId(operator.getId())
+                .performedByLabel(operator.getEmail() != null && !operator.getEmail().isBlank() ? operator.getEmail() : "SYSTEM")
+                .oldValues(oldValues != null ? AuditLog.normalizeJsonValue(oldValues) : null)
+                .newValues(AuditLog.normalizeJsonValue(describeAttendance(saved)))
+                .build());
+
+        return ResponseEntity.ok(ApiResponse.successMessage("Đã chốt vắng mặt thành công!"));
     }
 
     /** Kết quả vote nhiều frame: verdict + frame MATCH đầu tiên (làm snapshot). */

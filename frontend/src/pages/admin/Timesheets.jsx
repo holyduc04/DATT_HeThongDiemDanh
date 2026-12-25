@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { App as AntdApp, Checkbox, Input, Modal, Popconfirm, Select, Tooltip } from 'antd';
+import { App as AntdApp, Checkbox, DatePicker, Input, Modal, Popconfirm, Select, Tooltip } from 'antd';
+import dayjs from 'dayjs';
 import { CalendarClock, ClipboardCheck, Eye, RefreshCw, RotateCcw } from 'lucide-react';
 import { timesheetApi } from '../../api/timesheetApi';
+import { attendanceApi } from '../../api/attendanceApi';
 import { organizationApi } from '../../api/organizationApi';
 import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { useAuth } from '../../context/AuthContext';
@@ -137,6 +139,8 @@ export const Timesheets = () => {
   const canReject = hasPermission('timesheet:reject_dept');
   const canLock = hasPermission('timesheet:lock_company');
   const canUnlock = hasPermission('timesheet:unlock');
+  const canManualResolve = hasAnyPermission(['attendance:manual_checkout', 'timesheet:confirm_dept', 'timesheet:lock_company']);
+  const canApproveRemote = hasPermission('attendance:approve_remote');
   const canReadLines = hasAnyPermission(['timesheet:read_locked', 'timesheet:confirm_dept', 'timesheet:reject_dept', 'timesheet:lock_company', 'timesheet:unlock']);
   const [month, setMonth] = useState(currentDate.getMonth() + 1);
   const [year, setYear] = useState(currentDate.getFullYear());
@@ -161,6 +165,13 @@ export const Timesheets = () => {
   const [hideEmptyDraftDays, setHideEmptyDraftDays] = useState(false);
   const [onlyAnomalyDraftDays, setOnlyAnomalyDraftDays] = useState(false);
   const [draftPage, setDraftPage] = useState(1);
+  const [draftCutoffDate, setDraftCutoffDate] = useState(null);
+  const [lockModalOpen, setLockModalOpen] = useState(false);
+  const [lockCutoffDate, setLockCutoffDate] = useState(null);
+  const [manualCheckoutTarget, setManualCheckoutTarget] = useState(null);
+  const [manualCheckoutTime, setManualCheckoutTime] = useState('17:00');
+  const [manualCheckoutReason, setManualCheckoutReason] = useState('');
+  const [inlineBusyKey, setInlineBusyKey] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -404,8 +415,21 @@ export const Timesheets = () => {
       setDraftDepartment(null);
       setDraft(null);
       setConfirmNote('');
+      setDraftCutoffDate(null);
     }
   };
+
+  const loadDraftForDepartment = useCallback(async (deptItem, cutoffDateStr = null) => {
+    if (!period?.id || !deptItem?.departmentId) return;
+    setDraftLoading(true);
+    try {
+      setDraft(await timesheetApi.getDepartmentDraft(period.id, deptItem.departmentId, cutoffDateStr || undefined));
+    } catch (err) {
+      message.error(getErrorMessage(err, UI_MESSAGES.timesheet.draftLoadFailed));
+    } finally {
+      setDraftLoading(false);
+    }
+  }, [period?.id, message]);
 
   const openDraft = async (item) => {
     setDraftDepartment(item);
@@ -416,13 +440,65 @@ export const Timesheets = () => {
     setHideEmptyDraftDays(false);
     setOnlyAnomalyDraftDays(false);
     setDraftPage(1);
-    setDraftLoading(true);
+    const fallbackCutoff = dayjs().subtract(1, 'day').format('YYYY-MM-DD');
+    const defaultCutoff = period?.endDate
+      || (period?.startDate && fallbackCutoff < period.startDate ? period.startDate : fallbackCutoff);
+    setDraftCutoffDate(defaultCutoff);
+    await loadDraftForDepartment(item, period?.status === 'LOCKED' ? null : defaultCutoff);
+  };
+
+  const handleManualCheckoutSubmit = async () => {
+    if (!manualCheckoutTarget?.attendanceId) return;
+    const trimmedTime = manualCheckoutTime.trim();
+    if (!/^\d{2}:\d{2}(:\d{2})?$/.test(trimmedTime)) {
+      message.warning('Vui lòng nhập giờ ra đúng định dạng HH:mm (ví dụ 17:00).');
+      return;
+    }
+    setInlineBusyKey(`checkout-${manualCheckoutTarget.attendanceId}`);
     try {
-      setDraft(await timesheetApi.getDepartmentDraft(period.id, item.departmentId));
+      await attendanceApi.manualCheckout(manualCheckoutTarget.attendanceId, {
+        checkOutTime: trimmedTime,
+        reason: manualCheckoutReason.trim(),
+      });
+      message.success('Đã chốt giờ ra ca và cập nhật lại số liệu công.');
+      setManualCheckoutTarget(null);
+      setManualCheckoutReason('');
+      await loadDraftForDepartment(draftDepartment, period?.status === 'LOCKED' ? null : draftCutoffDate);
     } catch (err) {
-      message.error(getErrorMessage(err, UI_MESSAGES.timesheet.draftLoadFailed));
+      message.error(getErrorMessage(err, 'Không thể chốt giờ ra ca.'));
     } finally {
-      setDraftLoading(false);
+      setInlineBusyKey(null);
+    }
+  };
+
+  const handleInlineRemoteDecision = async (attendanceId, action) => {
+    setInlineBusyKey(`remote-${attendanceId}`);
+    try {
+      await attendanceApi.approveRemote(attendanceId, action);
+      message.success(action === 'APPROVE' ? 'Đã duyệt yêu cầu chấm công từ xa.' : 'Đã từ chối yêu cầu chấm công từ xa.');
+      await loadDraftForDepartment(draftDepartment, period?.status === 'LOCKED' ? null : draftCutoffDate);
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không thể xử lý yêu cầu chấm công từ xa.'));
+    } finally {
+      setInlineBusyKey(null);
+    }
+  };
+
+  const handleInlineMarkAbsent = async (line, shift) => {
+    setInlineBusyKey(`absent-${line.userId}-${line.workDate}-${shift.shiftId}`);
+    try {
+      await attendanceApi.manualMarkAbsent({
+        userId: line.userId,
+        shiftId: shift.shiftId,
+        workDate: line.workDate,
+        reason: 'Chốt vắng mặt khi đối soát bảng công nháp',
+      });
+      message.success('Đã chốt vắng mặt cho ca làm việc.');
+      await loadDraftForDepartment(draftDepartment, period?.status === 'LOCKED' ? null : draftCutoffDate);
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không thể chốt vắng mặt cho ca này.'));
+    } finally {
+      setInlineBusyKey(null);
     }
   };
 
@@ -450,35 +526,25 @@ export const Timesheets = () => {
     draft && canConfirm && draftDepartment?.status !== 'CONFIRMED' && period?.status !== 'LOCKED',
   );
 
-  const lockCompany = () => {
-    const action = () => runAction(
-      () => timesheetApi.lockCompany(period.id, unconfirmedDepartments.length > 0),
+  const openLockModal = () => {
+    const yesterday = dayjs().subtract(1, 'day');
+    const periodStart = period?.startDate ? dayjs(period.startDate) : null;
+    const fallbackCutoff = periodStart && yesterday.isBefore(periodStart, 'day') ? periodStart : yesterday;
+    const defaultCutoff = period?.endDate ? dayjs(period.endDate) : fallbackCutoff;
+    setLockCutoffDate(defaultCutoff.isAfter(dayjs()) ? dayjs() : defaultCutoff);
+    setLockModalOpen(true);
+  };
+
+  const confirmLockCompany = async () => {
+    const cutoffStr = lockCutoffDate ? lockCutoffDate.format('YYYY-MM-DD') : undefined;
+    if (await runAction(
+      () => timesheetApi.lockCompany(period.id, unconfirmedDepartments.length > 0, cutoffStr),
       unconfirmedDepartments.length > 0
         ? 'Đã khóa bảng công. Các phòng ban chưa xác nhận được ghi nhận trong lịch sử thao tác.'
         : 'Đã khóa bảng công kỳ.',
-    );
-    if (unconfirmedDepartments.length > 0) {
-      Modal.confirm({
-        title: 'Khóa bảng công khi còn phòng ban chưa xác nhận?',
-        content: <div className="space-y-2">
-          <p>Còn {unconfirmedDepartments.length} phòng ban chưa xác nhận hoặc đã trả lại bảng công.</p>
-          <p>Khi tiếp tục, bạn chịu trách nhiệm khóa kỳ với dữ liệu hiện có. Snapshot này sẽ được dùng để tính lương; sai sót có thể cần mở kỳ và lập phiên bản điều chỉnh theo quy trình.</p>
-          <ul className="list-inside list-disc">{unconfirmedDepartments.map((item) => <li key={item.id}>{getDepartmentName(item.departmentId, item.departmentName)}</li>)}</ul>
-        </div>,
-        okText: 'Tôi hiểu rủi ro, vẫn khóa',
-        cancelText: 'Quay lại',
-        okButtonProps: { danger: true },
-        onOk: action,
-      });
-      return;
+    )) {
+      setLockModalOpen(false);
     }
-    Modal.confirm({
-      title: 'Khóa bảng công kỳ này?',
-      content: 'Kỳ không có ngày khóa cố định. Chỉ khóa sau khi đã đối soát: hệ thống sẽ chụp dữ liệu hiện có của kỳ làm snapshot tính lương; các yêu cầu bổ sung hoặc điều chỉnh thuộc kỳ này có thể bị chặn.',
-      okText: 'Khóa bảng công',
-      cancelText: 'Hủy',
-      onOk: action,
-    });
   };
   return <div className="space-y-5 pb-10">
     <header className="rounded-2xl border border-slate-200/90 bg-[#f8fafc] p-5 shadow-sm">
@@ -494,9 +560,19 @@ export const Timesheets = () => {
         </div>
       </div>
       {period && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-4 text-sm">
-        <p className="text-slate-600">Trạng thái: <span className="font-semibold text-slate-800">{getTimesheetStatusLabel(period.status)}</span></p>
+        <div className="flex flex-wrap items-center gap-4 text-slate-600">
+          <p>Trạng thái: <span className="font-semibold text-slate-800">{getTimesheetStatusLabel(period.status)}</span></p>
+          {period.startDate && (
+            <p>
+              Khoảng kỳ công:{' '}
+              <span className="font-semibold tabular-nums text-slate-800">
+                {formatLocalDate(period.startDate)} → {period.endDate ? formatLocalDate(period.endDate) : 'Chưa chốt'}
+              </span>
+            </p>
+          )}
+        </div>
         <div className="flex gap-2">
-          {canLock && period.status !== 'LOCKED' && <button type="button" disabled={busy} onClick={lockCompany} className="rounded-lg bg-slate-800 px-3.5 py-2 font-medium text-white transition hover:bg-slate-700 disabled:opacity-50">Khóa bảng công</button>}
+          {canLock && period.status !== 'LOCKED' && <button type="button" disabled={busy} onClick={openLockModal} className="rounded-lg bg-slate-800 px-3.5 py-2 font-medium text-white transition hover:bg-slate-700 disabled:opacity-50">Khóa bảng công</button>}
           {canUnlock && period.status === 'LOCKED' && <Popconfirm title="Mở lại bảng công kỳ này?" onConfirm={() => runAction(() => timesheetApi.unlock(period.id), 'Đã mở lại bảng công kỳ.')}><button type="button" disabled={busy} className="rounded-lg border border-amber-300 bg-amber-50/80 px-3.5 py-2 font-medium text-amber-800 hover:bg-amber-100/70 disabled:opacity-50">Mở lại bảng công</button></Popconfirm>}
         </div>
       </div>}
@@ -714,12 +790,18 @@ export const Timesheets = () => {
               return;
             }
             if (await runAction(
-              () => timesheetApi.confirmDepartment(period.id, draftDepartment.departmentId, trimmedNote || undefined),
+              () => timesheetApi.confirmDepartment(
+                period.id,
+                draftDepartment.departmentId,
+                trimmedNote || undefined,
+                period?.status === 'LOCKED' ? undefined : draftCutoffDate || undefined,
+              ),
               isProxyConfirm ? 'Đã xác nhận thay bảng công phòng ban.' : 'Đã xác nhận công phòng ban.',
             )) {
               setDraftDepartment(null);
               setDraft(null);
               setConfirmNote('');
+              setDraftCutoffDate(null);
             }
           }}
           className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
@@ -733,9 +815,39 @@ export const Timesheets = () => {
       {!draftLoading && !draft && <p className="text-sm text-rose-700">Không tải được số liệu. Vui lòng thử lại.</p>}
       {draft && <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-          <span className="font-semibold text-slate-700">Tổng toàn phòng ban</span>
-          <div className="flex flex-wrap gap-4">
-            <span>Ngày tổng hợp: <strong className="text-slate-800">{formatLocalDate(draft.asOfDate)}</strong></span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-semibold text-slate-700">Tổng toàn phòng ban</span>
+            <span>
+              Kỳ đối soát:{' '}
+              <strong className="tabular-nums text-slate-800">
+                {formatLocalDate(draft.startDate)} → {formatLocalDate(draft.asOfDate)}
+              </strong>
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {period?.status !== 'LOCKED' && (
+              <label className="inline-flex items-center gap-1.5">
+                <span>Tính đến ngày:</span>
+                <DatePicker
+                  size="small"
+                  allowClear={false}
+                  format="DD/MM/YYYY"
+                  value={draftCutoffDate ? dayjs(draftCutoffDate) : (draft.asOfDate ? dayjs(draft.asOfDate) : dayjs())}
+                  disabledDate={(current) => {
+                    if (!current) return false;
+                    if (current.isAfter(dayjs().endOf('day'))) return true;
+                    if (draft.startDate && current.isBefore(dayjs(draft.startDate).startOf('day'))) return true;
+                    return false;
+                  }}
+                  onChange={(value) => {
+                    if (!value) return;
+                    const nextStr = value.format('YYYY-MM-DD');
+                    setDraftCutoffDate(nextStr);
+                    loadDraftForDepartment(draftDepartment, nextStr);
+                  }}
+                />
+              </label>
+            )}
             <span>Phiên bản: <strong className="text-slate-800">{draft.revisionNumber ?? '—'}</strong></span>
           </div>
         </div>
@@ -867,7 +979,70 @@ export const Timesheets = () => {
                 <td className={`border border-slate-200 px-3 py-2 text-right tabular-nums ${rowBottomBorder}`}>{formatHours(shift.scheduledHours)}</td>
                 <td className={`border border-slate-200 px-3 py-2 text-right tabular-nums ${rowBottomBorder}`}>{formatHours(shift.recordedHours)}</td>
                 <td className={`border border-slate-200 px-3 py-2 text-right tabular-nums ${otNum > 0 ? 'font-semibold text-indigo-700' : ''} ${rowBottomBorder}`}>{otNum}</td>
-                <td className={`whitespace-normal border border-slate-200 px-3 py-2 text-slate-600 ${rowBottomBorder}`}>{noteText || '—'}</td>
+                <td className={`whitespace-normal border border-slate-200 px-3 py-2 text-slate-600 ${rowBottomBorder}`}>
+                  <div>{noteText || '—'}</div>
+                  {period?.status !== 'LOCKED' && shift.status === 'UNRESOLVED' && shift.resolutionAction && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      {shift.resolutionAction === 'MANUAL_CHECKOUT' && shift.attendanceId && canManualResolve && (
+                        <button
+                          type="button"
+                          disabled={Boolean(inlineBusyKey)}
+                          onClick={() => {
+                            setManualCheckoutTarget({
+                              attendanceId: shift.attendanceId,
+                              employeeName: line.employeeName,
+                              workDate: line.workDate,
+                              checkInTime: shift.checkInTime,
+                              shiftName: shift.shiftName,
+                            });
+                            setManualCheckoutTime('17:00');
+                            setManualCheckoutReason('');
+                          }}
+                          className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+                        >
+                          Chốt giờ ra
+                        </button>
+                      )}
+                      {shift.resolutionAction === 'APPROVE_REMOTE' && shift.attendanceId && canApproveRemote && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={Boolean(inlineBusyKey)}
+                            onClick={() => handleInlineRemoteDecision(shift.attendanceId, 'APPROVE')}
+                            className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
+                          >
+                            Duyệt từ xa
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(inlineBusyKey)}
+                            onClick={() => handleInlineRemoteDecision(shift.attendanceId, 'REJECT')}
+                            className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                          >
+                            Từ chối
+                          </button>
+                        </>
+                      )}
+                      {shift.resolutionAction === 'MARK_ABSENT' && shift.shiftId && canManualResolve && (
+                        <Popconfirm
+                          title="Chốt vắng mặt cho ca này?"
+                          description="Nhân viên sẽ được ghi nhận vắng mặt (0 giờ công) cho ngày này."
+                          okText="Chốt vắng"
+                          cancelText="Hủy"
+                          onConfirm={() => handleInlineMarkAbsent(line, shift)}
+                        >
+                          <button
+                            type="button"
+                            disabled={Boolean(inlineBusyKey)}
+                            className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                          >
+                            Chốt vắng mặt
+                          </button>
+                        </Popconfirm>
+                      )}
+                    </div>
+                  )}
+                </td>
               </tr>;
             })}</tbody>
           </table>
@@ -941,5 +1116,99 @@ export const Timesheets = () => {
       </table>
       {lines.length === 0 && <p className="p-5 text-sm text-slate-500">Chưa có số liệu công trong kỳ này.</p>}
     </section>}
+
+    <Modal
+      title={unconfirmedDepartments.length > 0 ? 'Khóa bảng công khi còn phòng ban chưa xác nhận?' : 'Khóa bảng công kỳ này'}
+      open={lockModalOpen}
+      onCancel={() => { if (!busy) setLockModalOpen(false); }}
+      onOk={confirmLockCompany}
+      confirmLoading={busy}
+      okText={unconfirmedDepartments.length > 0 ? 'Tôi hiểu rủi ro, vẫn khóa' : 'Khóa bảng công'}
+      cancelText="Hủy"
+      okButtonProps={{ danger: unconfirmedDepartments.length > 0, disabled: !lockCutoffDate || busy }}
+      destroyOnHidden
+    >
+      <div className="space-y-3 text-sm text-slate-600">
+        <div className="rounded-lg bg-slate-50 p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span>Ngày bắt đầu kỳ (nối tiếp kỳ trước):</span>
+            <strong className="tabular-nums text-slate-800">{formatLocalDate(period?.startDate)}</strong>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <label htmlFor="lock-cutoff-date" className="font-medium text-slate-700">Ngày chốt công (kết thúc kỳ):</label>
+            <DatePicker
+              id="lock-cutoff-date"
+              allowClear={false}
+              format="DD/MM/YYYY"
+              value={lockCutoffDate}
+              disabledDate={(current) => {
+                if (!current) return false;
+                if (current.isAfter(dayjs().endOf('day'))) return true;
+                if (period?.startDate && current.isBefore(dayjs(period.startDate).startOf('day'))) return true;
+                return false;
+              }}
+              onChange={(value) => setLockCutoffDate(value)}
+            />
+          </div>
+          <p className="text-[11px] text-slate-500">
+            Kỳ sau sẽ tự động tính từ ngày kế tiếp sau ngày chốt công này (không bỏ sót hoặc trùng ngày, hỗ trợ chốt sớm trước dịp lễ/Tết).
+          </p>
+        </div>
+        {unconfirmedDepartments.length > 0 ? (
+          <div className="space-y-1.5 text-xs text-rose-700">
+            <p className="font-medium">Còn {unconfirmedDepartments.length} phòng ban chưa xác nhận hoặc bị trả lại:</p>
+            <ul className="list-inside list-disc text-slate-700">
+              {unconfirmedDepartments.map((item) => <li key={item.id}>{getDepartmentName(item.departmentId, item.departmentName)}</li>)}
+            </ul>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500">
+            Hệ thống sẽ chụp dữ liệu công trong khoảng ngày đã chọn làm nguồn tính lương cố định cho kỳ này.
+          </p>
+        )}
+      </div>
+    </Modal>
+
+    <Modal
+      title="Chốt giờ ra ca thủ công"
+      open={manualCheckoutTarget !== null}
+      onCancel={() => { if (!inlineBusyKey) setManualCheckoutTarget(null); }}
+      onOk={handleManualCheckoutSubmit}
+      confirmLoading={Boolean(inlineBusyKey)}
+      okText="Lưu giờ ra ca"
+      cancelText="Hủy"
+      destroyOnHidden
+    >
+      {manualCheckoutTarget && (
+        <div className="space-y-3 text-sm">
+          <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600 space-y-1">
+            <p>Nhân viên: <strong className="text-slate-800">{manualCheckoutTarget.employeeName}</strong></p>
+            <p>Ngày làm việc: <strong className="tabular-nums text-slate-800">{formatLocalDate(manualCheckoutTarget.workDate)}</strong> · {manualCheckoutTarget.shiftName}</p>
+            <p>Giờ vào đã ghi nhận: <strong className="tabular-nums text-slate-800">{manualCheckoutTarget.checkInTime || '--:--'}</strong></p>
+          </div>
+          <div>
+            <label htmlFor="manual-checkout-time" className="mb-1 block text-xs font-medium text-slate-700">Giờ ra ca (HH:mm)</label>
+            <Input
+              id="manual-checkout-time"
+              value={manualCheckoutTime}
+              onChange={(event) => setManualCheckoutTime(event.target.value)}
+              placeholder="17:00"
+              maxLength={8}
+            />
+          </div>
+          <div>
+            <label htmlFor="manual-checkout-reason" className="mb-1 block text-xs font-medium text-slate-700">Ghi chú / lý do chốt thủ công</label>
+            <Input.TextArea
+              id="manual-checkout-reason"
+              rows={2}
+              maxLength={200}
+              value={manualCheckoutReason}
+              onChange={(event) => setManualCheckoutReason(event.target.value)}
+              placeholder="Ví dụ: Xác nhận với trưởng phòng nhân sự đã làm hết ca đến 17:00"
+            />
+          </div>
+        </div>
+      )}
+    </Modal>
   </div>;
 };

@@ -408,4 +408,31 @@ class AttendanceRuleAndSchedulerTest {
         verify(attendanceRepository).saveAll(List.of(open2, open1));
         verify(emailService, org.mockito.Mockito.never()).sendForgotCheckOutEmail(any(), any(), any());
     }
+
+    @Test
+    @DisplayName("8. AttendanceScheduler: tự chuyển bản ghi REJECTED (từ chối remote không chấm lại) sang ABSENT cuối ngày")
+    void attendanceScheduler_convertsRejectedRemoteRecordToAbsent() {
+        LocalDate targetDay = LocalDate.of(2026, 12, 20);
+        User staff = User.builder()
+                .id(9L).fullName("Nhân viên Remote").email("remote@demo.local")
+                .role("ROLE_EMPLOYEE").status(AccountStatus.ACTIVE).build();
+        Attendance rejectedRec = Attendance.builder()
+                .id(777L).user(staff).shift(dayShift).date(Date.valueOf(targetDay))
+                .status(AttendanceStatus.REJECTED).note("Từ chối remote").build();
+
+        AttendanceScheduler scheduler = new AttendanceScheduler(
+                userRepository, attendanceRepository, emailService, userShiftScheduleRepository);
+
+        when(userRepository.findAll()).thenReturn(List.of(staff));
+        when(attendanceRepository.findByDate(Date.valueOf(targetDay))).thenReturn(List.of(rejectedRec));
+        when(userShiftScheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(9L, Date.valueOf(targetDay)))
+                .thenReturn(List.of(UserShiftSchedule.builder().id(20L).user(staff).shift(dayShift).scheduleDate(Date.valueOf(targetDay)).build()));
+
+        int updated = scheduler.reconcileAbsenceForDate(targetDay, false);
+
+        assertThat(updated).isEqualTo(1);
+        assertThat(rejectedRec.getStatus()).isEqualTo(AttendanceStatus.ABSENT);
+        assertThat(rejectedRec.getWorkedMinutes()).isEqualTo(0);
+        verify(attendanceRepository).saveAll(List.of(rejectedRec));
+    }
 }

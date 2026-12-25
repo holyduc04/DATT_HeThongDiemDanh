@@ -88,11 +88,19 @@ public class DepartmentController {
 
     @PostMapping("/{id}/assign-manager")
     @PreAuthorize("hasAuthority('org:structure_approve')")
-    @Operation(summary = "Bổ nhiệm trưởng phòng ban (Chỉ ADMIN)")
+    @Operation(summary = "Bổ nhiệm trưởng phòng ban (chỉ nhân sự đang trực thuộc phòng ban đó)")
     public ResponseEntity<ApiResponse<DepartmentResponseDTO>> assignManager(
             @PathVariable("id") Long id,
             @RequestParam("userId") Long userId) {
         DepartmentResponseDTO updated = departmentService.assignManager(id, userId);
         return ResponseEntity.ok(ApiResponse.success("Bổ nhiệm trưởng phòng thành công", updated));
+    }
+
+    @DeleteMapping("/{id}/manager")
+    @PreAuthorize("hasAuthority('org:structure_approve')")
+    @Operation(summary = "Miễn nhiệm / gỡ trưởng phòng ban hiện tại")
+    public ResponseEntity<ApiResponse<DepartmentResponseDTO>> unassignManager(@PathVariable("id") Long id) {
+        DepartmentResponseDTO updated = departmentService.unassignManager(id);
+        return ResponseEntity.ok(ApiResponse.success("Đã gỡ trưởng phòng ban thành công", updated));
     }
 }

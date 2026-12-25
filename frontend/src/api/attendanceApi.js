@@ -15,7 +15,8 @@ export const attendanceApi = {
   cancelRemoteCheckIn: (id, reason) =>
     axiosClient.put(`/attendance/remote-check-in/${id}/cancel`, reason ? { reason } : {}),
   checkStatus: () => axiosClient.get('/attendance/check-status'),
-  manualCheckout: (id) => axiosClient.post(`/attendance/manual-checkout/${id}`),
+  manualCheckout: (id, payload) => axiosClient.post(`/attendance/manual-checkout/${id}`, payload || {}),
+  manualMarkAbsent: (payload) => axiosClient.post('/attendance/manual-mark-absent', payload),
   getPendingRemote: () => axiosClient.get('/attendance/pending-remote'),
   approveRemote: (id, action) => axiosClient.post(`/attendance/approve-remote/${id}`, null, { params: { action } }),
 };

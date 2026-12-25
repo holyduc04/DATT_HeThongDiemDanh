@@ -303,13 +303,24 @@ public class EffectiveDayRuleService {
      * Đếm số ngày công chuẩn (mẫu số nominalWorkdays) trong tháng của nhân viên theo phạm vi chi nhánh/phòng ban.
      */
     public int countNominalWorkdaysInMonth(User user, int month, int year) {
+        YearMonth ym = YearMonth.of(year, month);
+        return countNominalWorkdaysInRange(user, ym.atDay(1), ym.atEndOfMonth());
+    }
+
+    /**
+     * Đếm số ngày công chuẩn (mẫu số nominalWorkdays) của nhân viên trong khoảng [startDate, endDate]
+     * theo phạm vi chi nhánh/phòng ban (hỗ trợ kỳ chốt công nối tiếp linh hoạt).
+     */
+    public int countNominalWorkdaysInRange(User user, LocalDate startDate, LocalDate endDate) {
+        if (startDate == null || endDate == null || endDate.isBefore(startDate)) {
+            return 0;
+        }
         Long branchId = (user != null && user.getBranch() != null) ? user.getBranch().getId() : null;
         Long departmentId = user != null ? user.getDepartmentId() : null;
         List<CalendarException> allExceptions = loadAllExceptions();
 
-        YearMonth ym = YearMonth.of(year, month);
         int count = 0;
-        for (LocalDate d = ym.atDay(1); !d.isAfter(ym.atEndOfMonth()); d = d.plusDays(1)) {
+        for (LocalDate d = startDate; !d.isAfter(endDate); d = d.plusDays(1)) {
             EffectiveDayRule rule = resolveWithExceptions(branchId, departmentId, d, null, allExceptions);
             if (rule.countsInNominalWorkdays()) {
                 count++;

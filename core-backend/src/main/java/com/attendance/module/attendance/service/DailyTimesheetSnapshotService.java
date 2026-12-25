@@ -79,10 +79,17 @@ public class DailyTimesheetSnapshotService {
     @Transactional
     public void snapshot(Long periodId, int revisionNumber, int month, int year) {
         YearMonth period = YearMonth.of(year, month);
-        LocalDate first = period.atDay(1);
-        LocalDate last = period.atEndOfMonth();
-        if (last.isAfter(LocalDate.now())) {
-            throw invalid("Chưa kết thúc kỳ công " + month + "/" + year);
+        snapshot(periodId, revisionNumber, period.atDay(1), period.atEndOfMonth());
+    }
+
+    @Transactional
+    public void snapshot(Long periodId, int revisionNumber, LocalDate first, LocalDate last) {
+        if (first == null || last == null || last.isBefore(first)) {
+            throw invalid("Khoảng ngày chốt công không hợp lệ");
+        }
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        if (last.isAfter(today)) {
+            throw invalid("Không thể chốt công cho ngày tương lai (" + last + ")");
         }
         if (!dailyRepository.findByPeriodIdAndRevisionNumber(periodId, revisionNumber).isEmpty()
                 || !lineRepository.findByPeriodIdAndRevisionNumber(periodId, revisionNumber).isEmpty()) {
@@ -149,8 +156,7 @@ public class DailyTimesheetSnapshotService {
                     || (profile.getEmploymentStatus() == EmploymentStatus.TERMINATED && profile.getEndDate() == null)) {
                 throw invalid("Chưa xác định khoảng ngày làm việc của nhân viên #" + userId);
             }
-            int userNominalWorkdays = effectiveDayRuleService.countNominalWorkdaysInMonth(
-                    user, period.getMonthValue(), period.getYear());
+            int userNominalWorkdays = effectiveDayRuleService.countNominalWorkdaysInRange(user, first, last);
             if (userNominalWorkdays == 0) {
                 throw invalid("Kỳ công không có ngày làm việc tiêu chuẩn");
             }

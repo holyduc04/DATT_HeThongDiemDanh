@@ -1,4 +1,26 @@
 
+2026-12-25 ; Fix - Lọc chặt ứng viên bổ nhiệm Trưởng phòng theo đúng phòng ban & bổ sung thao tác Miễn nhiệm (`ManageDepartments.jsx`)
+
+#### Mô tả:
+- `frontend/src/pages/admin/ManageDepartments.jsx`, `frontend/src/api/departmentApi.js`, `frontend/src/utils/displayLabels.js`:
+  - Lọc ứng viên bổ nhiệm Trưởng phòng chỉ gồm nhân sự `ACTIVE` trực thuộc **chính phòng ban đó**, không phải Thực tập sinh/Admin IT và chưa phụ trách phòng ban khác (kèm hiển thị nhãn vai trò).
+  - Ẩn ô chọn Trưởng phòng khi tạo phòng ban mới; chỉ hiện nút bổ nhiệm/đổi trưởng phòng khi có quyền `org:structure_approve`; hiển thị hướng dẫn rõ khi phòng chưa có nhân sự đủ điều kiện; bổ sung nút **Miễn nhiệm** và nhãn audit `ASSIGN_DEPARTMENT_MANAGER` / `UNASSIGN_DEPARTMENT_MANAGER`.
+- **Kiểm thử:** `npm run lint` (`oxlint`) đạt **0 errors**.
+
+---
+
+2026-12-25 ; Feat - Chọn ngày chốt công linh hoạt và thao tác xử lý trực tiếp ca `Chưa xử lý` ngay trên bảng *Số liệu công nháp* (`Timesheets.jsx`)
+
+#### Mô tả:
+- `frontend/src/api/timesheetApi.js` & `frontend/src/api/attendanceApi.js`: bổ sung tham số `cutoffDate` cho `getDepartmentDraft`, `confirmDepartment`, `lockCompany`; nâng cấp `manualCheckout(id, payload)` và bổ sung `manualMarkAbsent(payload)`.
+- `frontend/src/pages/admin/Timesheets.jsx`:
+  - Hiển thị rõ khoảng kỳ công (`startDate → endDate`) ở header và trên modal *Số liệu công nháp*; mặc định đối soát/chốt đến `hôm qua` (`today - 1`) với kỳ đang mở trong tháng hiện tại để không kéo ngày đang làm dở vào danh sách cần xử lý, bổ sung chọn ngày đối soát (`Tính đến ngày`) và `DatePicker` **Ngày chốt công** trong modal **Khóa bảng công** (nối tiếp kỳ trước, không còn cố định cuối tháng).
+  - Bổ sung thao tác xử lý trực tiếp ngay trên các dòng `Chưa xử lý` trong bảng *Số liệu công nháp* theo quyền: **Chốt giờ ra** (modal chọn giờ ra đúng ngày + lý do), **Duyệt từ xa / Từ chối**, và **Chốt vắng mặt**, tự reload bảng ngay sau khi xử lý.
+- `frontend/src/utils/displayLabels.js`: bổ sung nhãn audit `MANUAL_MARK_ABSENT` (*Chốt vắng mặt thủ công*), giữ nguyên tập status hiện hành không thêm status mới.
+- **Kiểm thử:** `npm run lint` (`oxlint`) đạt **0 errors**.
+
+---
+
 2026-12-25 ; Feat - Hiển thị ghi chú hệ thống cho đơn `EXPIRED` (khóa duyệt/hủy) và cảnh báo quá hạn duyệt (>48h) trên màn hình Đơn từ
 
 #### Mô tả:

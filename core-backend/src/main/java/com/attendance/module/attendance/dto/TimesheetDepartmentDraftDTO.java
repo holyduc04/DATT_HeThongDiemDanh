@@ -9,6 +9,7 @@ public record TimesheetDepartmentDraftDTO(
         Long periodId,
         Integer revisionNumber,
         Long departmentId,
+        LocalDate startDate,
         LocalDate asOfDate,
         boolean finalSnapshot,
         long scheduledShifts,
@@ -53,5 +54,22 @@ public record TimesheetDepartmentDraftDTO(
             BigDecimal scheduledHours,
             BigDecimal recordedHours,
             BigDecimal overtimeHours,
-            String note) { }
+            String note,
+            Long attendanceId,
+            String resolutionAction) {
+        public ShiftDetail(
+                Long shiftId,
+                String shiftName,
+                String shiftType,
+                String status,
+                String checkInTime,
+                String checkOutTime,
+                BigDecimal scheduledHours,
+                BigDecimal recordedHours,
+                BigDecimal overtimeHours,
+                String note) {
+            this(shiftId, shiftName, shiftType, status, checkInTime, checkOutTime,
+                    scheduledHours, recordedHours, overtimeHours, note, null, null);
+        }
+    }
 }

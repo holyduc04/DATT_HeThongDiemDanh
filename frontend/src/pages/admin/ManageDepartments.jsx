@@ -5,7 +5,7 @@ import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { branchApi } from '../../api/branchApi';
 import { userApi } from '../../api/userApi';
 import { organizationApi } from '../../api/organizationApi';
-import { getAccountStatusLabel, ACCOUNT_STATUS_OPTIONS } from '../../utils/displayLabels';
+import { getAccountStatusLabel, getRoleLabel, ACCOUNT_STATUS_OPTIONS } from '../../utils/displayLabels';
 import {
   Network,
   Plus,
@@ -33,6 +33,7 @@ export const ManageDepartments = () => {
   const { message } = App.useApp();
   const { hasPermission } = useAuth();
   const canWriteOrg = hasPermission('org:write');
+  const canApproveStructure = hasPermission('org:structure_approve');
   const canReadUsers = hasPermission('user:read');
   const [searchParams, setSearchParams] = useSearchParams();
   const initialBranchId = searchParams.get('branchId') || 'ALL';
@@ -53,7 +54,6 @@ export const ManageDepartments = () => {
   const [editingDept, setEditingDept] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [form] = Form.useForm();
-  const selectedModalBranchId = Form.useWatch('branchId', form);
 
   // Modal Xem danh sách nhân viên
   const [membersModalOpen, setMembersModalOpen] = useState(false);
@@ -149,7 +149,7 @@ export const ManageDepartments = () => {
         departmentName: values.departmentName?.trim(),
         description: values.description?.trim() || null,
         branchId: values.branchId,
-        managerId: values.managerId || null,
+        ...(editingDept && canApproveStructure ? { managerId: values.managerId || null } : {}),
         status: values.status,
       };
 
@@ -206,7 +206,7 @@ export const ManageDepartments = () => {
   // Thực hiện bổ nhiệm trưởng phòng
   const handleAssignManager = async () => {
     if (!selectedDeptForAssign || !assignUserId) {
-      message.warning('Vui lòng chọn nhân sự để bổ nhiệm làm trưởng phòng!');
+      message.warning('Vui lòng chọn nhân sự trực thuộc phòng ban để bổ nhiệm!');
       return;
     }
     setSubmittingAssign(true);
@@ -224,25 +224,56 @@ export const ManageDepartments = () => {
     }
   };
 
-  // Lọc nhân sự theo chi nhánh được chọn trong Modal
-  const modalCandidates = useMemo(() => {
-    if (!selectedModalBranchId) return users;
-    return users.filter((u) => {
-      const uBranchId = u.branchId || (u.branch ? u.branch.id : null);
-      return !uBranchId || uBranchId === selectedModalBranchId;
-    });
-  }, [users, selectedModalBranchId]);
+  const handleUnassignManager = async () => {
+    if (!selectedDeptForAssign) return;
+    setSubmittingAssign(true);
+    try {
+      await departmentApi.unassignManager(selectedDeptForAssign.id);
+      message.success(`Đã miễn nhiệm trưởng phòng ban "${selectedDeptForAssign.departmentName}".`);
+      setAssignModalOpen(false);
+      loadData();
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không thể gỡ trưởng phòng ban.'));
+    } finally {
+      setSubmittingAssign(false);
+    }
+  };
 
-  // Lọc nhân sự cho Modal Bổ nhiệm nhanh
-  const assignCandidates = useMemo(() => {
-    if (!selectedDeptForAssign) return users;
-    const deptBranchId = selectedDeptForAssign.branchId;
-    if (!deptBranchId) return users;
+  // Chỉ lấy nhân sự ACTIVE trực thuộc chính phòng ban đó, không phải thực tập sinh/admin và chưa quản lý phòng ban khác
+  const getEligibleManagers = useCallback((dept) => {
+    if (!dept?.id) return [];
+    const managedByOtherDept = new Set(
+      departments
+        .filter((d) => d.status === 'ACTIVE' && Number(d.id) !== Number(dept.id) && d.managerId != null)
+        .map((d) => Number(d.managerId)),
+    );
+    const isGeneral = String(dept.domain || '').toUpperCase() === 'GENERAL';
     return users.filter((u) => {
-      const uBranchId = u.branchId || (u.branch ? u.branch.id : null);
-      return !uBranchId || uBranchId === deptBranchId;
+      const uDeptId = u.departmentId ?? u.departmentEntity?.id ?? null;
+      if (uDeptId == null || Number(uDeptId) !== Number(dept.id)) return false;
+      if (u.status !== 'ACTIVE') return false;
+      const role = String(u.role || '').toUpperCase();
+      if (role === 'ROLE_INTERN' || role === 'ROLE_ADMIN') return false;
+      if (isGeneral && role !== 'ROLE_DIRECTOR') return false;
+      if (managedByOtherDept.has(Number(u.id))) return false;
+      return true;
     });
-  }, [users, selectedDeptForAssign]);
+  }, [users, departments]);
+
+  const modalCandidates = useMemo(
+    () => (editingDept ? getEligibleManagers(editingDept) : []),
+    [editingDept, getEligibleManagers],
+  );
+
+  const assignCandidates = useMemo(
+    () => (selectedDeptForAssign ? getEligibleManagers(selectedDeptForAssign) : []),
+    [selectedDeptForAssign, getEligibleManagers],
+  );
+
+  const selectedAssignCandidate = useMemo(
+    () => assignCandidates.find((u) => Number(u.id) === Number(assignUserId)) || null,
+    [assignCandidates, assignUserId],
+  );
 
   // Lọc danh sách phòng ban hiển thị
   const filteredDepartments = useMemo(() => {
@@ -516,16 +547,18 @@ export const ManageDepartments = () => {
                     <td className="py-3 px-3 text-right whitespace-nowrap">
                       {canWriteOrg ? (
                         <div className="flex items-center justify-end gap-1">
-                          <Tooltip title="Bổ nhiệm / Thay đổi trưởng phòng">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenAssignModal(dept)}
-                              aria-label={`Bổ nhiệm trưởng phòng cho ${dept.departmentName || ''}`}
-                              className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition"
-                            >
-                              <UserCheck size={14} />
-                            </button>
-                          </Tooltip>
+                          {canApproveStructure && (
+                            <Tooltip title="Bổ nhiệm / Thay đổi trưởng phòng">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenAssignModal(dept)}
+                                aria-label={`Bổ nhiệm trưởng phòng cho ${dept.departmentName || ''}`}
+                                className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded transition"
+                              >
+                                <UserCheck size={14} />
+                              </button>
+                            </Tooltip>
+                          )}
 
                           <Tooltip title="Chỉnh sửa thông tin phòng ban">
                             <button
@@ -646,21 +679,23 @@ export const ManageDepartments = () => {
           </Form.Item>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Form.Item
-              name="managerId"
-              label={<span className="text-xs font-semibold text-slate-700">Trưởng phòng ban</span>}
-            >
-              <Select
-                placeholder="Chọn nhân sự làm trưởng phòng (nếu có)"
-                allowClear
-                showSearch
-                optionFilterProp="label"
-                options={modalCandidates.map((u) => ({
-                  label: u.fullName,
-                  value: u.id,
-                }))}
-              />
-            </Form.Item>
+            {editingDept && canApproveStructure && (
+              <Form.Item
+                name="managerId"
+                label={<span className="text-xs font-semibold text-slate-700">Trưởng phòng ban</span>}
+              >
+                <Select
+                  placeholder={modalCandidates.length > 0 ? 'Chọn nhân sự thuộc phòng ban' : 'Phòng chưa có nhân sự đủ điều kiện'}
+                  disabled={modalCandidates.length === 0}
+                  showSearch
+                  optionFilterProp="label"
+                  options={modalCandidates.map((u) => ({
+                    label: `${u.fullName} (${getRoleLabel(u.role)})`,
+                    value: u.id,
+                  }))}
+                />
+              </Form.Item>
+            )}
 
             <Form.Item
               name="status"
@@ -733,42 +768,78 @@ export const ManageDepartments = () => {
               htmlFor="assign-manager-select"
               className="block text-xs font-semibold text-slate-700 mb-1.5"
             >
-              Chọn nhân sự bổ nhiệm mới:
+              Chọn nhân sự trực thuộc phòng ban:
             </label>
-            <Select
-              id="assign-manager-select"
-              className="w-full"
-              placeholder="Tìm kiếm và chọn nhân sự..."
-              value={assignUserId}
-              onChange={setAssignUserId}
-              showSearch
-              optionFilterProp="label"
-              options={assignCandidates.map((u) => ({
-                label: u.fullName,
-                value: u.id,
-              }))}
-            />
-            <p className="text-[11px] text-slate-400 mt-1">
-              * Danh sách hiển thị nhân sự thuộc đơn vị này để thuận tiện bổ nhiệm.
-            </p>
+            {assignCandidates.length === 0 ? (
+              <div className="rounded-lg bg-amber-50/80 px-3 py-2.5 text-xs text-amber-800">
+                Phòng ban hiện chưa có nhân sự đủ điều kiện bổ nhiệm (cần nhân sự đang hoạt động trực thuộc phòng ban này, không phải thực tập sinh). Vui lòng tiếp nhận nhân sự vào phòng trước.
+              </div>
+            ) : (
+              <>
+                <Select
+                  id="assign-manager-select"
+                  className="w-full"
+                  placeholder="Tìm kiếm và chọn nhân sự trong phòng..."
+                  value={assignUserId}
+                  onChange={setAssignUserId}
+                  showSearch
+                  optionFilterProp="label"
+                  options={assignCandidates.map((u) => ({
+                    label: `${u.fullName} (${getRoleLabel(u.role)})`,
+                    value: u.id,
+                  }))}
+                />
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  Chỉ hiển thị nhân sự đang hoạt động trực thuộc phòng ban này và chưa phụ trách phòng ban khác.
+                </p>
+                {selectedAssignCandidate && ['ROLE_EMPLOYEE', 'ROLE_STAFF'].includes(String(selectedAssignCandidate.role || '').toUpperCase())
+                  && String(selectedDeptForAssign?.domain || '').toUpperCase() !== 'GENERAL' && (
+                  <p className="mt-1.5 rounded-md bg-indigo-50/70 px-2.5 py-1.5 text-[11px] text-indigo-700">
+                    Khi xác nhận, vai trò của nhân sự sẽ được tự động nâng lên <strong>Trưởng phòng</strong> kèm quyền quản lý phòng ban.
+                  </p>
+                )}
+              </>
+            )}
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setAssignModalOpen(false)}
-              className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-xs font-medium hover:bg-slate-50 transition"
-            >
-              Hủy
-            </button>
-            <button
-              type="button"
-              onClick={handleAssignManager}
-              disabled={submittingAssign || !assignUserId}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-xs transition"
-            >
-              {submittingAssign ? 'Đang bổ nhiệm...' : 'Xác nhận bổ nhiệm'}
-            </button>
+          <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+            <div>
+              {selectedDeptForAssign?.managerId && (
+                <Popconfirm
+                  title="Miễn nhiệm trưởng phòng hiện tại?"
+                  description={`Gỡ chức danh trưởng phòng của ${selectedDeptForAssign.managerName} khỏi ${selectedDeptForAssign.departmentName}?`}
+                  okText="Miễn nhiệm"
+                  cancelText="Hủy"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={handleUnassignManager}
+                >
+                  <button
+                    type="button"
+                    disabled={submittingAssign}
+                    className="px-3 py-2 text-rose-600 hover:bg-rose-50 rounded-lg text-xs font-medium transition disabled:opacity-50"
+                  >
+                    Miễn nhiệm
+                  </button>
+                </Popconfirm>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAssignModalOpen(false)}
+                className="px-4 py-2 border border-slate-200 text-slate-600 rounded-lg text-xs font-medium hover:bg-slate-50 transition"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={handleAssignManager}
+                disabled={submittingAssign || !assignUserId || assignCandidates.length === 0}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-xs transition"
+              >
+                {submittingAssign ? 'Đang bổ nhiệm...' : 'Xác nhận bổ nhiệm'}
+              </button>
+            </div>
           </div>
         </div>
       </Modal>

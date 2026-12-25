@@ -1,4 +1,41 @@
 
+2026-12-25 ; Fix - Khắc phục lỗi Jackson infinite recursion trên `GET /api/v1/admin/dashboard/summary` làm gãy Dashboard (`IL-132`)
+
+#### Mô tả:
+- `AdminController.java`: chuyển `summary.put("logs", ...)` từ trả trực tiếp JPA Entity `List<Attendance>` sang danh sách DTO phẳng (`id`, `userId`, `fullName`, `department`, `date`, `checkInTime`, `checkOutTime`, `status`, `workedMinutes`) để tránh vòng lặp serialize `Attendance -> User -> Department -> manager (User)` gây ngắt luồng chunked response trên Nginx (`upstream sent invalid chunked response`) và tránh lộ trường nội bộ của `User`.
+- `User.java`: bổ sung `@JsonIgnore` cho `faceEncoding` và `@JsonProperty(access = WRITE_ONLY)` cho các quan hệ lazy `departmentEntity`, `branch`, `jobTitleEntity`, `systemRoles` (vẫn cho phép deserialize `@RequestBody User` ở `createUser`/`updateUser`, nhưng chặn tuyệt đối serialize vòng lặp ra JSON).
+- Ghi nhận `IL-132` tại `.agent/ISSUE_LOOP/issue-log.md`.
+
+---
+
+2026-12-25 ; Fix - Siết quy tắc bổ nhiệm Trưởng phòng ban (chỉ bổ nhiệm từ nhân sự trong phòng đi lên, chặn kiêm nhiệm 2 phòng & hỗ trợ miễn nhiệm)
+
+#### Mô tả:
+- `DepartmentService.java` & `DepartmentController.java`:
+  - Bổ sung kiểm tra cứng `validateAndPromoteManager(...)`: chỉ cho phép bổ nhiệm nhân sự `ACTIVE` đang **trực thuộc chính phòng ban đó** (cùng chi nhánh), chặn `ROLE_INTERN`, `ROLE_ADMIN` và chặn 1 nhân sự kiêm nhiệm làm trưởng phòng của 2 phòng ban đang `ACTIVE`.
+  - Khi bổ nhiệm từ `ROLE_EMPLOYEE`/`ROLE_STAFF` trong phòng chuyên môn (`domain != GENERAL`) đi lên, tự động nâng vai trò lên `ROLE_MANAGER` (level 1) qua `RbacService`; khối `GENERAL` (*Ban Giám đốc*) chỉ cho phép bổ nhiệm `ROLE_DIRECTOR` thuộc phòng đó.
+  - Chặn gán `managerId` ngay lúc tạo mới phòng ban chưa có nhân sự; yêu cầu quyền `org:structure_approve` khi thay đổi `managerId` qua `PUT /api/v1/departments/{id}`; bổ sung `DELETE /api/v1/departments/{id}/manager` (miễn nhiệm) và ghi `AuditLog` (`ASSIGN_DEPARTMENT_MANAGER` / `UNASSIGN_DEPARTMENT_MANAGER`).
+- **Kiểm thử:** bổ sung `DepartmentManagerAppointmentTest` (8/8 PASS) cùng `DepartmentMemberScopeSecurityTest`.
+
+---
+
+2026-12-25 ; Feat - Kiến trúc lõi Hexagon (`module/workday`), kỳ chốt công nối tiếp linh hoạt (`V125`) & API xử lý trực tiếp ca chưa hoàn tất trên bảng công nháp
+
+#### Mô tả:
+- **Lõi Hexagon Pure Java (`com.attendance.module.workday`):**
+  - `domain/model/` & `domain/policy/`: gom toàn bộ luật nghiệp vụ lõi (không phụ thuộc Spring/JPA, **không tạo thêm status mới**) vào 4 policy duy nhất: `PeriodRangeResolver` (kỳ chốt công nối tiếp `prev.end_date + 1 → cutoffDate`, mặc định kỳ đang mở đối soát đến `hôm qua` để không kéo ca đang làm dở của ngày hôm nay vào nhóm `Chưa xử lý`), `WorkdayEvaluationEngine` (1 nguồn đánh giá ngày công dùng chung cho Draft/Confirm/Lock kèm mã thao tác `WorkdayResolutionAction`; không gắn nút `MANUAL_CHECKOUT` cho ca đang mở trong ngày hôm nay), `DayReconciliationPolicy` (chốt `ABSENT`, chuyển `REJECTED` qua ngày → `ABSENT` chống deadlock, `FORGOT_CHECKOUT` ca đêm +2h grace), và `PeriodClosingGate` (1 cổng kiểm tra thống nhất cho cả Xác nhận phòng ban và Khóa bảng công).
+  - `port/out/`, `application/PeriodWindowService.java`, `adapter/out/`: bọc `TimesheetPeriodPort` & `ClockPort`.
+- **Kỳ chốt công nối tiếp linh hoạt (`V125__add_period_date_range_to_timesheet_periods.sql`):**
+  - Bổ sung `start_date`, `end_date` cho `timesheet_periods` (`TimesheetPeriod`, `TimesheetPeriodViewDTO`) và `EffectiveDayRuleService.countNominalWorkdaysInRange(...)`.
+  - Cập nhật `TimesheetDraftService`, `TimesheetService`, `TimesheetController`, `DailyTimesheetSnapshotService`, và `PayrollWorkflowService` dùng chung khoảng `[start_date, end_date]` (hỗ trợ chốt sớm trước lễ/Tết hoặc bất kỳ ngày nào `start_date <= cutoffDate <= today`, kỳ sau tự nối từ `cutoffDate + 1`).
+  - `AttendanceScheduler`: nối `DayReconciliationPolicy`, chuyển bản ghi `REJECTED` qua ngày sang `ABSENT`, và mở rộng `recover()` quét bù cả kỳ tháng trước nếu chưa `LOCKED`.
+- **API xử lý trực tiếp trên bảng công nháp (`CheckInController`, `SecurityConfig`, `TimesheetDepartmentDraftDTO`):**
+  - Trả thêm `startDate`, `attendanceId` và `resolutionAction` (`MANUAL_CHECKOUT`, `APPROVE_REMOTE`, `MARK_ABSENT`) trong `TimesheetDepartmentDraftDTO`.
+  - Nâng cấp `POST /api/v1/attendance/manual-checkout/{id}` nhận `checkOutTime` (HH:mm đúng ngày làm việc) + `reason`, tự tính lại `status` và `workedMinutes` chuẩn theo ca; bổ sung `POST /api/v1/attendance/manual-mark-absent` ghi `AuditLog` (`MANUAL_MARK_ABSENT`).
+- **Kiểm thử & OpenAPI:** bổ sung `WorkdayHexagonDomainTest` (5/5 PASS) và test `REJECTED -> ABSENT` trong `AttendanceRuleAndSchedulerTest` (8/8 PASS); xác minh **60/60 PASS (`BUILD SUCCESS`)** trên 7 bộ test gồm cả `TimesheetControllerScopeTest` (16/16), `RemoteAttendanceWorkflowTest` (18/18), `RequestExpirationServiceTest` (10/10), `TimesheetDraftServiceTest` (2/2), và `OpenApiGeneratorTest` (1/1 — đồng bộ `openapi.json`/`openapi.yaml`).
+
+---
+
 2026-12-25 ; Fix - Gỡ ngoại lệ role cứng trong `AttendanceScheduler`, chốt hết ca quên Check-out & tự động `EXPIRED` đơn nghỉ xung đột khi đã chấm công thực tế
 
 #### Mô tả:

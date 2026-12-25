@@ -22,6 +22,14 @@ import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.payroll.model.EmploymentProfile;
 import com.attendance.module.payroll.repository.EmploymentProfileRepository;
+import com.attendance.module.workday.application.PeriodWindowService;
+import com.attendance.module.workday.domain.model.ClosingBlocker;
+import com.attendance.module.workday.domain.model.PeriodWindow;
+import com.attendance.module.workday.domain.model.WorkdayFact;
+import com.attendance.module.workday.domain.model.WorkdayOutcome;
+import com.attendance.module.workday.domain.model.WorkdayResolutionAction;
+import com.attendance.module.workday.domain.policy.PeriodRangeResolver;
+import com.attendance.module.workday.domain.policy.WorkdayEvaluationEngine;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,6 +69,11 @@ public class TimesheetDraftService {
         private EmployeeRequestRepository employeeRequestRepository;
         @org.springframework.beans.factory.annotation.Autowired(required = false)
         private ShiftRepository shiftRepository;
+        @org.springframework.beans.factory.annotation.Autowired(required = false)
+        private PeriodWindowService periodWindowService;
+
+        private final WorkdayEvaluationEngine workdayEvaluationEngine = new WorkdayEvaluationEngine();
+        private final PeriodRangeResolver fallbackRangeResolver = new PeriodRangeResolver();
 
         private record ShiftKey(Long userId, LocalDate date, Long shiftId) {
         }
@@ -87,11 +100,20 @@ public class TimesheetDraftService {
     /** Read-only operational preview; it does not create a payroll snapshot. */
     @Transactional(readOnly = true)
     public TimesheetDepartmentDraftDTO preview(TimesheetPeriod period, Long departmentId) {
-        YearMonth target = YearMonth.of(period.getYear(), period.getMonth());
-        LocalDate first = target.atDay(1);
-        LocalDate last = target.atEndOfMonth();
+        return preview(period, departmentId, null);
+    }
+
+    /** Read-only operational preview up to an optional cutoff date; uses Hexagon PeriodRangeResolver + WorkdayEvaluationEngine. */
+    @Transactional(readOnly = true)
+    public TimesheetDepartmentDraftDTO preview(TimesheetPeriod period, Long departmentId, LocalDate requestedCutoffDate) {
         LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
-        LocalDate asOf = today.isBefore(first) ? null : today.isBefore(last) ? today : last;
+        PeriodWindow window = periodWindowService != null
+                ? periodWindowService.resolveDraftWindow(period, requestedCutoffDate)
+                : fallbackRangeResolver.resolveDraftWindow(
+                        period.getMonth(), period.getYear(), period.getStartDate(), period.getEndDate(),
+                        null, requestedCutoffDate, today);
+        LocalDate first = window.startDate();
+        LocalDate asOf = window.endDate();
         List<UserShiftSchedule> allSchedules = asOf == null ? List.of() : scheduleRepository
                 .findByScheduleDateBetween(Date.valueOf(first), Date.valueOf(asOf)).stream()
                 .filter(schedule -> departmentId.equals(schedule.getDepartment() != null
@@ -275,55 +297,55 @@ public class TimesheetDraftService {
             Attendance item = attendance.get(new ShiftKey(schedule.getUser().getId(), date,
                     schedule.getShift().getId()));
             boolean approvedLeaveForDate = approvedLeaveDates.contains(new EmployeeDateKey(user.getId(), date));
-            if (approvedLeaveForDate && (item == null || item.getStatus() == AttendanceStatus.APPROVED_LEAVE
-                    || item.getStatus() == AttendanceStatus.ABSENT)) {
+            WorkdayOutcome outcome = workdayEvaluationEngine.evaluate(new WorkdayFact(
+                    user.getId(),
+                    date,
+                    shiftId,
+                    shiftName,
+                    item != null ? item.getId() : null,
+                    item != null ? item.getStatus() : null,
+                    item != null && item.getCheckInTime() != null ? item.getCheckInTime().toLocalDateTime() : null,
+                    item != null && item.getCheckOutTime() != null ? item.getCheckOutTime().toLocalDateTime() : null,
+                    item != null ? item.getWorkedMinutes() : null,
+                    item != null ? item.getOvertimeMinutes() : null,
+                    approvedLeaveForDate,
+                    rule.isWorkingDay(),
+                    rule.countsInNominalWorkdays(),
+                    today
+            ));
+            String actionCode = outcome.resolutionAction() != null ? outcome.resolutionAction().name() : null;
+            Long attendanceId = item != null ? item.getId() : null;
+
+            if ("APPROVED_LEAVE".equals(outcome.shiftStatus())) {
                 daily.approvedLeaveShifts++;
                 daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
                         shiftId, shiftName, "MAIN", "APPROVED_LEAVE",
-                        null, null, schedHours, zeroHours, zeroHours, "Nghỉ phép đã duyệt"));
+                        null, null, schedHours, zeroHours, zeroHours, outcome.note(), attendanceId, null));
                 continue;
             }
-            if (approvedLeaveForDate) {
+            if ("CONFLICT".equals(outcome.shiftStatus())) {
                 daily.unresolvedShifts++;
-                daily.notes.add("Xung đột đơn nghỉ và chấm công");
+                daily.notes.add(outcome.note());
                 daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
                         shiftId, shiftName, "MAIN", "CONFLICT",
                         formatTime(item.getCheckInTime()), formatTime(item.getCheckOutTime()),
-                        schedHours, zeroHours, zeroHours, "Xung đột đơn nghỉ và chấm công"));
+                        schedHours, zeroHours, zeroHours, outcome.note(), attendanceId, null));
                 continue;
             }
-            if (item == null) {
-                daily.unresolvedShifts++;
-                daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
-                        shiftId, shiftName, "MAIN", "UNRESOLVED",
-                        null, null, schedHours, zeroHours, zeroHours, "Chưa có dữ liệu chấm công"));
-                continue;
-            }
-            if (item.getStatus() == AttendanceStatus.APPROVED_LEAVE) {
-                daily.approvedLeaveShifts++;
-                daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
-                        shiftId, shiftName, "MAIN", "APPROVED_LEAVE",
-                        null, null, schedHours, zeroHours, zeroHours, "Nghỉ phép đã duyệt"));
-                continue;
-            }
-            if (item.getStatus() == AttendanceStatus.ABSENT) {
+            if ("ABSENT".equals(outcome.shiftStatus())) {
                 daily.absentShifts++;
                 daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
                         shiftId, shiftName, "MAIN", "ABSENT",
-                        null, null, schedHours, zeroHours, zeroHours, "Vắng mặt"));
+                        null, null, schedHours, zeroHours, zeroHours, outcome.note(), attendanceId, null));
                 continue;
             }
-            if (item.getStatus() == AttendanceStatus.PENDING_REMOTE
-                    || item.getStatus() == AttendanceStatus.PENDING_REMOTE_CHECKOUT
-                    || item.getStatus() == AttendanceStatus.REJECTED
-                    || item.getStatus() == AttendanceStatus.FORGOT_CHECKOUT
-                    || item.getCheckOutTime() == null || item.getWorkedMinutes() == null
-                    || item.getWorkedMinutes() < 0) {
+            if ("UNRESOLVED".equals(outcome.shiftStatus())) {
                 daily.unresolvedShifts++;
                 daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
                         shiftId, shiftName, "MAIN", "UNRESOLVED",
-                        formatTime(item.getCheckInTime()), formatTime(item.getCheckOutTime()),
-                        schedHours, zeroHours, zeroHours, unresolvedReason(item)));
+                        item != null ? formatTime(item.getCheckInTime()) : null,
+                        item != null ? formatTime(item.getCheckOutTime()) : null,
+                        schedHours, zeroHours, zeroHours, outcome.note(), attendanceId, actionCode));
                 continue;
             }
             int otMins = Math.max(0, item.getOvertimeMinutes() == null ? 0 : item.getOvertimeMinutes());
@@ -344,7 +366,7 @@ public class TimesheetDraftService {
             daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
                     shiftId, shiftName, "MAIN", "RECORDED",
                     formatTime(item.getCheckInTime()), formatTime(item.getCheckOutTime()),
-                    schedHours, hours(effectivePaidMins), hours(otMins), eval.draftNote()));
+                    schedHours, hours(effectivePaidMins), hours(otMins), eval.draftNote(), attendanceId, null));
         }
         for (ShiftKey otKey : approvedOtKeys) {
             if (scheduledKeys.contains(otKey) || asOf == null || otKey.date().isAfter(asOf)) continue;
@@ -371,10 +393,20 @@ public class TimesheetDraftService {
                         formatTime(otItem.getCheckInTime()), formatTime(otItem.getCheckOutTime()),
                         zeroHours, zeroHours, hours(otMins), "Đơn OT đã duyệt"));
             } else if (otItem != null) {
+                WorkdayOutcome otOutcome = workdayEvaluationEngine.evaluate(new WorkdayFact(
+                        otKey.userId(), otKey.date(), otKey.shiftId(), otShiftName,
+                        otItem.getId(), otItem.getStatus(),
+                        otItem.getCheckInTime() != null ? otItem.getCheckInTime().toLocalDateTime() : null,
+                        otItem.getCheckOutTime() != null ? otItem.getCheckOutTime().toLocalDateTime() : null,
+                        otItem.getWorkedMinutes(), otItem.getOvertimeMinutes(),
+                        false, true, false, today
+                ));
                 daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
                         otKey.shiftId(), otShiftName, "OVERTIME", "UNRESOLVED",
                         formatTime(otItem.getCheckInTime()), formatTime(otItem.getCheckOutTime()),
-                        zeroHours, zeroHours, zeroHours, otUnresolvedReason(otItem)));
+                        zeroHours, zeroHours, zeroHours, otUnresolvedReason(otItem),
+                        otItem.getId(),
+                        otOutcome.resolutionAction() != null ? otOutcome.resolutionAction().name() : null));
             } else {
                 daily.shifts.add(new TimesheetDepartmentDraftDTO.ShiftDetail(
                         otKey.shiftId(), otShiftName, "OVERTIME", "APPROVED_NOT_RECORDED",
@@ -472,9 +504,46 @@ public class TimesheetDraftService {
         long recordedMinutes = totalsByEmployeeDate.values().stream().mapToLong(daily -> daily.recordedMinutes).sum();
         long overtimeMinutes = totalsByEmployeeDate.values().stream().mapToLong(daily -> daily.overtimeMinutes).sum();
         return new TimesheetDepartmentDraftDTO(period.getId(), period.getCurrentRevision(), departmentId,
-                asOf, false, scheduledShifts, recordedShifts, approvedLeaveShifts, absentShifts,
+                first, asOf, false, scheduledShifts, recordedShifts, approvedLeaveShifts, absentShifts,
                 unresolvedShifts, unmatchedAttendances, hours(scheduledMinutes), hours(recordedMinutes),
                 hours(overtimeMinutes), dailyLines);
+    }
+
+    /**
+     * Thu thập toàn bộ ca chưa hoàn tất / xung đột của 1 phòng ban trong khoảng [startDate, cutoffDate]
+     * để dùng chung cho cả Cổng Xác nhận phòng ban và Cổng Khóa bảng công (PeriodClosingGate).
+     */
+    @Transactional(readOnly = true)
+    public List<ClosingBlocker> findClosingBlockers(TimesheetPeriod period, Long departmentId, LocalDate cutoffDate) {
+        TimesheetDepartmentDraftDTO draft = preview(period, departmentId, cutoffDate);
+        if (draft == null || draft.dailyLines() == null) {
+            return List.of();
+        }
+        List<ClosingBlocker> blockers = new ArrayList<>();
+        for (TimesheetDepartmentDraftDTO.DailyLine line : draft.dailyLines()) {
+            if (line.shifts() == null) continue;
+            for (TimesheetDepartmentDraftDTO.ShiftDetail shift : line.shifts()) {
+                if ("UNRESOLVED".equals(shift.status()) || "CONFLICT".equals(shift.status())) {
+                    WorkdayResolutionAction action = null;
+                    if (shift.resolutionAction() != null) {
+                        try {
+                            action = WorkdayResolutionAction.valueOf(shift.resolutionAction());
+                        } catch (IllegalArgumentException ignored) {
+                            action = null;
+                        }
+                    }
+                    blockers.add(new ClosingBlocker(
+                            line.userId(),
+                            line.employeeName(),
+                            line.workDate(),
+                            shift.shiftId(),
+                            shift.note(),
+                            action
+                    ));
+                }
+            }
+        }
+        return blockers;
     }
 
     private boolean isWithinEmploymentPeriod(Long userId, LocalDate date,

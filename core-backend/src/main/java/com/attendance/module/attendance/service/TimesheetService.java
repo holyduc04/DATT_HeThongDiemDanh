@@ -20,14 +20,21 @@ import com.attendance.module.payroll.repository.PayrollPeriodRepository;
 
 import com.attendance.module.adjustment.dto.OpenPaidTimesheetAdjustmentRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
+import com.attendance.module.workday.application.PeriodWindowService;
+import com.attendance.module.workday.domain.model.ClosingBlocker;
+import com.attendance.module.workday.domain.model.ClosingGateResult;
+import com.attendance.module.workday.domain.model.PeriodWindow;
+import com.attendance.module.workday.domain.policy.PeriodClosingGate;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
 
@@ -47,9 +54,18 @@ public class TimesheetService {
     private final TimesheetRequestGateService requestGate;
     private final jakarta.persistence.EntityManager entityManager;
 
+    @Autowired(required = false)
+    private PeriodWindowService periodWindowService;
+
+    @Autowired(required = false)
+    private TimesheetDraftService timesheetDraftService;
+
+    private final PeriodClosingGate periodClosingGate = new PeriodClosingGate();
+
     List<Department> requiredDepartments(TimesheetPeriod period) {
-        var start = java.time.LocalDate.of(period.getYear(), period.getMonth(), 1);
-        var end = start.withDayOfMonth(start.lengthOfMonth());
+        PeriodWindow window = resolveOperationalWindow(period, null);
+        var start = window.startDate();
+        var end = window.endDate() != null ? window.endDate() : start.withDayOfMonth(start.lengthOfMonth());
         Set<Long> historical = new HashSet<>(jdbc.queryForList("""
                 SELECT department_id FROM timesheet_daily_lines WHERE period_id = ? AND department_id IS NOT NULL
                 UNION SELECT u.department_id FROM users u JOIN attendances a ON a.user_id = u.id
@@ -66,9 +82,13 @@ public class TimesheetService {
         requestGate.lockMonth(month, year);
         return periodRepository.findByMonthAndYear(month, year)
                 .orElseGet(() -> {
+                    LocalDate initialStart = periodWindowService != null
+                            ? periodWindowService.resolveInitialStartDate(month, year)
+                            : LocalDate.of(year, month, 1);
                     TimesheetPeriod period = TimesheetPeriod.builder()
                             .month(month)
                             .year(year)
+                            .startDate(initialStart)
                             .status(com.attendance.enums.TimesheetPeriodStatus.OPEN)
                             .currentRevision(1)
                             .build();
@@ -111,6 +131,12 @@ public class TimesheetService {
 
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public TimesheetDeptConfirmation confirmDepartment(Long tenantId, Long periodId, Long departmentId, User operator, String note) {
+        return confirmDepartment(tenantId, periodId, departmentId, operator, note, null);
+    }
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public TimesheetDeptConfirmation confirmDepartment(Long tenantId, Long periodId, Long departmentId, User operator,
+                                                       String note, LocalDate cutoffDate) {
         if (!dataScopeService.canAccessDepartment(departmentId, "timesheet:confirm_dept")) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Không có quyền xác nhận bảng công của phòng ban này");
         }
@@ -122,7 +148,8 @@ public class TimesheetService {
         if (com.attendance.enums.TimesheetPeriodStatus.LOCKED.matches(period.getStatus())) {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Kỳ bảng công đã bị khóa, không thể xác nhận thêm");
         }
-        requireNoPendingRequests(period, departmentId);
+        PeriodWindow window = resolveOperationalWindow(period, cutoffDate);
+        enforceClosingGate(period, departmentId, window);
 
         Department department = departmentRepository.findById(departmentId).orElse(null);
         boolean isDirectManager = department != null
@@ -210,12 +237,19 @@ public class TimesheetService {
 
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public TimesheetPeriod lockCompany(Long tenantId, Long periodId, User operator) {
-        return lockCompany(tenantId, periodId, operator, false);
+        return lockCompany(tenantId, periodId, operator, false, null);
     }
 
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public TimesheetPeriod lockCompany(Long tenantId, Long periodId, User operator,
                                        boolean acknowledgeUnconfirmedDepartments) {
+        return lockCompany(tenantId, periodId, operator, acknowledgeUnconfirmedDepartments, null);
+    }
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public TimesheetPeriod lockCompany(Long tenantId, Long periodId, User operator,
+                                       boolean acknowledgeUnconfirmedDepartments,
+                                       LocalDate cutoffDate) {
         TimesheetPeriod period = periodRepository.findById(periodId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy kỳ bảng công"));
         requestGate.lockMonth(period.getMonth(), period.getYear());
@@ -224,7 +258,13 @@ public class TimesheetService {
         if (com.attendance.enums.TimesheetPeriodStatus.LOCKED.matches(period.getStatus())) {
             throw new AppException(ErrorCode.VAL_INVALID_INPUT, "Kỳ bảng công này đã được khóa trước đó!");
         }
-        requireNoPendingRequests(period, null);
+        PeriodWindow lockWindow = periodWindowService != null
+                ? periodWindowService.resolveLockWindow(period, cutoffDate)
+                : new PeriodWindow(
+                        period.getStartDate() != null ? period.getStartDate() : LocalDate.of(period.getYear(), period.getMonth(), 1),
+                        cutoffDate != null ? cutoffDate : LocalDate.of(period.getYear(), period.getMonth(), 1).withDayOfMonth(LocalDate.of(period.getYear(), period.getMonth(), 1).lengthOfMonth()),
+                        false);
+        enforceClosingGate(period, null, lockWindow);
 
         List<Department> departments = requiredDepartments(period);
         List<TimesheetDeptConfirmation> confirmations = confirmationRepository
@@ -249,6 +289,8 @@ public class TimesheetService {
                             String.join(", ", unconfirmedDepts));
         }
 
+        period.setStartDate(lockWindow.startDate());
+        period.setEndDate(lockWindow.endDate());
         period.setStatus(com.attendance.enums.TimesheetPeriodStatus.LOCKED);
         period.setLockedAt(LocalDateTime.now());
         period.setLockedBy(operator != null ? operator.getId() : null);
@@ -260,11 +302,12 @@ public class TimesheetService {
         period.setReopenOpenedBy(null);
         periodRepository.save(period);
 
-        // Sinh bản chụp dữ liệu công tổng hợp (TimesheetLines)
-        snapshotTimesheetLines(tenantId, periodId, period.getCurrentRevision(), period.getMonth(), period.getYear());
+        // Sinh bản chụp dữ liệu công tổng hợp (TimesheetLines) đúng theo khoảng ngày chốt [startDate, endDate]
+        snapshotTimesheetLines(tenantId, periodId, period.getCurrentRevision(), lockWindow.startDate(), lockWindow.endDate());
 
         auditLogService.record("LOCK_TIMESHEET_COMPANY", "TimesheetPeriod", period.getId(), operator,
-                "OPEN", "LOCKED with revision " + period.getCurrentRevision()
+                "OPEN", "LOCKED revision " + period.getCurrentRevision()
+                        + " [" + lockWindow.startDate() + " -> " + lockWindow.endDate() + "]"
                         + (acknowledgeUnconfirmedDepartments && !unconfirmedDepts.isEmpty()
                         ? "; operator acknowledged unconfirmed departments: " + String.join(", ", unconfirmedDepts)
                         : ""));
@@ -540,15 +583,32 @@ public class TimesheetService {
         return count == null ? 0 : count;
     }
 
-    private void snapshotTimesheetLines(Long tenantId, Long periodId, Integer revisionNumber, Integer month, Integer year) {
-        dailyTimesheetSnapshotService.snapshot(periodId, revisionNumber, month, year);
+    private void snapshotTimesheetLines(Long tenantId, Long periodId, Integer revisionNumber,
+                                        LocalDate startDate, LocalDate endDate) {
+        dailyTimesheetSnapshotService.snapshot(periodId, revisionNumber, startDate, endDate);
     }
 
-    /** A department confirms only its own work; company lock checks every employee. */
-    private void requireNoPendingRequests(TimesheetPeriod period, Long departmentId) {
-        java.time.LocalDate first = java.time.LocalDate.of(period.getYear(), period.getMonth(), 1);
+    private PeriodWindow resolveOperationalWindow(TimesheetPeriod period, LocalDate requestedCutoffDate) {
+        if (periodWindowService != null) {
+            return periodWindowService.resolveDraftWindow(period, requestedCutoffDate);
+        }
+        LocalDate start = period.getStartDate() != null
+                ? period.getStartDate()
+                : LocalDate.of(period.getYear(), period.getMonth(), 1);
+        LocalDate end = requestedCutoffDate != null ? requestedCutoffDate
+                : (period.getEndDate() != null ? period.getEndDate() : start.withDayOfMonth(start.lengthOfMonth()));
+        return new PeriodWindow(start, end, period.getEndDate() == null);
+    }
+
+    /**
+     * Cổng kiểm tra thống nhất (Hexagon PeriodClosingGate) dùng chung cho cả Xác nhận phòng ban và Khóa bảng công:
+     * kiểm tra cả đơn chờ xử lý lẫn các ca chưa hoàn tất trong đúng khoảng [startDate, endDate].
+     */
+    private void enforceClosingGate(TimesheetPeriod period, Long departmentId, PeriodWindow window) {
+        LocalDate first = window.startDate();
+        LocalDate last = window.endDate() != null ? window.endDate() : first.withDayOfMonth(first.lengthOfMonth());
         java.sql.Date start = java.sql.Date.valueOf(first);
-        java.sql.Date end = java.sql.Date.valueOf(first.withDayOfMonth(first.lengthOfMonth()));
+        java.sql.Date end = java.sql.Date.valueOf(last);
         long leaves = countPending("""
                 SELECT COUNT(*) FROM employee_requests r JOIN users u ON u.id = r.user_id
                 WHERE r.request_type IN ('LEAVE', 'OVERTIME')
@@ -571,10 +631,22 @@ public class TimesheetService {
                   AND (? IS NULL OR u.department_id = ?)
                 """, start, end, departmentId, departmentId);
         long lateIntakes = countPendingLateIntakes(period.getId(), departmentId);
-        if (leaves + swaps + corrections + remote + lateIntakes > 0) {
-            throw new AppException(ErrorCode.VALIDATION_FAILED,
-                    String.format("Còn đơn chờ xử lý trong kỳ: nghỉ/OT %d, đổi ca %d, giải trình %d, điểm danh từ xa %d, tiếp nhận muộn %d",
-                            leaves, swaps, corrections, remote, lateIntakes));
+
+        List<ClosingBlocker> shiftBlockers = new ArrayList<>();
+        if (timesheetDraftService != null && window.hasDays()) {
+            if (departmentId != null) {
+                shiftBlockers.addAll(timesheetDraftService.findClosingBlockers(period, departmentId, last));
+            } else {
+                for (Department dept : requiredDepartments(period)) {
+                    shiftBlockers.addAll(timesheetDraftService.findClosingBlockers(period, dept.getId(), last));
+                }
+            }
+        }
+
+        ClosingGateResult gateResult = periodClosingGate.evaluate(
+                shiftBlockers, leaves, swaps, corrections, remote, lateIntakes);
+        if (!gateResult.allowed()) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED, gateResult.buildErrorMessage());
         }
     }
 

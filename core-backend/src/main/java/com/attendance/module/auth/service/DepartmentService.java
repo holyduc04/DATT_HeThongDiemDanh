@@ -8,18 +8,23 @@ import com.attendance.enums.ErrorCode;
 import com.attendance.module.auth.model.Branch;
 import com.attendance.module.auth.model.Department;
 import com.attendance.enums.AccountStatus;
+import com.attendance.module.auth.model.SystemRole;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.BranchRepository;
 import com.attendance.module.auth.repository.DepartmentRepository;
+import com.attendance.module.auth.repository.SystemRoleRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.system.service.AuditLogService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -32,6 +37,15 @@ public class DepartmentService {
     private final UserRepository userRepository;
     private final AuthenticatedUserService authenticatedUserService;
     private final DataScopeService dataScopeService;
+
+    @Autowired(required = false)
+    private RbacService rbacService;
+
+    @Autowired(required = false)
+    private SystemRoleRepository systemRoleRepository;
+
+    @Autowired(required = false)
+    private AuditLogService auditLogService;
 
     private Long getCurrentTenantId() {
         User user = authenticatedUserService.getCurrentUser();
@@ -89,11 +103,9 @@ public class DepartmentService {
                     .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND, "Không tìm thấy chi nhánh với ID: " + request.getBranchId()));
         }
 
-        User manager = null;
         if (request.getManagerId() != null) {
-            manager = userRepository.findById(request.getManagerId())
-                    .filter(u -> Objects.equals(1L, tenantId))
-                    .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy trưởng phòng với ID: " + request.getManagerId()));
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Không thể bổ nhiệm trưởng phòng khi phòng ban mới khởi tạo chưa có nhân sự. Vui lòng tiếp nhận nhân sự vào phòng ban trước rồi mới bổ nhiệm.");
         }
 
         Department parent = null;
@@ -108,7 +120,7 @@ public class DepartmentService {
                 .domain(request.getDomain() != null ? request.getDomain().trim().toUpperCase() : null)
                 .description(request.getDescription())
                 .branch(branch)
-                .manager(manager)
+                .manager(null)
                 .parent(parent)
                 .status(request.getStatus() != null ? AccountStatus.fromValue(request.getStatus()) : AccountStatus.ACTIVE)
                 .build();
@@ -149,11 +161,21 @@ public class DepartmentService {
             department.setBranch(branch);
         }
 
-        if (request.getManagerId() != null) {
+        Long currentManagerId = department.getManager() != null ? department.getManager().getId() : null;
+        if (request.getManagerId() != null && !Objects.equals(request.getManagerId(), currentManagerId)) {
+            if (!dataScopeService.canAccessDepartment(id, "org:structure_approve")) {
+                throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Bạn không có quyền bổ nhiệm hoặc thay đổi trưởng phòng ban");
+            }
             User manager = userRepository.findById(request.getManagerId())
                     .filter(u -> Objects.equals(1L, tenantId))
                     .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy trưởng phòng với ID: " + request.getManagerId()));
+            validateAndPromoteManager(department, manager, tenantId);
+            String oldManagerEmail = department.getManager() != null ? department.getManager().getEmail() : null;
             department.setManager(manager);
+            if (auditLogService != null) {
+                auditLogService.record("ASSIGN_DEPARTMENT_MANAGER", "Department", department.getId(),
+                        authenticatedUserService.getCurrentUser(), oldManagerEmail, manager.getEmail());
+            }
         }
 
         if (request.getParentId() != null) {
@@ -189,10 +211,87 @@ public class DepartmentService {
         User manager = userRepository.findById(userId)
                 .filter(u -> Objects.equals(1L, tenantId))
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy nhân viên với ID: " + userId));
+
+        validateAndPromoteManager(department, manager, tenantId);
+
+        String oldManagerEmail = department.getManager() != null ? department.getManager().getEmail() : null;
         department.setManager(manager);
         Department saved = departmentRepository.save(department);
+        if (auditLogService != null) {
+            auditLogService.record("ASSIGN_DEPARTMENT_MANAGER", "Department", saved.getId(),
+                    authenticatedUserService.getCurrentUser(), oldManagerEmail, manager.getEmail());
+        }
         log.info("Assigned manager {} to department {}", manager.getEmail(), saved.getDepartmentCode());
         return fromEntity(saved);
+    }
+
+    @Transactional
+    public DepartmentResponseDTO unassignManager(Long departmentId) {
+        Department department = getDepartmentEntityById(departmentId);
+        getCurrentTenantId();
+        String oldManagerEmail = department.getManager() != null ? department.getManager().getEmail() : null;
+        department.setManager(null);
+        Department saved = departmentRepository.save(department);
+        if (auditLogService != null) {
+            auditLogService.record("UNASSIGN_DEPARTMENT_MANAGER", "Department", saved.getId(),
+                    authenticatedUserService.getCurrentUser(), oldManagerEmail, null);
+        }
+        log.info("Unassigned manager from department {}", saved.getDepartmentCode());
+        return fromEntity(saved);
+    }
+
+    private void validateAndPromoteManager(Department department, User candidate, Long tenantId) {
+        if (candidate.getStatus() != AccountStatus.ACTIVE) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Chỉ có thể bổ nhiệm nhân sự đang hoạt động làm trưởng phòng ban");
+        }
+        Long candidateDeptId = candidate.getDepartmentId();
+        if (candidateDeptId == null || !Objects.equals(candidateDeptId, department.getId())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Nhân sự được bổ nhiệm phải trực thuộc " + department.getDepartmentName()
+                            + ". Vui lòng tiếp nhận nhân sự vào phòng ban này trước khi bổ nhiệm.");
+        }
+        if (department.getBranch() != null && candidate.getBranch() != null
+                && !Objects.equals(department.getBranch().getId(), candidate.getBranch().getId())) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Nhân sự được bổ nhiệm không thuộc cùng đơn vị / chi nhánh với phòng ban");
+        }
+        String roleCode = candidate.getRole() != null ? candidate.getRole().trim().toUpperCase() : "";
+        if ("ROLE_INTERN".equals(roleCode)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Không thể bổ nhiệm Thực tập sinh làm trưởng phòng ban");
+        }
+        if ("ROLE_ADMIN".equals(roleCode)) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Không thể bổ nhiệm Quản trị viên IT làm trưởng phòng ban");
+        }
+
+        List<Department> managedDepts = departmentRepository.findByManagerId(candidate.getId());
+        boolean managingAnotherActive = managedDepts != null && managedDepts.stream()
+                .anyMatch(d -> !Objects.equals(d.getId(), department.getId()) && d.getStatus() == AccountStatus.ACTIVE);
+        if (managingAnotherActive) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Nhân sự này đang là trưởng phòng của một phòng ban khác. Mỗi nhân sự chỉ phụ trách tối đa 1 phòng ban.");
+        }
+
+        boolean isGeneralDomain = "GENERAL".equalsIgnoreCase(department.getDomain());
+        if (isGeneralDomain) {
+            if (!"ROLE_DIRECTOR".equals(roleCode)) {
+                throw new AppException(ErrorCode.VALIDATION_FAILED,
+                        "Ban Giám đốc chỉ bổ nhiệm nhân sự có vai trò Giám đốc thuộc đơn vị này");
+            }
+            return;
+        }
+
+        if ("ROLE_EMPLOYEE".equals(roleCode) || "ROLE_STAFF".equals(roleCode)) {
+            if (rbacService != null && systemRoleRepository != null) {
+                SystemRole managerRole = systemRoleRepository.findByRoleCode("ROLE_MANAGER").orElse(null);
+                if (managerRole != null) {
+                    rbacService.assignRolesToUser(tenantId, candidate.getId(), Set.of(managerRole.getId()), 1,
+                            authenticatedUserService.getCurrentUser());
+                }
+            }
+        }
     }
 
     public List<DepartmentMemberResponseDTO> getDepartmentMembers(Long departmentId) {

@@ -1876,6 +1876,14 @@
             "type" : "boolean",
             "default" : false
           }
+        }, {
+          "name" : "cutoffDate",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -4527,7 +4535,7 @@
     "/api/v1/departments/{id}/assign-manager" : {
       "post" : {
         "tags" : [ "Department Management" ],
-        "summary" : "Bổ nhiệm trưởng phòng ban (Chỉ ADMIN)",
+        "summary" : "Bổ nhiệm trưởng phòng ban (chỉ nhân sự đang trực thuộc phòng ban đó)",
         "operationId" : "assignManager",
         "parameters" : [ {
           "name" : "id",
@@ -5362,6 +5370,37 @@
         }
       }
     },
+    "/api/v1/attendance/manual-mark-absent" : {
+      "post" : {
+        "tags" : [ "check-in-controller" ],
+        "operationId" : "manualMarkAbsent",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "object"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/attendance/manual-checkout/{id}" : {
       "post" : {
         "tags" : [ "check-in-controller" ],
@@ -5858,6 +5897,14 @@
           "schema" : {
             "type" : "integer",
             "format" : "int64"
+          }
+        }, {
+          "name" : "cutoffDate",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
           }
         } ],
         "responses" : {
@@ -7948,6 +7995,34 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/departments/{id}/manager" : {
+      "delete" : {
+        "tags" : [ "Department Management" ],
+        "summary" : "Miễn nhiệm / gỡ trưởng phòng ban hiện tại",
+        "operationId" : "unassignManager",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseDepartmentResponseDTO"
                 }
               }
             }
@@ -11283,6 +11358,14 @@
           "year" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "startDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "endDate" : {
+            "type" : "string",
+            "format" : "date"
           },
           "status" : {
             "type" : "string",
@@ -14835,6 +14918,13 @@
           },
           "note" : {
             "type" : "string"
+          },
+          "attendanceId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "resolutionAction" : {
+            "type" : "string"
           }
         }
       },
@@ -14852,6 +14942,10 @@
           "departmentId" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "startDate" : {
+            "type" : "string",
+            "format" : "date"
           },
           "asOfDate" : {
             "type" : "string",
@@ -14988,6 +15082,14 @@
           "year" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "startDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "endDate" : {
+            "type" : "string",
+            "format" : "date"
           },
           "status" : {
             "type" : "string",
@@ -18397,6 +18499,9 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "last" : {
+            "type" : "boolean"
+          },
           "pageable" : {
             "$ref" : "#/components/schemas/PageableObject"
           },
@@ -18421,9 +18526,6 @@
             }
           },
           "first" : {
-            "type" : "boolean"
-          },
-          "last" : {
             "type" : "boolean"
           },
           "numberOfElements" : {

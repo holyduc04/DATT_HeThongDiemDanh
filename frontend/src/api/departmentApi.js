@@ -30,6 +30,9 @@ export const departmentApi = {
     axiosClient.post(`/departments/${id}/assign-manager`, null, {
       params: { userId },
     }),
+
+  // Miễn nhiệm / gỡ trưởng phòng ban
+  unassignManager: (id) => axiosClient.delete(`/departments/${id}/manager`),
 };
 
 export default departmentApi;

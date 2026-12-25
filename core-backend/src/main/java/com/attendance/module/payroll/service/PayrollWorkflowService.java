@@ -108,8 +108,12 @@ public class PayrollWorkflowService {
         for (TimesheetDailyLine daily : dailyLines) {
             dailyByUser.computeIfAbsent(daily.getUserId(), ignored -> new ArrayList<>()).add(daily);
         }
-        LocalDate periodStart = LocalDate.of(tsPeriod.getYear(), tsPeriod.getMonth(), 1);
-        LocalDate periodEnd = periodStart.withDayOfMonth(periodStart.lengthOfMonth());
+        LocalDate periodStart = tsPeriod.getStartDate() != null
+                ? tsPeriod.getStartDate()
+                : LocalDate.of(tsPeriod.getYear(), tsPeriod.getMonth(), 1);
+        LocalDate periodEnd = tsPeriod.getEndDate() != null
+                ? tsPeriod.getEndDate()
+                : periodStart.withDayOfMonth(periodStart.lengthOfMonth());
         java.sql.Date cutoverDate = jdbc.queryForObject(
                 "SELECT first_revision_period FROM payroll_revision_cutover WHERE id = 1",
                 java.sql.Date.class);

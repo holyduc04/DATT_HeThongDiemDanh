@@ -24,7 +24,11 @@ import com.attendance.module.auth.service.AuthenticatedUserService;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.attendance.service.TimesheetService;
 import com.attendance.module.attendance.service.TimesheetDraftService;
+import com.attendance.module.workday.application.PeriodWindowService;
+import com.attendance.module.workday.domain.model.PeriodWindow;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -54,6 +58,9 @@ public class TimesheetController {
     private final DepartmentRepository departmentRepository;
     private final UserRepository userRepository;
     private final TimesheetDraftService draftService;
+
+    @Autowired(required = false)
+    private PeriodWindowService periodWindowService;
     private static final List<String> READ_GRANTS = List.of("timesheet:confirm_dept", "timesheet:reject_dept",
             "timesheet:lock_company", "timesheet:unlock", "timesheet:read_locked");
     private static final List<String> DRAFT_GRANTS = List.of("timesheet:confirm_dept", "timesheet:reject_dept",
@@ -70,6 +77,11 @@ public class TimesheetController {
         validatePeriod(targetMonth, targetYear);
         TimesheetPeriod period = periodRepository.findByMonthAndYear(targetMonth, targetYear).orElse(null);
         requireVisibleDepartments(period == null ? READ_GRANTS : readGrants(period));
+        if (period != null && periodWindowService != null) {
+            PeriodWindow window = periodWindowService.resolveDraftWindow(period, null);
+            return ResponseEntity.ok(ApiResponse.success(
+                    TimesheetPeriodViewDTO.fromEntity(period, window.startDate(), window.endDate())));
+        }
         return ResponseEntity.ok(ApiResponse.success(TimesheetPeriodViewDTO.fromEntity(period)));
     }
 
@@ -105,9 +117,14 @@ public class TimesheetController {
         Long tenantId = dataScopeService.currentTenantId();
         User operator = authenticatedUserService.getCurrentUser();
         String note = body != null ? body.get("note") : null;
+        LocalDate cutoffDate = null;
+        if (body != null && body.get("cutoffDate") != null && !body.get("cutoffDate").isBlank()) {
+            cutoffDate = LocalDate.parse(body.get("cutoffDate").trim());
+        }
 
-        TimesheetDeptConfirmation result = timesheetService.confirmDepartment(
-                tenantId, periodId, departmentId, operator, note);
+        TimesheetDeptConfirmation result = cutoffDate == null
+                ? timesheetService.confirmDepartment(tenantId, periodId, departmentId, operator, note)
+                : timesheetService.confirmDepartment(tenantId, periodId, departmentId, operator, note, cutoffDate);
         return ResponseEntity.ok(ApiResponse.success(
                 "Xác nhận bảng công phòng ban thành công!", toConfirmationDTO(result, operator)));
     }
@@ -132,13 +149,15 @@ public class TimesheetController {
     @PreAuthorize("hasAuthority('timesheet:lock_company')")
     public ResponseEntity<ApiResponse<TimesheetPeriod>> lockCompany(
             @PathVariable Long periodId,
-            @RequestParam(defaultValue = "false") boolean acknowledgeUnconfirmedDepartments) {
+            @RequestParam(defaultValue = "false") boolean acknowledgeUnconfirmedDepartments,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate cutoffDate) {
         requireCompanyScope("timesheet:lock_company");
         Long tenantId = dataScopeService.currentTenantId();
         User operator = authenticatedUserService.getCurrentUser();
 
-        TimesheetPeriod locked = timesheetService.lockCompany(
-                tenantId, periodId, operator, acknowledgeUnconfirmedDepartments);
+        TimesheetPeriod locked = cutoffDate == null
+                ? timesheetService.lockCompany(tenantId, periodId, operator, acknowledgeUnconfirmedDepartments)
+                : timesheetService.lockCompany(tenantId, periodId, operator, acknowledgeUnconfirmedDepartments, cutoffDate);
         return ResponseEntity.ok(ApiResponse.success("Đã khóa bảng công toàn công ty thành công!", locked));
     }
 
@@ -175,15 +194,25 @@ public class TimesheetController {
                 .filter(item -> departments.contains(item.getDepartmentId())).toList()));
     }
 
+    public ResponseEntity<ApiResponse<TimesheetDepartmentDraftDTO>> getDepartmentDraft(
+            Long periodId, Long departmentId) {
+        return getDepartmentDraft(periodId, departmentId, null);
+    }
+
     @GetMapping("/periods/{periodId}/departments/{departmentId}/draft")
     @PreAuthorize("hasAnyAuthority('timesheet:confirm_dept', 'timesheet:reject_dept', 'timesheet:lock_company', 'timesheet:unlock')")
     public ResponseEntity<ApiResponse<TimesheetDepartmentDraftDTO>> getDepartmentDraft(
-            @PathVariable Long periodId, @PathVariable Long departmentId) {
+            @PathVariable Long periodId,
+            @PathVariable Long departmentId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate cutoffDate) {
         TimesheetPeriod period = requirePeriod(periodId);
         if (DRAFT_GRANTS.stream().noneMatch(grant -> dataScopeService.canAccessDepartment(departmentId, grant))) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Không có quyền xem công nháp của phòng ban này");
         }
-        return ResponseEntity.ok(ApiResponse.success(draftService.preview(period, departmentId)));
+        TimesheetDepartmentDraftDTO draft = cutoffDate == null
+                ? draftService.preview(period, departmentId)
+                : draftService.preview(period, departmentId, cutoffDate);
+        return ResponseEntity.ok(ApiResponse.success(draft));
     }
 
     private TimesheetPeriod requirePeriod(Long periodId) {

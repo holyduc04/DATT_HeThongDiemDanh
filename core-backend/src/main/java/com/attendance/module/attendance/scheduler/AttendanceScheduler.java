@@ -15,6 +15,8 @@ import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 import com.attendance.module.system.recovery.RecoveryTask;
 import com.attendance.module.system.service.EmailService;
+import com.attendance.module.workday.domain.model.ReconciliationDecision;
+import com.attendance.module.workday.domain.policy.DayReconciliationPolicy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,6 +55,8 @@ public class AttendanceScheduler implements RecoveryTask {
     @Autowired(required = false)
     private TimesheetPeriodRepository timesheetPeriodRepository;
 
+    private final DayReconciliationPolicy dayReconciliationPolicy = new DayReconciliationPolicy();
+
     @Override
     public String taskName() {
         return "attendance-reconciliation";
@@ -67,10 +71,15 @@ public class AttendanceScheduler implements RecoveryTask {
     @Transactional
     public void recover() {
         LocalDate today = LocalDate.now();
-        int absentsCreated = reconcileAbsencesInRange(today.withDayOfMonth(1), today.minusDays(1), false);
+        LocalDate start = today.withDayOfMonth(1);
+        LocalDate prevMonthStart = today.minusMonths(1).withDayOfMonth(1);
+        if (!isTimesheetPeriodLocked(prevMonthStart)) {
+            start = prevMonthStart;
+        }
+        int absentsCreated = reconcileAbsencesInRange(start, today.minusDays(1), false);
         int closedForgot = sweepOverdueForgotCheckouts(false);
-        log.info("[ATTENDANCE_RECOVERY] Đã bù {} bản ghi ABSENT và chốt {} ca quên Check-out.",
-                absentsCreated, closedForgot);
+        log.info("[ATTENDANCE_RECOVERY] Đã bù {} bản ghi ABSENT (từ {} đến {}) và chốt {} ca quên Check-out.",
+                absentsCreated, start, today.minusDays(1), closedForgot);
     }
 
     @Scheduled(cron = "${attendance.scheduler.cron:0 0 23 * * *}")
@@ -125,6 +134,7 @@ public class AttendanceScheduler implements RecoveryTask {
                 }
             }
 
+            LocalDate todayLocal = LocalDate.now();
             var schedules = scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(user.getId(), sqlDate);
             for (var schedule : schedules) {
                 Shift shift = schedule.getShift();
@@ -132,19 +142,33 @@ public class AttendanceScheduler implements RecoveryTask {
                         && shift.getEndTime().isBefore(shift.getStartTime()))) {
                     continue;
                 }
-                boolean alreadyRecorded = existingAttendances.stream().anyMatch(a ->
-                        a.getUser() != null && user.getId().equals(a.getUser().getId())
-                                && a.getShift() != null && shift.getId().equals(a.getShift().getId()));
-                if (alreadyRecorded) {
+                Attendance existing = existingAttendances.stream()
+                        .filter(a -> a.getUser() != null && user.getId().equals(a.getUser().getId())
+                                && a.getShift() != null && shift.getId().equals(a.getShift().getId()))
+                        .findFirst()
+                        .orElse(null);
+                ReconciliationDecision decision = dayReconciliationPolicy.decideAbsence(
+                        existing != null ? existing.getStatus() : null, targetDate, todayLocal);
+                if (decision == ReconciliationDecision.NONE) {
                     continue;
                 }
-                toSave.add(Attendance.builder()
-                        .user(user)
-                        .shift(shift)
-                        .date(sqlDate)
-                        .status(AttendanceStatus.ABSENT)
-                        .note("Hệ thống ghi nhận vắng mặt cho ca đã phân công.")
-                        .build());
+                if (decision == ReconciliationDecision.CONVERT_REJECTED_TO_ABSENT && existing != null) {
+                    existing.setCheckInTime(null);
+                    existing.setCheckOutTime(null);
+                    existing.setWorkedMinutes(0);
+                    existing.setOvertimeMinutes(0);
+                    existing.setStatus(AttendanceStatus.ABSENT);
+                    existing.setNote("Hệ thống tự động chốt vắng mặt do yêu cầu từ xa bị từ chối và không chấm công lại trong ngày.");
+                    toSave.add(existing);
+                } else {
+                    toSave.add(Attendance.builder()
+                            .user(user)
+                            .shift(shift)
+                            .date(sqlDate)
+                            .status(AttendanceStatus.ABSENT)
+                            .note("Hệ thống ghi nhận vắng mặt cho ca đã phân công.")
+                            .build());
+                }
                 if (sendEmail && emailService != null) {
                     try {
                         emailService.sendAbsenceWarningEmail(user.getEmail(), user.getFullName(), dateStr);
@@ -186,13 +210,9 @@ public class AttendanceScheduler implements RecoveryTask {
                 Shift shift = active.getShift();
                 boolean isOvernight = shift != null && shift.getStartTime() != null && shift.getEndTime() != null
                         && shift.getEndTime().isBefore(shift.getStartTime());
-
-                if (activeDate.equals(todayLocal)) {
-                    if (!includeTodayDayShifts || isOvernight) continue;
-                } else if (activeDate.equals(todayLocal.minusDays(1)) && isOvernight) {
-                    LocalDateTime overnightCutoff = LocalDateTime.of(todayLocal, shift.getEndTime()).plusHours(2);
-                    if (now.isBefore(overnightCutoff)) continue;
-                } else if (activeDate.isAfter(todayLocal)) {
+                if (!dayReconciliationPolicy.shouldCloseForgotCheckout(
+                        active.getStatus(), activeDate, isOvernight,
+                        shift != null ? shift.getEndTime() : null, now, includeTodayDayShifts)) {
                     continue;
                 }
 
