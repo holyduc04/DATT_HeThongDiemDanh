@@ -41,10 +41,13 @@ export const EmployeeDashboard = () => {
     return () => clearInterval(timer);
   }, []);
 
-  // State Modal Remote Check-in
+  // State Modal Remote Check-in / Check-out
   const [remoteModalOpen, setRemoteModalOpen] = useState(false);
   const [remoteSubmitting, setRemoteSubmitting] = useState(false);
   const [remoteForm] = Form.useForm();
+  const [remoteCheckoutModalOpen, setRemoteCheckoutModalOpen] = useState(false);
+  const [remoteCheckoutSubmitting, setRemoteCheckoutSubmitting] = useState(false);
+  const [remoteCheckoutForm] = Form.useForm();
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -110,10 +113,11 @@ export const EmployeeDashboard = () => {
     }
     setRemoteSubmitting(true);
     try {
+      const reason = [values.address, values.note].filter(Boolean).join(' — ');
       await attendanceApi.remoteCheckIn({
         address: values.address,
         note: values.note,
-        reason: values.note,
+        reason,
         shiftId: selectedShiftId,
       });
       message.success('Ghi nhận điểm danh làm từ xa thành công!');
@@ -124,6 +128,40 @@ export const EmployeeDashboard = () => {
       message.error(getErrorMessage(err, 'Không thể gửi yêu cầu chấm công từ xa.'));
     } finally {
       setRemoteSubmitting(false);
+    }
+  };
+
+  const handleDirectRemoteCheckOut = () => {
+    modal.confirm({
+      title: 'Xác nhận Check-out cuối ca từ xa',
+      content: 'Hệ thống sẽ ghi nhận thời điểm hiện tại làm giờ ra ca của bạn.',
+      okText: 'Xác nhận Check-out',
+      cancelText: 'Hủy',
+      async onOk() {
+        try {
+          await attendanceApi.remoteCheckOut({});
+          message.success('Đã ghi nhận giờ Check-out từ xa!');
+          loadData();
+        } catch (err) {
+          message.error(getErrorMessage(err, 'Không thể Check-out từ xa.'));
+        }
+      },
+    });
+  };
+
+  const handleRemoteCheckOutSubmit = async (values) => {
+    setRemoteCheckoutSubmitting(true);
+    try {
+      const reason = [values.address, values.note].filter(Boolean).join(' — ');
+      await attendanceApi.remoteCheckOut({ reason });
+      message.success('Đã gửi yêu cầu Check-out từ xa. Vui lòng chờ Quản lý duyệt!');
+      setRemoteCheckoutModalOpen(false);
+      remoteCheckoutForm.resetFields();
+      loadData();
+    } catch (err) {
+      message.error(getErrorMessage(err, 'Không thể gửi yêu cầu Check-out từ xa.'));
+    } finally {
+      setRemoteCheckoutSubmitting(false);
     }
   };
 
@@ -290,6 +328,9 @@ export const EmployeeDashboard = () => {
               onSuccess: loadData,
               onRefresh: loadData,
               onRemoteClick: () => setRemoteModalOpen(true),
+              onRemoteCheckOut: handleDirectRemoteCheckOut,
+              onRemoteCheckOutModal: () => setRemoteCheckoutModalOpen(true),
+              onCancelRemote: handleCancelRemoteRequest,
               selectedShiftId,
             })
           ) : (
@@ -403,7 +444,7 @@ export const EmployeeDashboard = () => {
                     </div>
                     <div className="flex items-center gap-2">
                       {getStatusBadge(item.status)}
-                      {item.status === 'PENDING_REMOTE' && hasPermission('attendance:checkin') && (
+                      {(item.status === 'PENDING_REMOTE' || item.status === 'PENDING_REMOTE_CHECKOUT') && hasPermission('attendance:checkin') && (
                         <button
                           type="button"
                           onClick={() => handleCancelRemoteRequest(item)}
@@ -456,6 +497,50 @@ export const EmployeeDashboard = () => {
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-xs font-semibold text-white disabled:opacity-50"
             >
               {remoteSubmitting ? 'Đang gửi...' : 'Xác nhận Điểm danh'}
+            </button>
+          </div>
+        </Form>
+      </Modal>
+
+      {/* Modal Remote Check-out khi đang trong ca VP */}
+      <Modal
+        title="Gửi yêu cầu Check-out từ xa"
+        open={remoteCheckoutModalOpen}
+        onCancel={() => setRemoteCheckoutModalOpen(false)}
+        footer={null}
+        destroyOnHidden
+      >
+        <Form form={remoteCheckoutForm} layout="vertical" onFinish={handleRemoteCheckOutSubmit} className="mt-4">
+          <Form.Item
+            name="address"
+            label="Địa điểm ra ca hiện tại"
+            rules={[{ required: true, message: 'Vui lòng nhập địa điểm ra ca!' }]}
+          >
+            <Input placeholder="Ví dụ: Văn phòng khách hàng, Quận 1" />
+          </Form.Item>
+
+          <Form.Item
+            name="note"
+            label="Lý do Check-out từ xa"
+            rules={[{ required: true, message: 'Vui lòng nêu rõ lý do Check-out từ xa!' }]}
+          >
+            <Input.TextArea rows={3} maxLength={300} showCount placeholder="Ví dụ: Đi gặp khách hàng chiều, kết thúc công việc ngoài văn phòng..." />
+          </Form.Item>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setRemoteCheckoutModalOpen(false)}
+              className="px-4 py-2 border border-slate-300 rounded-lg text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              disabled={remoteCheckoutSubmitting}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-xs font-semibold text-white disabled:opacity-50"
+            >
+              {remoteCheckoutSubmitting ? 'Đang gửi...' : 'Gửi Check-out từ xa'}
             </button>
           </div>
         </Form>

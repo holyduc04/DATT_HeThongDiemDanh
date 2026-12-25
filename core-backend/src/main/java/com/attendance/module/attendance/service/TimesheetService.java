@@ -567,7 +567,7 @@ public class TimesheetService {
                 """, start, end, departmentId, departmentId);
         long remote = countPending("""
                 SELECT COUNT(*) FROM attendances a JOIN users u ON u.id = a.user_id
-                WHERE a.status IN ('PENDING_REMOTE', 'CHỜ DUYỆT TỪ XA') AND a.work_date BETWEEN ? AND ?
+                WHERE a.status IN ('PENDING_REMOTE', 'PENDING_REMOTE_CHECKOUT', 'CHỜ DUYỆT TỪ XA', 'CHỜ DUYỆT RA CA TỪ XA') AND a.work_date BETWEEN ? AND ?
                   AND (? IS NULL OR u.department_id = ?)
                 """, start, end, departmentId, departmentId);
         long lateIntakes = countPendingLateIntakes(period.getId(), departmentId);

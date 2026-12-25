@@ -200,28 +200,67 @@ export const ManageLeaves = () => {
     }
   };
 
-  const renderStatusBadge = (status) => {
+  const isOverduePending = (item) => {
+    if (item?.status !== REQUEST_STATUS.PENDING || !item?.createdAt) return false;
+    const created = dayjs(item.createdAt);
+    return created.isValid() && dayjs().diff(created, 'hour') >= 48;
+  };
+
+  const renderStatusBadge = (status, item = null) => {
     if (status === REQUEST_STATUS.APPROVED) {
       return (
         <Tooltip title="Đã phê duyệt">
-          <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">{getRequestStatusLabel(status)}</span>
+          <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">{getRequestStatusLabel(status)}</span>
         </Tooltip>
       );
     }
     if (status === REQUEST_STATUS.REJECTED) {
       return (
         <Tooltip title="Đã từ chối">
-          <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-700">{getRequestStatusLabel(status)}</span>
+          <span className="inline-flex items-center rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700">{getRequestStatusLabel(status)}</span>
+        </Tooltip>
+      );
+    }
+    if (status === REQUEST_STATUS.EXPIRED) {
+      return (
+        <Tooltip title="Đơn đã hết hiệu lực, không thể duyệt hoặc hủy">
+          <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{getRequestStatusLabel(status)}</span>
         </Tooltip>
       );
     }
     if (status !== REQUEST_STATUS.PENDING) {
-      return <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">{getRequestStatusLabel(status)}</span>;
+      return <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{getRequestStatusLabel(status)}</span>;
+    }
+    const overdue = isOverduePending(item);
+    return (
+      <div className="inline-flex flex-col items-center gap-1">
+        <Tooltip title="Chờ phê duyệt">
+          <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">{getRequestStatusLabel(status)}</span>
+        </Tooltip>
+        {overdue && (
+          <Tooltip title="Đơn đã chờ phê duyệt hơn 48 giờ">
+            <span className="inline-flex items-center rounded-md bg-rose-50 px-1.5 py-0.5 text-[10px] font-medium text-rose-700">Quá hạn duyệt (&gt;48h)</span>
+          </Tooltip>
+        )}
+      </div>
+    );
+  };
+
+  const renderDecisionNote = (item) => {
+    if (!item?.rejectionReason) return null;
+    if (item.status === REQUEST_STATUS.EXPIRED) {
+      return (
+        <div className="mt-1.5 rounded-md bg-slate-50 px-2 py-1 text-[11px] leading-snug text-slate-600 whitespace-normal">
+          <span className="font-medium text-slate-700">Ghi chú hệ thống: </span>
+          {item.rejectionReason}
+        </div>
+      );
     }
     return (
-      <Tooltip title="Chờ phê duyệt">
-        <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">{getRequestStatusLabel(status)}</span>
-      </Tooltip>
+      <div className="mt-1.5 rounded-md bg-rose-50/70 px-2 py-1 text-[11px] leading-snug text-rose-700 whitespace-normal">
+        <span className="font-medium">Lý do từ chối: </span>
+        {item.rejectionReason}
+      </div>
     );
   };
 
@@ -327,8 +366,9 @@ export const ManageLeaves = () => {
                               {l.startDate} → {l.endDate}
                               {l.requestKind === 'OVERTIME' && l.otStartAt && l.otEndAt && <div className="text-[11px] text-slate-500">{l.otStartAt.substring(11, 16)}–{l.otEndAt.substring(11, 16)}</div>}
                             </td>
-                            <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 text-xs truncate max-w-[200px]" title={l.reason}>
-                              {l.reason}
+                            <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 text-xs max-w-[260px]">
+                              <div className="truncate" title={l.reason}>{l.reason}</div>
+                              {renderDecisionNote(l)}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">
                               {l.attachmentPath ? (
@@ -346,13 +386,12 @@ export const ManageLeaves = () => {
                               {canManagePolicy && l.status === REQUEST_STATUS.PENDING && l.requestKind !== 'OVERTIME' && l.type !== 'OT' && <div><button type="button" onClick={() => { setPayPolicyItem(l); payPolicyForm.setFieldsValue({ payPolicy: l.payPolicy || l.type, basis: '' }); }} className="mt-1 text-xs text-indigo-700 underline">Xác định chế độ</button></div>}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">
-                              {renderStatusBadge(l.status)}
-                              {l.rejectionReason && <div className="mt-1 text-[11px] text-rose-700" title={l.rejectionReason}>{l.rejectionReason}</div>}
+                              {renderStatusBadge(l.status, l)}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
                               {l.status === REQUEST_STATUS.PENDING ? (
                                 isSelfRequest(l) ? (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-500 border border-slate-200" title="Cấm tự phê duyệt đơn của chính mình">
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-500" title="Cấm tự phê duyệt đơn của chính mình">
                                     Đơn của bạn - Chờ cấp trên duyệt
                                   </span>
                                 ) : canApproveLeaveRequest(l) ? (
@@ -373,6 +412,8 @@ export const ManageLeaves = () => {
                                 ) : (
                                   <span className="text-amber-600 text-[11px] font-medium">Chờ duyệt</span>
                                 )
+                              ) : l.status === REQUEST_STATUS.EXPIRED ? (
+                                <span className="text-slate-500 text-[11px] font-medium" title="Đơn đã hết hiệu lực, không thể duyệt hoặc hủy">Đã khóa (Hết hạn)</span>
                               ) : <span className="text-slate-400 text-[11px]">Đã xử lý</span>}
                             </td>
                           </tr>
@@ -446,14 +487,15 @@ export const ManageLeaves = () => {
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-medium text-indigo-600">
                               {sc.requestedShiftName}
                             </td>
-                             <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 text-xs truncate max-w-[200px]" title={sc.reason}>
-                               {sc.reason}
+                             <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 text-xs max-w-[260px]">
+                               <div className="truncate" title={sc.reason}>{sc.reason}</div>
                                {sc.targetUserId && <div className="mt-1 font-medium text-slate-500" title={sc.targetUserName || ''}>
                                  {sc.targetUserName || 'Đồng nghiệp được mời'}: {sc.peerAccepted ? 'Đã xác nhận' : 'Chưa xác nhận'}
                                </div>}
+                               {renderDecisionNote(sc)}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">
-                              {renderStatusBadge(sc.status)}
+                              {renderStatusBadge(sc.status, sc)}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
                               {sc.status === REQUEST_STATUS.PENDING ? (
@@ -482,6 +524,8 @@ export const ManageLeaves = () => {
                                     {canApproveShifts && <button type="button" onClick={() => openRejectModal('shift', sc.id)} className="text-xs font-medium text-rose-700 underline">Từ chối</button>}
                                   </div>
                                 )
+                              ) : sc.status === REQUEST_STATUS.EXPIRED ? (
+                                <span className="text-slate-500 text-[11px] font-medium" title="Đơn đã hết hiệu lực, không thể duyệt hoặc hủy">Đã khóa (Hết hạn)</span>
                               ) : (
                                 <span className="text-slate-400 text-[11px]">Đã xử lý</span>
                               )}
@@ -551,12 +595,12 @@ export const ManageLeaves = () => {
                               <span className="text-slate-300 mx-1">|</span>
                               <span className="text-indigo-700">Ra: {formatCorrectionTime(c.requestedCheckOut)}</span>
                             </td>
-                            <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 text-xs truncate max-w-[280px]" title={c.reason}>
-                              {c.reason}
+                            <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 text-xs max-w-[280px]">
+                              <div className="truncate" title={c.reason}>{c.reason}</div>
+                              {renderDecisionNote(c)}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">
-                              {renderStatusBadge(c.status)}
-                              {c.rejectionReason && <div className="mt-1 max-w-[180px] whitespace-normal text-rose-700" title={c.rejectionReason}>{c.rejectionReason}</div>}
+                              {renderStatusBadge(c.status, c)}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-right whitespace-nowrap">
                               {c.status === REQUEST_STATUS.PENDING ? (
@@ -582,6 +626,8 @@ export const ManageLeaves = () => {
                                 ) : (
                                   <span className="text-amber-600 text-[11px] font-medium">Chờ duyệt</span>
                                 )
+                              ) : sc.status === REQUEST_STATUS.EXPIRED ? (
+                                <span className="text-slate-500 text-[11px] font-medium" title="Đơn đã hết hiệu lực, không thể duyệt hoặc hủy">Đã khóa (Hết hạn)</span>
                               ) : (
                                 <span className="text-slate-400 text-[11px]">Đã xử lý</span>
                               )}

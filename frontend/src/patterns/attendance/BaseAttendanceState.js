@@ -44,6 +44,14 @@ export class BaseAttendanceState {
   }
 
   /**
+   * Cho phép thực hiện Check-out từ xa (khi đang trong ca VP hoặc đang làm/chờ duyệt từ xa) không?
+   * @returns {boolean}
+   */
+  canSubmitRemoteCheckOut() {
+    return false;
+  }
+
+  /**
    * Tiêu đề hiển thị của nút hành động chính
    * @returns {string}
    */

@@ -1,4 +1,21 @@
 
+2026-12-25 ; Fix - Sửa job bù công `AttendanceScheduler` (bỏ ngoại lệ role cứng, chốt đủ ca quên Check-out) & tự động `EXPIRED` đơn nghỉ xung đột khi đã chấm công
+
+#### Mô tả:
+- `core-backend`: bỏ hardcode loại trừ `ROLE_ADMIN`/`ROLE_EXECUTIVE` trong `AttendanceScheduler.reconcileAbsenceForDate`, sửa `sweepOverdueForgotCheckouts` chốt toàn bộ ca mở quá hạn của từng nhân sự; mở rộng `RequestExpirationService` (`@Transactional` trên `recover()`/`scheduledExpire()`) + hook tại `AttendanceService` & `RemoteCheckInController` tự chuyển đơn `LEAVE` đang `PENDING` sang `EXPIRED` kèm ghi chú hệ thống & `AuditLog` khi toàn bộ ngày xin nghỉ đã có chấm công thực tế, bổ sung migration `V124__add_expired_status_to_employee_requests.sql` (`ENUM` thêm `'EXPIRED'`), và khóa mọi thao tác duyệt/hủy/đính kèm trên đơn `EXPIRED`.
+- `frontend`: hiển thị ghi chú hệ thống rõ ràng + trạng thái `Đã khóa (Hết hạn)` trên `ManageLeaves.jsx` & `EmployeeLeaves.jsx`, bổ sung cảnh báo `Quá hạn duyệt (>48h)` cho đơn chờ duyệt lâu và nhãn audit `AUTO_EXPIRE_ATTENDED_LEAVE`.
+- Xác minh: **37/37** unit test Backend PASS (`BUILD SUCCESS`) và Frontend `oxlint` **0 errors**.
+
+---
+
+2026-12-25 ; Feat - Triển khai Remote Check-in/Check-out 7 trạng thái, Auto-Expire (`EXPIRED`) Đổi ca / OT & đồng bộ OpenAPI
+
+#### Mô tả:
+- `core-backend` & `frontend`: hoàn thiện State Machine điểm danh từ xa 7 trạng thái (cho phép Check-out cuối ca khi `REMOTE_PENDING`, Check-out từ xa khi `IN_SHIFT`, từ chối sau ngày chốt `ABSENT` tránh kẹt khóa công, bảo toàn check-in sáng khi từ chối/thu hồi Check-out từ xa), bổ sung `RequestExpirationService` tự động hết hạn đơn `SHIFT_CHANGE`/`OVERTIME` quá giờ ca, và đồng bộ lại hợp đồng `openapi.json` / `openapi.yaml`.
+- Xác minh: **31/31** unit test Backend (`RemoteAttendanceWorkflowTest` 18/18, `RequestExpirationServiceTest` 6/6, `AttendanceRuleAndSchedulerTest` 5/5, `TimesheetDraftServiceTest` 2/2) PASS và Frontend `oxlint` **0 errors**.
+
+---
+
 2026-12-23 ; Chore - Chuyển cấu hình `docker-compose.yml` sang dùng thẳng OpenAI cho Chatbot và Local ONNX cho Embedding (bỏ gọi Gemini)
 
 #### Mô tả:

@@ -1,6 +1,6 @@
 import React from 'react';
 import { BaseAttendanceState } from './BaseAttendanceState';
-import { AlertCircle, CheckCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle, Laptop } from 'lucide-react';
 
 /**
  * InShiftState
@@ -31,6 +31,10 @@ export class InShiftState extends BaseAttendanceState {
 
   canSubmitRemote() {
     return false;
+  }
+
+  canSubmitRemoteCheckOut() {
+    return true;
   }
 
   getActionTitle() {
@@ -98,6 +102,20 @@ export class InShiftState extends BaseAttendanceState {
             actionTitle={this.getActionTitle()}
             onSuccess={handlers.onSuccess}
           />
+        )}
+
+        {handlers.onRemoteCheckOutModal && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-xs text-slate-600">
+            <span>Đang đi gặp khách hàng hoặc làm việc ngoài văn phòng không thể Check-out tại công ty?</span>
+            <button
+              type="button"
+              onClick={handlers.onRemoteCheckOutModal}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-50"
+            >
+              <Laptop size={14} />
+              <span>Check-out từ xa</span>
+            </button>
+          </div>
         )}
       </div>
     );

@@ -454,24 +454,49 @@ export const EmployeeLeaves = () => {
     if (status === 'APPROVED') {
       return (
         <Tooltip title="Đã phê duyệt">
-          <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">{getRequestStatusLabel(status)}</span>
+          <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">{getRequestStatusLabel(status)}</span>
         </Tooltip>
       );
     }
     if (status === 'REJECTED') {
       return (
         <Tooltip title="Bị từ chối">
-          <span className="inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-700">{getRequestStatusLabel(status)}</span>
+          <span className="inline-flex items-center rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700">{getRequestStatusLabel(status)}</span>
+        </Tooltip>
+      );
+    }
+    if (status === 'EXPIRED') {
+      return (
+        <Tooltip title="Đơn đã hết hiệu lực, không thể duyệt hoặc hủy">
+          <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{getRequestStatusLabel(status)}</span>
         </Tooltip>
       );
     }
     if (status !== 'PENDING') {
-      return <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">{getRequestStatusLabel(status)}</span>;
+      return <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">{getRequestStatusLabel(status)}</span>;
     }
     return (
       <Tooltip title="Chờ phê duyệt">
-        <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">{getRequestStatusLabel(status)}</span>
+        <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">{getRequestStatusLabel(status)}</span>
       </Tooltip>
+    );
+  };
+
+  const renderDecisionNote = (item) => {
+    if (!item?.rejectionReason) return null;
+    if (item.status === 'EXPIRED') {
+      return (
+        <div className="mt-1.5 rounded-md bg-slate-50 px-2 py-1 text-[11px] leading-snug text-slate-600 whitespace-normal">
+          <span className="font-medium text-slate-700">Ghi chú hệ thống: </span>
+          {item.rejectionReason}
+        </div>
+      );
+    }
+    return (
+      <div className="mt-1.5 rounded-md bg-rose-50/70 px-2 py-1 text-[11px] leading-snug text-rose-700 whitespace-normal">
+        <span className="font-medium">Lý do từ chối: </span>
+        {item.rejectionReason}
+      </div>
     );
   };
 
@@ -601,7 +626,10 @@ export const EmployeeLeaves = () => {
                             </td>
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-mono text-slate-700">{l.startDate}</td>
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-mono text-slate-700">{l.endDate}</td>
-                            <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 truncate max-w-[220px]" title={l.reason}>{l.reason}</td>
+                            <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 max-w-[260px]">
+                              <div className="truncate" title={l.reason}>{l.reason}</div>
+                              {renderDecisionNote(l)}
+                            </td>
                             <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">
                               {l.attachmentPath ? (
                                 <a
@@ -616,9 +644,8 @@ export const EmployeeLeaves = () => {
                                 <span className="text-slate-300">—</span>
                               )}
                             </td>
-                            <td className="py-3 px-2 sm:px-3 text-center">
+                            <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">
                               {getStatusBadge(l.status)}
-                              {l.rejectionReason && <div className="mt-1 max-w-[180px] text-rose-700" title={l.rejectionReason}>{l.rejectionReason}</div>}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-slate-500 font-mono text-center whitespace-nowrap">
                               {l.createdAt ? l.createdAt.substring(0, 10) : '—'}
@@ -646,7 +673,9 @@ export const EmployeeLeaves = () => {
                                   </button>
                                 )}
                                 {!canCancelRow && !needsUnpaidConfirmRow && (
-                                  <span className="text-slate-300">—</span>
+                                  l.status === 'EXPIRED'
+                                    ? <span className="text-slate-500 text-[11px] font-medium">Đã khóa (Hết hạn)</span>
+                                    : <span className="text-slate-300">—</span>
                                 )}
                               </div>
                             </td>
@@ -698,11 +727,12 @@ export const EmployeeLeaves = () => {
                             <td className="py-3 px-2 sm:px-3 whitespace-nowrap font-medium text-indigo-600">
                               {sc.requestedShiftName}
                             </td>
-                            <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 max-w-[200px]">
+                            <td className="py-3 px-2 sm:px-3 min-w-0 text-slate-700 max-w-[260px]">
                               <div className="truncate" title={sc.reason}>{sc.reason}</div>
                               {sc.targetUserId && <div className="mt-1 truncate text-slate-500" title={sc.targetUserName || ''}>
                                 {sc.targetUserName || 'Đồng nghiệp được mời'}: {sc.peerAccepted ? 'Đã xác nhận' : 'Chưa xác nhận'}
                               </div>}
+                              {renderDecisionNote(sc)}
                             </td>
                             <td className="py-3 px-2 sm:px-3 text-center whitespace-nowrap">{getStatusBadge(sc.status)}</td>
                             <td className="py-3 px-2 sm:px-3 text-right min-w-0 text-slate-500 max-w-[160px]" title={sc.rejectionReason || ''}>

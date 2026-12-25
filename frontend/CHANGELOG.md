@@ -1,4 +1,41 @@
 
+2026-12-25 ; Feat - Hiển thị ghi chú hệ thống cho đơn `EXPIRED` (khóa duyệt/hủy) và cảnh báo quá hạn duyệt (>48h) trên màn hình Đơn từ
+
+#### Mô tả:
+- `frontend/src/pages/admin/ManageLeaves.jsx` & `frontend/src/pages/employee/EmployeeLeaves.jsx`:
+  - Hiển thị rõ ghi chú hệ thống (`Ghi chú hệ thống: ...`) cho đơn `EXPIRED` và `Lý do từ chối: ...` cho đơn `REJECTED` ngay trong cột lý do (xuống dòng gọn, không bị cắt tràn ngang), đồng thời hiển thị nhãn `Đã khóa (Hết hạn)` ở cột hành động (không có nút Duyệt/Từ chối/Hủy/Rút đơn).
+  - Bổ sung nhãn cảnh báo `Quá hạn duyệt (>48h)` cho các đơn `PENDING` đã chờ xử lý quá 48 giờ trên cả 3 tab (Nghỉ phép/OT, Đổi ca, Giải trình công) và chuyển badge trạng thái sang kiểu `rounded-md` nhẹ mắt.
+- `frontend/src/utils/displayLabels.js`: bổ sung nhãn `AUTO_EXPIRE_ATTENDED_LEAVE` (*Tự động hết hạn đơn nghỉ do đã chấm công*).
+- **Kiểm thử:** `npm run lint` (`oxlint`) đạt **0 errors**.
+
+---
+
+2026-12-25 ; Fix - Sửa hiển thị tên phòng ban và lọc đúng nhân sự Thực tập / Thử việc trong modal Xếp Ca Tuần Onboarding (`ManageSchedules.jsx`)
+
+#### Mô tả:
+- `frontend/src/pages/admin/ManageSchedules.jsx`: sửa đọc đúng trường `departmentName` (chấm dứt lỗi 100% nhân viên hiện `(Chưa gán phòng)`) và lọc dropdown **Xếp Ca Tuần Onboarding** chỉ hiển thị nhân sự đang ở trạng thái `INTERN` (Thực tập) hoặc `PROBATION` (Thử việc) qua `getEmploymentStatusLabel`, đồng thời giữ nguyên danh sách đầy đủ cho modal phân ca thông thường.
+
+---
+
+2026-12-25 ; Feat - Đồng bộ State Machine Điểm danh Từ xa 7 trạng thái, modal Check-out từ xa & nhãn `EXPIRED`
+
+#### Mô tả:
+- `frontend/src/patterns/attendance/`: bổ sung `RemotePendingCompletedState.jsx` và `RemoteCheckoutPendingState.jsx`; cập nhật `BaseAttendanceState.js`, `AttendanceContext.js`, `RemotePendingState.jsx` (cho phép chốt Check-out cuối ca khi đang chờ duyệt), `InShiftState.jsx` (thêm lối vào Check-out từ xa khi đang trong ca VP) và `RemoteInShiftState.jsx`.
+- `frontend/src/api/attendanceApi.js` & `frontend/src/pages/employee/EmployeeDashboard.jsx`: nối `POST /api/v1/attendance/remote-check-out`, bổ sung modal Check-out từ xa và hỗ trợ thu hồi cho cả `PENDING_REMOTE_CHECKOUT`.
+- `frontend/src/pages/admin/AdminAttendance.jsx` & `frontend/src/utils/displayLabels.js`: phân tách nhãn *Vào ca từ xa chờ duyệt* / *Làm từ xa chờ duyệt (Đã ra ca)* / *Check-out từ xa chờ duyệt*, hiển thị giờ vào–ra + cảnh báo quá hạn (>48h), và bổ sung nhãn tiếng Việt cho `PENDING_REMOTE_CHECKOUT` & `EXPIRED`.
+- **Kiểm thử:** `npm run lint` (`oxlint`) đạt **0 errors** trên 100 files.
+
+---
+
+2026-12-25 ; Fix - Ẩn nút Trả lại bảng công phòng ban khi đang ở trạng thái Chờ xác nhận (`PENDING`) & làm dịu UI badge/khối xác nhận thay
+
+#### Mô tả:
+- `frontend/src/pages/admin/Timesheets.jsx`:
+  - Chỉ hiển thị nút **Trả lại** (trên bảng xác nhận phòng ban và trong modal xem số liệu công nháp) khi phòng ban đã ở trạng thái `CONFIRMED` và kỳ chưa `LOCKED`, tránh hiển thị thao tác trả lại đối với phòng ban đang `PENDING`.
+  - Làm dịu khối nhập lý do **Xác nhận thay** (chuyển sang nền `slate-50/80`, thêm khoảng đệm cho bộ đếm `0 / 500`, chuyển nút gợi ý lý do và nhãn sang bo góc vuông nhẹ `rounded-md` không viền) và đồng bộ bỏ viền cứng + đổi `rounded-full` → `rounded-md` trên thanh lọc, badge trạng thái xác nhận, nhãn phòng ban/chi nhánh.
+
+---
+
 2026-12-23 ; Feat - Hiển thị phân tách `UNSCHEDULED_WORKDAY` (*Ngày làm việc — chưa phân ca*) và `ROTATING_SHIFT_OFF` (*Nghỉ theo lịch ca xoay*) trên `EmployeeSchedule.jsx`
 
 #### Mô tả:

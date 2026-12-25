@@ -41,6 +41,12 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
     @Query("SELECT a FROM Attendance a WHERE a.user.id = :userId AND a.checkOutTime IS NULL AND a.status IN (com.attendance.enums.AttendanceStatus.ON_TIME, com.attendance.enums.AttendanceStatus.LATE, com.attendance.enums.AttendanceStatus.OUT_TIME, com.attendance.enums.AttendanceStatus.REMOTE) ORDER BY a.checkInTime DESC LIMIT 1")
     Optional<Attendance> findActiveCheckInForCheckOut(@Param("userId") Long userId);
 
+    @Query("SELECT a FROM Attendance a WHERE a.user.id = :userId AND a.checkOutTime IS NULL AND a.status IN (com.attendance.enums.AttendanceStatus.ON_TIME, com.attendance.enums.AttendanceStatus.LATE, com.attendance.enums.AttendanceStatus.OUT_TIME, com.attendance.enums.AttendanceStatus.REMOTE) ORDER BY a.checkInTime DESC")
+    List<Attendance> findAllActiveCheckInsForCheckOut(@Param("userId") Long userId);
+
+    @Query("SELECT a FROM Attendance a WHERE a.user.id = :userId AND a.checkOutTime IS NULL AND a.status = com.attendance.enums.AttendanceStatus.PENDING_REMOTE ORDER BY a.checkInTime DESC LIMIT 1")
+    Optional<Attendance> findPendingRemoteCheckInForCheckOut(@Param("userId") Long userId);
+
     // 1. Lấy toàn bộ lịch sử điểm danh của công ty theo ngày (Dành cho Admin)
     List<Attendance> findByDate(java.sql.Date date);
 
@@ -75,6 +81,8 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
             java.sql.Date endDate, String department);
 
     List<Attendance> findByStatusOrderByDateDesc(com.attendance.enums.AttendanceStatus status);
+
+    List<Attendance> findByStatusInOrderByDateDesc(java.util.Collection<AttendanceStatus> statuses);
 
     List<Attendance> findByUserIdAndStatusOrderByDateDesc(Long userId, AttendanceStatus status);
 

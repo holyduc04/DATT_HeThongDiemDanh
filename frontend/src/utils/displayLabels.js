@@ -171,6 +171,7 @@ const REQUEST_STATUS_LABELS = {
   APPROVED: 'Đã phê duyệt',
   REJECTED: 'Bị từ chối',
   CANCELLED: 'Đã rút đơn',
+  EXPIRED: 'Đã hết hạn',
 };
 
 const SALARY_DECISION_STATUS_LABELS = {
@@ -210,6 +211,7 @@ export const REQUEST_STATUS = Object.freeze({
   APPROVED: 'APPROVED',
   REJECTED: 'REJECTED',
   CANCELLED: 'CANCELLED',
+  EXPIRED: 'EXPIRED',
 });
 
 const DISBURSEMENT_STATUS_LABELS = {
@@ -262,7 +264,8 @@ const ATTENDANCE_STATUS_LABELS = {
   LATE_AND_EARLY_LEAVE: 'Đi muộn và về sớm', HALF_DAY: 'Nửa ngày',
   FORGOT_CHECKOUT: 'Quên chấm công ra', ABSENT: 'Vắng mặt',
   APPROVED_LEAVE: 'Nghỉ phép đã duyệt', REMOTE: 'Làm việc từ xa',
-  PENDING_REMOTE: 'Chờ duyệt làm việc từ xa', OUT_TIME: 'Ngoài giờ làm việc',
+  PENDING_REMOTE: 'Chờ duyệt làm việc từ xa', PENDING_REMOTE_CHECKOUT: 'Chờ duyệt ra ca từ xa',
+  OUT_TIME: 'Ngoài giờ làm việc',
   REJECTED: 'Bị từ chối', DAY_OFF: 'Ngày nghỉ', NOT_CHECKED_IN: 'Chưa chấm công',
 };
 
@@ -275,6 +278,11 @@ const AUDIT_ACTION_LABELS = {
   UPDATE_USER: 'Cập nhật tài khoản',
   DELETE_USER: 'Xóa tài khoản',
   MANUAL_CHECKOUT: 'Chấm công ra thủ công',
+  REMOTE_CHECKOUT: 'Check-out từ xa',
+  CANCEL_REMOTE_CHECKOUT: 'Thu hồi Check-out từ xa',
+  AUTO_EXPIRE_SHIFT_CHANGE: 'Tự động hết hạn đơn đổi ca',
+  AUTO_EXPIRE_OVERTIME: 'Tự động hết hạn đơn tăng ca',
+  AUTO_EXPIRE_ATTENDED_LEAVE: 'Tự động hết hạn đơn nghỉ do đã chấm công',
   APPROVE_LEAVE: 'Phê duyệt đơn nghỉ phép',
   REJECT_LEAVE: 'Từ chối đơn nghỉ phép',
   UPDATE_SHIFT: 'Cập nhật ca làm việc',

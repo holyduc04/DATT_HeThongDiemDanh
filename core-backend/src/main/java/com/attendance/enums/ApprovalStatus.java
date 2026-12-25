@@ -7,11 +7,13 @@ public enum ApprovalStatus implements PersistedStatus {
     PENDING("PENDING"),
     APPROVED("APPROVED"),
     REJECTED("REJECTED"),
-    CANCELLED("CANCELLED");
+    CANCELLED("CANCELLED"),
+    EXPIRED("EXPIRED");
 
     public static final String PENDING_CODE = "PENDING";
     public static final String APPROVED_CODE = "APPROVED";
     public static final String REJECTED_CODE = "REJECTED";
+    public static final String EXPIRED_CODE = "EXPIRED";
 
     private final String value;
 

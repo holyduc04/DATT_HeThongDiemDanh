@@ -318,7 +318,7 @@ class AttendanceRuleAndSchedulerTest {
         when(calendarExceptionRepository.findAllByOrderByStartDateAsc()).thenReturn(List.of(danangStopWork));
         when(userRepository.findAll()).thenReturn(List.of(hanoiUser, danangUser));
         when(attendanceRepository.findByDate(Date.valueOf(today))).thenReturn(List.of());
-        when(attendanceRepository.findActiveCheckInForCheckOut(any())).thenReturn(Optional.empty());
+        when(attendanceRepository.findAllActiveCheckInsForCheckOut(any())).thenReturn(List.of());
         when(userShiftScheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(hanoiUser.getId(), Date.valueOf(today)))
                 .thenReturn(List.of(UserShiftSchedule.builder().id(1L).user(hanoiUser).shift(dayShift).scheduleDate(Date.valueOf(today)).build()));
         lenient().when(userShiftScheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(danangUser.getId(), Date.valueOf(today)))
@@ -334,5 +334,78 @@ class AttendanceRuleAndSchedulerTest {
         assertThat(savedAbsent).hasSize(1);
         assertThat(savedAbsent.get(0).getUser().getId()).isEqualTo(hanoiUser.getId());
         assertThat(savedAbsent.get(0).getStatus()).isEqualTo(AttendanceStatus.ABSENT);
+    }
+
+    @Test
+    @DisplayName("6. AttendanceScheduler: không bỏ qua ROLE_ADMIN / ROLE_EXECUTIVE khi đã có lịch phân ca")
+    void attendanceScheduler_marksAdminAndExecutiveWithScheduleAsAbsent() {
+        LocalDate targetDay = LocalDate.of(2026, 12, 14);
+        User adminUser = User.builder()
+                .id(1L).fullName("Phạm Quốc Dũng").email("admin@demo.local")
+                .role("ROLE_ADMIN").status(AccountStatus.ACTIVE).build();
+        User execUser = User.builder()
+                .id(2L).fullName("Giám Đốc").email("exec@demo.local")
+                .role("ROLE_EXECUTIVE").status(AccountStatus.ACTIVE).build();
+        User unscheduledStaff = User.builder()
+                .id(3L).fullName("Không có lịch").email("nostaff@demo.local")
+                .role("ROLE_EMPLOYEE").status(AccountStatus.ACTIVE).build();
+
+        AttendanceScheduler scheduler = new AttendanceScheduler(
+                userRepository, attendanceRepository, emailService, userShiftScheduleRepository);
+
+        when(userRepository.findAll()).thenReturn(List.of(adminUser, execUser, unscheduledStaff));
+        when(attendanceRepository.findByDate(Date.valueOf(targetDay))).thenReturn(List.of());
+        when(userShiftScheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(1L, Date.valueOf(targetDay)))
+                .thenReturn(List.of(UserShiftSchedule.builder().id(10L).user(adminUser).shift(dayShift).scheduleDate(Date.valueOf(targetDay)).build()));
+        when(userShiftScheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(2L, Date.valueOf(targetDay)))
+                .thenReturn(List.of(UserShiftSchedule.builder().id(11L).user(execUser).shift(dayShift).scheduleDate(Date.valueOf(targetDay)).build()));
+        when(userShiftScheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(3L, Date.valueOf(targetDay)))
+                .thenReturn(List.of());
+
+        int created = scheduler.reconcileAbsenceForDate(targetDay, false);
+
+        assertThat(created).isEqualTo(2);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Attendance>> savedCaptor = ArgumentCaptor.forClass(List.class);
+        verify(attendanceRepository).saveAll(savedCaptor.capture());
+        assertThat(savedCaptor.getValue())
+                .extracting(a -> a.getUser().getId(), Attendance::getStatus)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(1L, AttendanceStatus.ABSENT),
+                        org.assertj.core.groups.Tuple.tuple(2L, AttendanceStatus.ABSENT)
+                );
+    }
+
+    @Test
+    @DisplayName("7. AttendanceScheduler: chốt toàn bộ các ca quên Check-out quá hạn của cùng 1 nhân viên trong 1 lần quét")
+    void attendanceScheduler_closesAllOverdueForgotCheckoutsForSingleUser() {
+        LocalDate day1 = LocalDate.now().minusDays(5);
+        LocalDate day2 = LocalDate.now().minusDays(2);
+        User adminUser = User.builder()
+                .id(1L).fullName("Phạm Quốc Dũng").email("admin@demo.local")
+                .role("ROLE_ADMIN").status(AccountStatus.ACTIVE).build();
+
+        Attendance open1 = Attendance.builder()
+                .id(501L).user(adminUser).shift(dayShift).date(Date.valueOf(day1))
+                .checkInTime(java.sql.Timestamp.valueOf(day1.atTime(9, 12)))
+                .status(AttendanceStatus.LATE).build();
+        Attendance open2 = Attendance.builder()
+                .id(502L).user(adminUser).shift(dayShift).date(Date.valueOf(day2))
+                .checkInTime(java.sql.Timestamp.valueOf(day2.atTime(10, 12)))
+                .status(AttendanceStatus.LATE).build();
+
+        AttendanceScheduler scheduler = new AttendanceScheduler(
+                userRepository, attendanceRepository, emailService, userShiftScheduleRepository);
+
+        when(userRepository.findAll()).thenReturn(List.of(adminUser));
+        when(attendanceRepository.findAllActiveCheckInsForCheckOut(1L)).thenReturn(List.of(open2, open1));
+
+        int closed = scheduler.sweepOverdueForgotCheckouts(false);
+
+        assertThat(closed).isEqualTo(2);
+        assertThat(open1.getStatus()).isEqualTo(AttendanceStatus.FORGOT_CHECKOUT);
+        assertThat(open2.getStatus()).isEqualTo(AttendanceStatus.FORGOT_CHECKOUT);
+        verify(attendanceRepository).saveAll(List.of(open2, open1));
+        verify(emailService, org.mockito.Mockito.never()).sendForgotCheckOutEmail(any(), any(), any());
     }
 }

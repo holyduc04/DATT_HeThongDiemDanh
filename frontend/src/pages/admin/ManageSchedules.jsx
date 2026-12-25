@@ -7,6 +7,7 @@ import { Calendar, Plus, Trash2, RefreshCw, UserCheck, Search, ShieldCheck } fro
 import { Modal, Form, Select, DatePicker, Input, InputNumber, App, Popconfirm, Tooltip, Pagination, Tabs, Badge } from 'antd';
 import dayjs from 'dayjs';
 import { useAuth } from '../../context/AuthContext';
+import { getEmploymentStatusLabel } from '../../utils/displayLabels';
 import { CalendarExceptionRulesPanel } from '../../components/schedule/CalendarExceptionRulesPanel';
 
 export const ManageSchedules = () => {
@@ -583,14 +584,17 @@ export const ManageSchedules = () => {
           >
             <Select
               showSearch
-              placeholder="Chọn nhân viên mới vào làm"
+              placeholder="Chọn nhân sự thực tập / thử việc"
+              notFoundContent="Không có nhân sự thực tập hoặc thử việc trong phạm vi"
               filterOption={(input, option) =>
                 (option?.label ?? '').toLowerCase().includes(input.toLowerCase())
               }
-              options={users.map((u) => ({
-                value: u.id,
-                label: `${u.fullName} (${u.department || 'Chưa gán phòng'})`,
-              }))}
+              options={users
+                .filter((u) => u.employmentStatus === 'INTERN' || u.employmentStatus === 'PROBATION')
+                .map((u) => ({
+                  value: u.id,
+                  label: `${u.fullName} — ${u.departmentName || u.department || 'Chưa gán phòng'} (${getEmploymentStatusLabel(u.employmentStatus)})`,
+                }))}
             />
           </Form.Item>
 

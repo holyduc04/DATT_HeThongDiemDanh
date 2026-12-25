@@ -29,6 +29,10 @@ export class RemoteInShiftState extends BaseAttendanceState {
     return false;
   }
 
+  canSubmitRemoteCheckOut() {
+    return true;
+  }
+
   getActionTitle() {
     return 'Xác nhận Tan Ca Từ Xa';
   }

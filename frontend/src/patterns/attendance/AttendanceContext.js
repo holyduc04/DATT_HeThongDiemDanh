@@ -2,7 +2,9 @@ import { AwaitingCheckInState } from './AwaitingCheckInState';
 import { InShiftState } from './InShiftState';
 import { ShiftCompletedState } from './ShiftCompletedState';
 import { RemotePendingState } from './RemotePendingState';
+import { RemotePendingCompletedState } from './RemotePendingCompletedState';
 import { RemoteInShiftState } from './RemoteInShiftState';
+import { RemoteCheckoutPendingState } from './RemoteCheckoutPendingState';
 
 /**
  * AttendanceContext (State Pattern Coordinator)
@@ -48,6 +50,10 @@ export class AttendanceContext {
     return this.state.canSubmitRemote();
   }
 
+  canSubmitRemoteCheckOut() {
+    return this.state.canSubmitRemoteCheckOut();
+  }
+
   getActionTitle() {
     return this.state.getActionTitle();
   }
@@ -76,9 +82,13 @@ export function createAttendanceContext(statusData, onStateChange) {
 
   // Ưu tiên đọc trực tiếp lifecycleState chuẩn từ Backend State Machine
   const lifecycle = statusData?.lifecycleState;
-  if (lifecycle === 'REMOTE_PENDING' || statusData?.status === 'PENDING_REMOTE') {
+  if (lifecycle === 'REMOTE_CHECKOUT_PENDING' || statusData?.status === 'PENDING_REMOTE_CHECKOUT') {
+    initialState = new RemoteCheckoutPendingState(statusData);
+  } else if (lifecycle === 'REMOTE_PENDING_COMPLETED' || (statusData?.status === 'PENDING_REMOTE' && statusData?.checkedOut)) {
+    initialState = new RemotePendingCompletedState(statusData);
+  } else if (lifecycle === 'REMOTE_PENDING' || statusData?.status === 'PENDING_REMOTE') {
     initialState = new RemotePendingState(statusData);
-  } else if (lifecycle === 'REMOTE_IN_SHIFT' || statusData?.status === 'REMOTE') {
+  } else if (lifecycle === 'REMOTE_IN_SHIFT' || (statusData?.status === 'REMOTE' && !statusData?.checkedOut)) {
     initialState = new RemoteInShiftState(statusData);
   } else if (lifecycle === 'SHIFT_COMPLETED' || (statusData?.checkedIn && statusData?.checkedOut)) {
     initialState = new ShiftCompletedState(statusData);

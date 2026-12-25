@@ -30,6 +30,11 @@ public class InShiftState extends AttendanceState {
     }
 
     @Override
+    public boolean canSubmitRemoteCheckOut() {
+        return true;
+    }
+
+    @Override
     public Attendance handleCheckOut(AttendanceContext context, Object payload) {
         // Thực hiện lưu check-out
         Attendance saved = attendanceService.saveCheckOutRecord(context.getUser(), null);

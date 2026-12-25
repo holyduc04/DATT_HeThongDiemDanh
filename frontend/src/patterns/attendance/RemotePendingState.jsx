@@ -1,11 +1,11 @@
 import React from 'react';
 import { BaseAttendanceState } from './BaseAttendanceState';
-import { Clock, Laptop, RefreshCw } from 'lucide-react';
+import { Clock, Laptop, LogOut, RefreshCw } from 'lucide-react';
 
 /**
  * RemotePendingState
- * Trạng thái: Nhân viên đã nộp đơn điểm danh làm từ xa, đang chờ Quản lý duyệt.
- * Tắt camera văn phòng, khóa nút check-in/out, hiển thị thông báo chờ phê duyệt.
+ * Trạng thái: Nhân viên đã nộp đơn điểm danh làm từ xa, đang chờ Quản lý duyệt (chưa check-out).
+ * Cho phép bấm Check-out cuối ca để bảo toàn đủ giờ ra ca nếu Quản lý duyệt muộn.
  */
 export class RemotePendingState extends BaseAttendanceState {
   constructor(statusData = null) {
@@ -29,8 +29,12 @@ export class RemotePendingState extends BaseAttendanceState {
     return false;
   }
 
+  canSubmitRemoteCheckOut() {
+    return true;
+  }
+
   getActionTitle() {
-    return 'Đang chờ duyệt làm từ xa';
+    return 'Chốt Check-out cuối ca từ xa';
   }
 
   getBadgeInfo() {
@@ -41,10 +45,12 @@ export class RemotePendingState extends BaseAttendanceState {
   }
 
   getGuidanceText() {
-    return 'Đơn điểm danh làm từ xa của bạn đã được gửi tới cấp Quản lý. Vui lòng chờ phê duyệt để kích hoạt ca làm.';
+    return 'Đơn làm việc từ xa đang chờ Quản lý duyệt. Khi hết ca bạn vẫn có thể bấm Check-out cuối ca để giữ nguyên giờ ra ca.';
   }
 
   renderHero(context, handlers) {
+    const checkInTime = this.statusData?.checkInTime;
+
     return (
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden p-6 sm:p-8 text-center space-y-5">
         <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto shadow-sm">
@@ -52,7 +58,7 @@ export class RemotePendingState extends BaseAttendanceState {
         </div>
 
         <div>
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 mb-2">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold bg-amber-50 text-amber-700 mb-2">
             <Laptop size={13} />
             <span>Chấm công làm việc từ xa</span>
           </div>
@@ -60,17 +66,29 @@ export class RemotePendingState extends BaseAttendanceState {
             Đơn điểm danh đang chờ phê duyệt
           </h3>
           <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-            Hệ thống đã chuyển yêu cầu điểm danh làm việc từ xa tới Trưởng bộ phận. Ca làm việc sẽ tự động ghi nhận khi đơn được chấp thuận.
+            {checkInTime ? <>Đã ghi nhận giờ bắt đầu lúc <strong className="text-slate-700">{checkInTime}</strong>. </> : null}
+            Khi kết thúc ca làm việc, bạn vẫn có thể bấm <strong>Check-out cuối ca</strong> để lưu đủ giờ công trong lúc chờ Quản lý duyệt.
           </p>
         </div>
 
-        <div className="pt-2">
+        <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5">
+          {handlers.onRemoteCheckOut && (
+            <button
+              type="button"
+              onClick={() => handlers.onRemoteCheckOut()}
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-sm transition"
+            >
+              <LogOut size={15} />
+              <span>{this.getActionTitle()}</span>
+            </button>
+          )}
           <button
+            type="button"
             onClick={handlers.onRefresh}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition"
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition"
           >
             <RefreshCw size={14} />
-            <span>Kiểm tra trạng thái phê duyệt</span>
+            <span>Kiểm tra trạng thái</span>
           </button>
         </div>
       </div>

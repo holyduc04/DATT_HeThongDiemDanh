@@ -338,6 +338,7 @@ public class CheckInController {
         java.time.format.DateTimeFormatter hmFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
         if (attendanceOpt.isPresent()) {
             Attendance att = attendanceOpt.get();
+            statusMap.put("attendanceId", att.getId());
             statusMap.put("checkedIn", att.getCheckInTime() != null);
             statusMap.put("checkedOut", att.getCheckOutTime() != null);
             statusMap.put("status", att.getStatus());
@@ -396,6 +397,7 @@ public class CheckInController {
         statusMap.put("canCheckIn", canCheckIn);
         statusMap.put("canCheckOut", currentState.canCheckOut());
         statusMap.put("canSubmitRemote", currentState.canSubmitRemote());
+        statusMap.put("canSubmitRemoteCheckOut", currentState.canSubmitRemoteCheckOut());
         statusMap.put("outsideShiftWindow", outsideShiftWindow);
         if (outsideShiftMessage != null) {
             statusMap.put("outsideShiftMessage", outsideShiftMessage);

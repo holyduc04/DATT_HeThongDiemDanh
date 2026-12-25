@@ -61,4 +61,8 @@ public abstract class AttendanceState {
     public boolean canSubmitRemote() {
         return false;
     }
+
+    public boolean canSubmitRemoteCheckOut() {
+        return false;
+    }
 }

@@ -18,7 +18,9 @@ public enum AttendanceLifecycleState {
     IN_SHIFT("Đang trong ca"),
     SHIFT_COMPLETED("Hoàn thành ca"),
     REMOTE_PENDING("Chờ duyệt từ xa"),
-    REMOTE_IN_SHIFT("Làm việc từ xa");
+    REMOTE_PENDING_COMPLETED("Chờ duyệt từ xa (Đã ra ca)"),
+    REMOTE_IN_SHIFT("Làm việc từ xa"),
+    REMOTE_CHECKOUT_PENDING("Chờ duyệt ra ca từ xa");
 
     private final String description;
 

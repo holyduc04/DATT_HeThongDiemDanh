@@ -54,6 +54,9 @@ public class RequestWithdrawalService {
     private final LateRequestIntakeService lateRequestIntakeService;
     private final EntityManager entityManager;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.attendance.service.AttendanceService attendanceService;
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ShiftChangeRequestDTO cancelShiftChange(Long requestId, User actor, String reason) {
         if (actor == null || actor.getId() == null) {
@@ -184,7 +187,8 @@ public class RequestWithdrawalService {
         if (attendance.getUser() == null || !attendance.getUser().getId().equals(actor.getId())) {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Chỉ người gửi mới được thu hồi yêu cầu điểm danh từ xa này");
         }
-        if (attendance.getStatus() != AttendanceStatus.PENDING_REMOTE) {
+        if (attendance.getStatus() != AttendanceStatus.PENDING_REMOTE
+                && attendance.getStatus() != AttendanceStatus.PENDING_REMOTE_CHECKOUT) {
             throw new AppException(ErrorCode.INVALID_ATTENDANCE_STATE, "Chỉ có thể thu hồi yêu cầu điểm danh từ xa đang chờ duyệt");
         }
 
@@ -192,7 +196,34 @@ public class RequestWithdrawalService {
         requestGate.assertOpenForRequest(targetDate, targetDate, attendance.getUser().getDepartmentId());
 
         String cleanReason = trimReason(reason);
-        String oldSnapshot = "status=PENDING_REMOTE; date=" + attendance.getDate() + "; note=" + attendance.getNote();
+        AttendanceStatus oldStatus = attendance.getStatus();
+        String oldSnapshot = "status=" + oldStatus + "; date=" + attendance.getDate() + "; note=" + attendance.getNote();
+
+        if (oldStatus == AttendanceStatus.PENDING_REMOTE_CHECKOUT) {
+            // Bảo toàn checkInTime sáng tại VP, chỉ hủy phần check-out từ xa
+            attendance.setCheckOutTime(null);
+            attendance.setWorkedMinutes(null);
+            attendance.setOvertimeMinutes(0);
+            if (targetDate.isBefore(LocalDate.now())) {
+                attendance.setStatus(AttendanceStatus.FORGOT_CHECKOUT);
+            } else if (attendanceService != null && attendance.getShift() != null && attendance.getCheckInTime() != null) {
+                attendance.setStatus(attendanceService.evaluateScheduledShiftCheckInStatus(
+                        attendance.getShift(),
+                        new java.sql.Timestamp(attendance.getCheckInTime().getTime()).toLocalDateTime()));
+            } else {
+                attendance.setStatus(AttendanceStatus.ON_TIME);
+            }
+            attendance.setNote("Nhân viên thu hồi yêu cầu Check-out từ xa" + (cleanReason != null ? ": " + cleanReason : ""));
+            attendanceRepository.save(attendance);
+            auditLogService.record(
+                    "CANCEL_REMOTE_CHECKOUT",
+                    "Attendance",
+                    attendanceId,
+                    actor,
+                    oldSnapshot,
+                    "status=" + attendance.getStatus() + (cleanReason != null ? "; lý do: " + cleanReason : ""));
+            return;
+        }
 
         boolean hasLinkedRequests = employeeRequestRepository.existsByAttendanceId(attendanceId);
         boolean hasLogs = attendanceLogRepository.existsByAttendanceId(attendanceId);
@@ -211,6 +242,7 @@ public class RequestWithdrawalService {
             attendance.setStatus(AttendanceStatus.REJECTED);
             attendance.setCheckInTime(null);
             attendance.setCheckOutTime(null);
+            attendance.setWorkedMinutes(null);
             attendance.setNote("Nhân viên thu hồi yêu cầu từ xa" + (cleanReason != null ? ": " + cleanReason : ""));
             attendanceRepository.save(attendance);
         }

@@ -314,6 +314,7 @@ public class TimesheetDraftService {
                 continue;
             }
             if (item.getStatus() == AttendanceStatus.PENDING_REMOTE
+                    || item.getStatus() == AttendanceStatus.PENDING_REMOTE_CHECKOUT
                     || item.getStatus() == AttendanceStatus.REJECTED
                     || item.getStatus() == AttendanceStatus.FORGOT_CHECKOUT
                     || item.getCheckOutTime() == null || item.getWorkedMinutes() == null
@@ -360,6 +361,7 @@ public class TimesheetDraftService {
             if (otItem != null && otItem.getCheckOutTime() != null
                     && otItem.getWorkedMinutes() != null && otItem.getWorkedMinutes() >= 0
                     && otItem.getStatus() != AttendanceStatus.PENDING_REMOTE
+                    && otItem.getStatus() != AttendanceStatus.PENDING_REMOTE_CHECKOUT
                     && otItem.getStatus() != AttendanceStatus.REJECTED
                     && otItem.getStatus() != AttendanceStatus.FORGOT_CHECKOUT) {
                 int otMins = Math.max(0, otItem.getOvertimeMinutes() == null ? 0 : otItem.getOvertimeMinutes());
@@ -520,12 +522,16 @@ public class TimesheetDraftService {
             };
             String note = request.getStatus() == ApprovalStatus.APPROVED ? "Có " + kind
                     : request.getStatus() == ApprovalStatus.PENDING ? "Có " + kind + " chờ duyệt"
+                    : request.getStatus() == ApprovalStatus.EXPIRED ? "Có " + kind + " đã hết hạn"
                     : "Có " + kind + " bị từ chối";
             daily.notes.add(note);
         });
 
         if (attendances.stream().anyMatch(item -> item.getStatus() == AttendanceStatus.PENDING_REMOTE)) {
             daily.notes.add("Chấm công từ xa chờ duyệt");
+        }
+        if (attendances.stream().anyMatch(item -> item.getStatus() == AttendanceStatus.PENDING_REMOTE_CHECKOUT)) {
+            daily.notes.add("Check-out từ xa chờ duyệt");
         }
         if (attendances.stream().anyMatch(item -> item.getStatus() == AttendanceStatus.FORGOT_CHECKOUT
                 || (item.getCheckInTime() != null && item.getCheckOutTime() == null))) {
@@ -575,6 +581,7 @@ public class TimesheetDraftService {
 
         private String unresolvedReason(Attendance item) {
                 if (item.getStatus() == AttendanceStatus.PENDING_REMOTE) return "Chấm công từ xa chờ duyệt";
+                if (item.getStatus() == AttendanceStatus.PENDING_REMOTE_CHECKOUT) return "Check-out từ xa chờ duyệt";
                 if (item.getStatus() == AttendanceStatus.REJECTED) return "Chấm công từ xa bị từ chối";
                 if (item.getStatus() == AttendanceStatus.FORGOT_CHECKOUT
                         || (item.getCheckInTime() != null && item.getCheckOutTime() == null)) {
@@ -585,6 +592,7 @@ public class TimesheetDraftService {
 
         private String otUnresolvedReason(Attendance item) {
                 if (item.getStatus() == AttendanceStatus.PENDING_REMOTE) return "OT từ xa chờ duyệt";
+                if (item.getStatus() == AttendanceStatus.PENDING_REMOTE_CHECKOUT) return "Check-out OT từ xa chờ duyệt";
                 if (item.getStatus() == AttendanceStatus.REJECTED) return "OT từ xa bị từ chối";
                 if (item.getStatus() == AttendanceStatus.FORGOT_CHECKOUT
                         || (item.getCheckInTime() != null && item.getCheckOutTime() == null)) {

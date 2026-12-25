@@ -2,6 +2,7 @@ package com.attendance.module.attendance.service;
 
 import com.attendance.module.leave.service.EffectiveDayRuleService;
 import com.attendance.module.leave.service.OvertimePolicyService;
+import com.attendance.module.leave.service.RequestExpirationService;
 import com.attendance.module.system.service.FileStorageService;
 import com.attendance.module.system.service.SystemMetadataService;
 
@@ -55,6 +56,9 @@ public class AttendanceService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private EffectiveDayRuleService effectiveDayRuleService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private RequestExpirationService requestExpirationService;
 
     @Value("${attendance.policy.grace-period-minutes:5}")
     private int gracePeriodMinutes;
@@ -319,6 +323,9 @@ public class AttendanceService {
                 verifyMethod != null ? verifyMethod : AttendanceVerifyMethod.FACE_GPS,
                 user.getBranch() != null ? user.getBranch().getId() : null,
                 latitude, longitude, null, snapshotPath);
+        if (requestExpirationService != null) {
+            requestExpirationService.expireAttendedPendingLeavesForUserDate(user.getId(), workDate.toLocalDate());
+        }
         return new AttendanceApplyResult(saved, savedLog);
     }
 
@@ -400,6 +407,9 @@ public class AttendanceService {
                 verifyMethod != null ? verifyMethod : AttendanceVerifyMethod.FACE_GPS,
                 user.getBranch() != null ? user.getBranch().getId() : null,
                 latitude, longitude, null, snapshotPath);
+        if (requestExpirationService != null) {
+            requestExpirationService.expireAttendedPendingLeavesForUserDate(user.getId(), effectiveTime.toLocalDate());
+        }
         return new AttendanceApplyResult(saved, savedLog);
     }
 

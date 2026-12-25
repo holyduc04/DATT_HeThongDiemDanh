@@ -380,6 +380,7 @@ public class DailyTimesheetSnapshotService {
             if (a.getStatus() == AttendanceStatus.ABSENT) continue;
             if (a.getStatus() == AttendanceStatus.APPROVED_LEAVE
                     || a.getStatus() == AttendanceStatus.PENDING_REMOTE
+                    || a.getStatus() == AttendanceStatus.PENDING_REMOTE_CHECKOUT
                     || a.getStatus() == AttendanceStatus.REJECTED
                     || a.getStatus() == AttendanceStatus.FORGOT_CHECKOUT) {
                 throw invalid("Chấm công tăng ca chưa xử lý xong của nhân viên #" + userId + " ngày " + date);
@@ -422,7 +423,9 @@ public class DailyTimesheetSnapshotService {
         if (a.getStatus() == AttendanceStatus.APPROVED_LEAVE) {
             throw invalid("Có trạng thái nghỉ phép nhưng không có đơn đã duyệt ngày " + date);
         }
-        if (a.getStatus() == AttendanceStatus.PENDING_REMOTE || a.getStatus() == AttendanceStatus.REJECTED
+        if (a.getStatus() == AttendanceStatus.PENDING_REMOTE
+                || a.getStatus() == AttendanceStatus.PENDING_REMOTE_CHECKOUT
+                || a.getStatus() == AttendanceStatus.REJECTED
                 || a.getStatus() == AttendanceStatus.FORGOT_CHECKOUT) {
             throw invalid("Chấm công chưa xử lý xong của nhân viên #" + userId + " ngày " + date);
         }

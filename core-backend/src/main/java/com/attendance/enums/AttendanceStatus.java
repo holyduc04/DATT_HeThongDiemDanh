@@ -18,6 +18,7 @@ public enum AttendanceStatus {
     APPROVED_LEAVE("CÓ PHÉP"),
     REMOTE("LÀM TỪ XA"),
     PENDING_REMOTE("CHỜ DUYỆT TỪ XA"),
+    PENDING_REMOTE_CHECKOUT("CHỜ DUYỆT RA CA TỪ XA"),
     OUT_TIME("NGOÀI GIỜ"),
     REJECTED("TỪ CHỐI");
 
@@ -75,11 +76,14 @@ public enum AttendanceStatus {
         if (upper.contains("CÓ PHÉP") || upper.contains("CO PHEP") || upper.contains("APPROVED_LEAVE") || upper.contains("APPROVED")) {
             return APPROVED_LEAVE;
         }
-        if (upper.contains("LÀM TỪ XA") || upper.contains("LAM TU XA") || upper.contains("REMOTE")) {
-            return REMOTE;
+        if (upper.contains("PENDING_REMOTE_CHECKOUT") || upper.contains("CHỜ DUYỆT RA CA TỪ XA") || upper.contains("CHO DUYET RA CA TU XA")) {
+            return PENDING_REMOTE_CHECKOUT;
         }
         if (upper.contains("CHỜ DUYỆT TỪ XA") || upper.contains("CHO DUYET TU XA") || upper.contains("PENDING_REMOTE")) {
             return PENDING_REMOTE;
+        }
+        if (upper.contains("LÀM TỪ XA") || upper.contains("LAM TU XA") || upper.contains("REMOTE")) {
+            return REMOTE;
         }
         if (upper.contains("OUT_TIME") || upper.contains("NGOÀI GIỜ") || upper.contains("NGOAI GIO")) {
             return OUT_TIME;

@@ -32,7 +32,8 @@ public class AttendanceStateFactory {
         Date today = new Date(System.currentTimeMillis());
 
         // 1. Kiểm tra xem có ca làm nào đang mở check-in chưa check-out không (kể cả ca đêm bắt đầu từ hôm trước)
-        Optional<Attendance> activeOpt = attendanceRepository.findActiveCheckInForCheckOut(user.getId());
+        Optional<Attendance> activeOpt = attendanceRepository.findActiveCheckInForCheckOut(user.getId())
+                .or(() -> attendanceRepository.findPendingRemoteCheckInForCheckOut(user.getId()));
         Attendance attendance = activeOpt.orElse(null);
         AttendanceState state;
         if (attendance != null) {
@@ -55,7 +56,8 @@ public class AttendanceStateFactory {
                         .forEach(eligibleShiftIds::add);
             }
             Attendance pending = records.stream()
-                    .filter(record -> record.getStatus() == AttendanceStatus.PENDING_REMOTE)
+                    .filter(record -> record.getStatus() == AttendanceStatus.PENDING_REMOTE
+                            || record.getStatus() == AttendanceStatus.PENDING_REMOTE_CHECKOUT)
                     .findFirst().orElse(null);
             if (eligibleShiftIds.stream().anyMatch(shiftId -> records.stream()
                     .noneMatch(record -> record.getShift() != null
@@ -89,8 +91,16 @@ public class AttendanceStateFactory {
 
         AttendanceStatus status = attendance.getStatus();
 
-        // 1. Nếu đang chờ duyệt từ xa
+        // 1. Nếu đang chờ duyệt check-out từ xa (đã check-in VP, gửi ra ca từ xa)
+        if (status == AttendanceStatus.PENDING_REMOTE_CHECKOUT) {
+            return new RemoteCheckoutPendingState();
+        }
+
+        // 2. Nếu đang chờ duyệt từ xa (vào ca từ xa)
         if (status == AttendanceStatus.PENDING_REMOTE) {
+            if (attendance.getCheckOutTime() != null) {
+                return new RemotePendingCompletedState();
+            }
             return new RemotePendingState();
         }
 

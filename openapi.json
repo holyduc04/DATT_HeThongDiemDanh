@@ -22,7 +22,7 @@
   } ],
   "tags" : [ {
     "name" : "Working Day Overrides",
-    "description" : "Quản lý lịch đi làm bù Thứ 7 và ngày nghỉ hoán đổi trong module Lịch làm việc"
+    "description" : "Quản lý ngoại lệ lịch làm việc (làm bù, nghỉ hoán đổi, ngừng việc, điều chỉnh khung giờ, miễn GPS) theo phạm vi"
   }, {
     "name" : "Policy Chatbot",
     "description" : "Trợ lý AI hỏi đáp quy chế, thời gian làm việc và chính sách nội bộ"
@@ -36,6 +36,9 @@
     "name" : "System Monitoring",
     "description" : "APIs giám sát sức khỏe, tài nguyên và lưu lượng hệ thống dành cho Quản trị viên"
   }, {
+    "name" : "Chatbot Support Handoff",
+    "description" : "Điều phối yêu cầu hỗ trợ trung gian của Chatbot"
+  }, {
     "name" : "Digital Signature & Bank Disbursement",
     "description" : "Quản lý Chữ ký số PKI RSA-2048 & Lệnh chi lương Ngân hàng"
   }, {
@@ -47,9 +50,6 @@
   }, {
     "name" : "Policy Catalog",
     "description" : "Danh mục chính sách công khai và giới hạn theo quyền"
-  }, {
-    "name" : "Leave Type Management",
-    "description" : "APIs quản lý danh mục chính sách & loại nghỉ phép"
   }, {
     "name" : "Branch Management",
     "description" : "APIs quản lý danh mục chi nhánh & kiểm soát vị trí đa cơ sở"
@@ -64,6 +64,70 @@
     "description" : "APIs quản lý danh mục chức danh & vị trí công việc doanh nghiệp"
   } ],
   "paths" : {
+    "/api/v1/working-day-overrides/{id}" : {
+      "put" : {
+        "tags" : [ "Working Day Overrides" ],
+        "summary" : "Cập nhật ngoại lệ lịch làm việc theo ID",
+        "operationId" : "update",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UpsertRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseWorkingDayOverrideResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete" : {
+        "tags" : [ "Working Day Overrides" ],
+        "summary" : "Xóa ngoại lệ lịch làm việc (chặn nếu thuộc kỳ công đã khóa hoặc ngoài phạm vi quyền)",
+        "operationId" : "delete",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/v1/chatbot/actions/{jobId}/cancel" : {
       "put" : {
         "tags" : [ "Chatbot Action Execution" ],
@@ -131,6 +195,45 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseChatbotActionJob"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-configs/{key}" : {
+      "put" : {
+        "tags" : [ "system-config-controller" ],
+        "operationId" : "update_1",
+        "parameters" : [ {
+          "name" : "key",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object",
+                "additionalProperties" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseSystemConfig"
                 }
               }
             }
@@ -555,7 +658,7 @@
       "put" : {
         "tags" : [ "Policy Catalog" ],
         "summary" : "Cập nhật chính sách",
-        "operationId" : "update",
+        "operationId" : "update_2",
         "parameters" : [ {
           "name" : "id",
           "in" : "path",
@@ -1033,96 +1136,6 @@
         }
       }
     },
-    "/api/v1/leave-types/{id}" : {
-      "get" : {
-        "tags" : [ "Leave Type Management" ],
-        "summary" : "Lấy chi tiết loại nghỉ phép theo ID",
-        "operationId" : "getLeaveTypeById",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put" : {
-        "tags" : [ "Leave Type Management" ],
-        "summary" : "Cập nhật loại nghỉ phép (Chỉ ADMIN)",
-        "operationId" : "updateLeaveType",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/Request"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete" : {
-        "tags" : [ "Leave Type Management" ],
-        "summary" : "Xóa loại nghỉ phép (Chỉ ADMIN)",
-        "operationId" : "deleteLeaveType",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/job-titles/{id}" : {
       "get" : {
         "tags" : [ "Job Title Management" ],
@@ -1530,7 +1543,7 @@
     "/api/v1/working-day-overrides" : {
       "get" : {
         "tags" : [ "Working Day Overrides" ],
-        "summary" : "Danh sách ngày đi làm bù Thứ 7 / nghỉ hoán đổi",
+        "summary" : "Danh sách ngoại lệ lịch làm việc trong phạm vi được xem",
         "operationId" : "list",
         "responses" : {
           "200" : {
@@ -1547,7 +1560,7 @@
       },
       "post" : {
         "tags" : [ "Working Day Overrides" ],
-        "summary" : "Thêm hoặc cập nhật ngày làm bù Thứ 7 / nghỉ hoán đổi",
+        "summary" : "Thêm hoặc cập nhật ngoại lệ lịch làm việc (hỗ trợ đầy đủ quy tắc tổ hợp V121)",
         "operationId" : "upsert",
         "requestBody" : {
           "content" : {
@@ -1652,7 +1665,7 @@
     "/api/v1/chatbot/actions/execute" : {
       "post" : {
         "tags" : [ "Chatbot Action Execution" ],
-        "summary" : "Tiếp nhận tác vụ từ Chatbot và đẩy vào hàng đợi Job nền",
+        "summary" : "Tiếp nhận tác vụ từ Chatbot và thực thi qua API gốc (Meta-Tool) hoặc Job nền",
         "operationId" : "executeAction",
         "requestBody" : {
           "content" : {
@@ -1681,7 +1694,7 @@
     "/api/v1/v1/chatbot/actions/execute" : {
       "post" : {
         "tags" : [ "Chatbot Action Execution" ],
-        "summary" : "Tiếp nhận tác vụ từ Chatbot và đẩy vào hàng đợi Job nền",
+        "summary" : "Tiếp nhận tác vụ từ Chatbot và thực thi qua API gốc (Meta-Tool) hoặc Job nền",
         "operationId" : "executeAction_1",
         "requestBody" : {
           "content" : {
@@ -2847,10 +2860,39 @@
         }
       }
     },
+    "/api/v1/policies/preview-schedule-sync" : {
+      "post" : {
+        "tags" : [ "Policy Catalog" ],
+        "summary" : "Xem trước tác động đồng bộ lịch làm việc, ca mặc định và phép năm trước khi lưu thông báo",
+        "operationId" : "previewScheduleSync",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ScheduleSyncPreviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseScheduleSyncSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/policies/extract-parameters" : {
       "post" : {
         "tags" : [ "Policy Catalog" ],
-        "summary" : "Phân tích nội dung văn bản để tự động trích xuất các tham số vận hành",
+        "summary" : "Phân tích nội dung văn bản để tự động trích xuất các tham số vận hành và lịch đề xuất",
         "operationId" : "extractParameters",
         "requestBody" : {
           "content" : {
@@ -3709,8 +3751,8 @@
     "/api/v1/leaves/submit" : {
       "post" : {
         "tags" : [ "leave-controller" ],
-        "summary" : "Gửi đơn xin nghỉ hoặc đăng ký tăng ca",
-        "description" : "Đơn tăng ca dùng requestKind=OVERTIME, reason là lý do tự nhập. startDate là ngày thực hiện làm thêm; endDate là ngày lịch của otEndAt. otShiftId là ca làm thêm trong danh mục không trùng và không chồng giờ với ca chính đã phân. Nếu bỏ trống otStartAt/otEndAt, hệ thống tự lấy trọn khung giờ của otShiftId (có thể qua nửa đêm và kết thúc chậm nhất ngày kế tiếp, tối đa 12 giờ).",
+        "summary" : "Gửi đơn xin nghỉ hoặc đăng ký tăng ca (tương thích ngược)",
+        "description" : "Endpoint dùng chung giữ tương thích ngược cho giao diện cũ; ưu tiên dùng /submit-leave hoặc /submit-overtime.",
         "operationId" : "submitLeaveRequest",
         "parameters" : [ {
           "name" : "userId",
@@ -3739,7 +3781,7 @@
         }, {
           "name" : "endDate",
           "in" : "query",
-          "description" : "Ngày kết thúc nghỉ; với OT mặc định theo ngày kết thúc của ca làm thêm (YYYY-MM-DD)",
+          "description" : "Ngày kết thúc nghỉ (bắt buộc với LEAVE); với OT mặc định theo ngày kết thúc của ca làm thêm (YYYY-MM-DD)",
           "required" : false,
           "schema" : {
             "type" : "string"
@@ -3786,14 +3828,6 @@
             "format" : "int64"
           }
         }, {
-          "name" : "leaveTypeId",
-          "in" : "query",
-          "required" : false,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        }, {
           "name" : "acceptUnpaidExcess",
           "in" : "query",
           "required" : false,
@@ -3803,6 +3837,161 @@
         }, {
           "name" : "acceptUnpaidLeave",
           "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "type" : "object",
+                "properties" : {
+                  "file" : {
+                    "type" : "string",
+                    "format" : "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseLeaveRequestDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leaves/submit-overtime" : {
+      "post" : {
+        "tags" : [ "leave-controller" ],
+        "summary" : "Gửi đơn đăng ký làm thêm giờ (OT)",
+        "description" : "Endpoint tường minh dành riêng cho đơn đăng ký làm thêm giờ (OVERTIME). Nếu bỏ trống otStartAt/otEndAt, hệ thống tự lấy trọn khung giờ của otShiftId.",
+        "operationId" : "submitOvertimeOnly",
+        "parameters" : [ {
+          "name" : "startDate",
+          "in" : "query",
+          "description" : "Ngày thực hiện làm thêm (YYYY-MM-DD)",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "otShiftId",
+          "in" : "query",
+          "description" : "ID ca làm thêm trong danh mục không trùng ca chính",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "name" : "reason",
+          "in" : "query",
+          "description" : "Lý do làm thêm giờ do nhân viên cung cấp",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "endDate",
+          "in" : "query",
+          "description" : "Ngày kết thúc OT (YYYY-MM-DD), tùy chọn — mặc định theo ca làm thêm",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "otStartAt",
+          "in" : "query",
+          "description" : "Thời điểm bắt đầu OT thực tế (tùy chọn)",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }, {
+          "name" : "otEndAt",
+          "in" : "query",
+          "description" : "Thời điểm kết thúc OT thực tế (tùy chọn)",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "type" : "object",
+                "properties" : {
+                  "file" : {
+                    "type" : "string",
+                    "format" : "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseLeaveRequestDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leaves/submit-leave" : {
+      "post" : {
+        "tags" : [ "leave-controller" ],
+        "summary" : "Gửi đơn xin nghỉ phép",
+        "description" : "Endpoint tường minh dành riêng cho đơn xin nghỉ phép (1 loại đơn duy nhất: ưu tiên trừ quỹ phép năm, phần vượt quỹ tính nghỉ không hưởng lương khi nhân viên xác nhận acceptUnpaidExcess=true).",
+        "operationId" : "submitLeaveOnly",
+        "parameters" : [ {
+          "name" : "startDate",
+          "in" : "query",
+          "description" : "Ngày bắt đầu nghỉ (YYYY-MM-DD)",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "endDate",
+          "in" : "query",
+          "description" : "Ngày kết thúc nghỉ (YYYY-MM-DD), bắt buộc",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "reason",
+          "in" : "query",
+          "description" : "Lý do xin nghỉ do nhân viên cung cấp",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "acceptUnpaidExcess",
+          "in" : "query",
+          "description" : "Truyền true khi quỹ phép năm không đủ và nhân viên đã xác nhận đồng ý tính phần vượt quỹ sang nghỉ không hưởng lương",
           "required" : false,
           "schema" : {
             "type" : "boolean"
@@ -3901,61 +4090,6 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseMapStringObject"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/leave-types" : {
-      "get" : {
-        "tags" : [ "Leave Type Management" ],
-        "summary" : "Lấy danh sách các loại nghỉ phép (hỗ trợ lọc activeOnly)",
-        "operationId" : "getLeaveTypes",
-        "parameters" : [ {
-          "name" : "activeOnly",
-          "in" : "query",
-          "required" : false,
-          "schema" : {
-            "type" : "boolean",
-            "default" : false
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseListResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post" : {
-        "tags" : [ "Leave Type Management" ],
-        "summary" : "Thêm mới loại nghỉ phép (Chỉ ADMIN)",
-        "operationId" : "createLeaveType",
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/Request"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseResponse"
                 }
               }
             }
@@ -4808,6 +4942,145 @@
         }
       }
     },
+    "/api/v1/chatbot/handoffs/{id}/resolve" : {
+      "post" : {
+        "tags" : [ "Chatbot Support Handoff" ],
+        "summary" : "Đánh dấu đã tự cập nhật thủ công trên trang quản trị",
+        "operationId" : "markResolved",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/HandoffActionNoteRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseChatbotHandoffDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chatbot/handoffs/{id}/reject" : {
+      "post" : {
+        "tags" : [ "Chatbot Support Handoff" ],
+        "summary" : "Từ chối hoặc yêu cầu nhân viên bổ sung chứng từ",
+        "operationId" : "reject_1",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/HandoffActionNoteRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseChatbotHandoffDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chatbot/handoffs/{id}/apply" : {
+      "post" : {
+        "tags" : [ "Chatbot Support Handoff" ],
+        "summary" : "Xác nhận để Chatbot tự động cập nhật trường hồ sơ an toàn và đóng yêu cầu",
+        "operationId" : "applyAutoUpdate",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/HandoffActionNoteRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseChatbotHandoffDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chatbot/handoffs/{id}/ack" : {
+      "post" : {
+        "tags" : [ "Chatbot Support Handoff" ],
+        "summary" : "Đánh dấu người gửi đã xem kết quả xử lý yêu cầu hỗ trợ",
+        "operationId" : "acknowledgeUpdate",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseChatbotHandoffDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/chatbot/chat" : {
       "post" : {
         "tags" : [ "Policy Chatbot" ],
@@ -5016,6 +5289,33 @@
         }
       }
     },
+    "/api/v1/attendance/remote-check-out" : {
+      "post" : {
+        "tags" : [ "remote-check-in-controller" ],
+        "operationId" : "remoteCheckOut",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RemoteCheckInRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseRemoteAttendanceResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/attendance/remote-check-in" : {
       "post" : {
         "tags" : [ "remote-check-in-controller" ],
@@ -5037,6 +5337,24 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ApiResponseRemoteAttendanceResponseDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/attendance/presign-frames" : {
+      "post" : {
+        "tags" : [ "check-in-controller" ],
+        "operationId" : "presignVerificationFrames",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMapStringObject"
                 }
               }
             }
@@ -5658,6 +5976,32 @@
         }
       }
     },
+    "/api/v1/system-configs" : {
+      "get" : {
+        "tags" : [ "system-config-controller" ],
+        "operationId" : "getAll",
+        "parameters" : [ {
+          "name" : "group",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListSystemConfig"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/all" : {
       "get" : {
         "tags" : [ "shift-controller" ],
@@ -5911,6 +6255,23 @@
       "get" : {
         "tags" : [ "report-controller" ],
         "operationId" : "getPersonalHistory",
+        "parameters" : [ {
+          "name" : "month",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }, {
+          "name" : "year",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        } ],
         "responses" : {
           "200" : {
             "description" : "OK",
@@ -6689,14 +7050,6 @@
             "type" : "string",
             "format" : "date"
           }
-        }, {
-          "name" : "leaveTypeId",
-          "in" : "query",
-          "required" : false,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
         } ],
         "responses" : {
           "200" : {
@@ -7218,6 +7571,72 @@
         }
       }
     },
+    "/api/v1/chatbot/handoffs/updates" : {
+      "get" : {
+        "tags" : [ "Chatbot Support Handoff" ],
+        "summary" : "Lấy các kết quả xử lý yêu cầu hỗ trợ chưa được người gửi xác nhận đã xem (catch-up khi offline)",
+        "operationId" : "getUnseenUpdates",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListChatbotHandoffDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chatbot/handoffs/sent" : {
+      "get" : {
+        "tags" : [ "Chatbot Support Handoff" ],
+        "summary" : "Lấy danh sách yêu cầu hỗ trợ người dùng hiện tại đã gửi qua Chatbot",
+        "operationId" : "getSent",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListChatbotHandoffDTO"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chatbot/handoffs/inbox" : {
+      "get" : {
+        "tags" : [ "Chatbot Support Handoff" ],
+        "summary" : "Lấy danh sách yêu cầu hỗ trợ Chatbot chuyển tới người dùng hiện tại",
+        "operationId" : "getInbox",
+        "parameters" : [ {
+          "name" : "status",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "PENDING"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/chatbot/conversations/{conversationId}/turns" : {
       "get" : {
         "tags" : [ "Policy Chatbot" ],
@@ -7509,34 +7928,6 @@
         }
       }
     },
-    "/api/v1/working-day-overrides/{id}" : {
-      "delete" : {
-        "tags" : [ "Working Day Overrides" ],
-        "summary" : "Xóa ngày điều chỉnh lịch làm việc",
-        "operationId" : "delete",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/shifts/delete/{id}" : {
       "delete" : {
         "tags" : [ "shift-controller" ],
@@ -7567,6 +7958,198 @@
   },
   "components" : {
     "schemas" : {
+      "LocalTime" : {
+        "type" : "object",
+        "properties" : {
+          "hour" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "minute" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "second" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "nano" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "UpsertRequest" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "workDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "endDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "isWorkingDay" : {
+            "type" : "boolean"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "branchId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "departmentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "shiftId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "overrideStartTime" : {
+            "$ref" : "#/components/schemas/LocalTime"
+          },
+          "overrideEndTime" : {
+            "$ref" : "#/components/schemas/LocalTime"
+          },
+          "countsInNominalWorkdays" : {
+            "type" : "boolean"
+          },
+          "excusePayRate" : {
+            "type" : "number"
+          },
+          "exemptAnnualLeave" : {
+            "type" : "boolean"
+          },
+          "otDayType" : {
+            "type" : "string"
+          },
+          "waiveLate" : {
+            "type" : "boolean"
+          },
+          "waiveEarlyLeave" : {
+            "type" : "boolean"
+          },
+          "allowRemoteWithoutGps" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "ApiResponseWorkingDayOverrideResponse" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/WorkingDayOverrideResponse"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "WorkingDayOverrideResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "workDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "isWorkingDay" : {
+            "type" : "boolean"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "sourcePolicyId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "endDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "branchId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "departmentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "shiftId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "overrideStartTime" : {
+            "$ref" : "#/components/schemas/LocalTime"
+          },
+          "overrideEndTime" : {
+            "$ref" : "#/components/schemas/LocalTime"
+          },
+          "countsInNominalWorkdays" : {
+            "type" : "boolean"
+          },
+          "excusePayRate" : {
+            "type" : "number"
+          },
+          "exemptAnnualLeave" : {
+            "type" : "boolean"
+          },
+          "otDayType" : {
+            "type" : "string"
+          },
+          "waiveLate" : {
+            "type" : "boolean"
+          },
+          "waiveEarlyLeave" : {
+            "type" : "boolean"
+          },
+          "allowRemoteWithoutGps" : {
+            "type" : "boolean"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
       "RequestCancellationReason" : {
         "type" : "object",
         "properties" : {
@@ -7666,26 +8249,79 @@
         },
         "description" : "Dữ liệu trả về (payload)"
       },
-      "LocalTime" : {
+      "ApiResponseSystemConfig" : {
         "type" : "object",
         "properties" : {
-          "hour" : {
-            "type" : "integer",
-            "format" : "int32"
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
           },
-          "minute" : {
-            "type" : "integer",
-            "format" : "int32"
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
           },
-          "second" : {
-            "type" : "integer",
-            "format" : "int32"
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
           },
-          "nano" : {
-            "type" : "integer",
-            "format" : "int32"
+          "data" : {
+            "$ref" : "#/components/schemas/SystemConfig"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
           }
-        }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "SystemConfig" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "configGroup" : {
+            "type" : "string"
+          },
+          "configKey" : {
+            "type" : "string"
+          },
+          "configName" : {
+            "type" : "string"
+          },
+          "configValue" : {
+            "type" : "string"
+          },
+          "dataType" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "updatedBy" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "updatedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
       },
       "ShiftDefinitionRequest" : {
         "required" : [ "endTime", "shiftName", "startTime" ],
@@ -8520,6 +9156,9 @@
           },
           "payMultiplier" : {
             "type" : "number"
+          },
+          "sourceSnippet" : {
+            "type" : "string"
           }
         }
       },
@@ -8716,10 +9355,59 @@
             "type" : "string",
             "format" : "date"
           },
+          "endDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
           "isWorkingDay" : {
             "type" : "boolean"
           },
           "reason" : {
+            "type" : "string"
+          },
+          "sourceSnippet" : {
+            "type" : "string"
+          },
+          "branchId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "departmentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "shiftId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "overrideStartTime" : {
+            "$ref" : "#/components/schemas/LocalTime"
+          },
+          "overrideEndTime" : {
+            "$ref" : "#/components/schemas/LocalTime"
+          },
+          "countsInNominalWorkdays" : {
+            "type" : "boolean"
+          },
+          "excusePayRate" : {
+            "type" : "number"
+          },
+          "exemptAnnualLeave" : {
+            "type" : "boolean"
+          },
+          "otDayType" : {
+            "type" : "string"
+          },
+          "waiveLate" : {
+            "type" : "boolean"
+          },
+          "waiveEarlyLeave" : {
+            "type" : "boolean"
+          },
+          "allowRemoteWithoutGps" : {
+            "type" : "boolean"
+          },
+          "scopeWarning" : {
             "type" : "string"
           }
         }
@@ -8858,9 +9546,65 @@
             "items" : {
               "$ref" : "#/components/schemas/OvertimeRatePolicyItem"
             }
+          },
+          "syncSummary" : {
+            "$ref" : "#/components/schemas/ScheduleSyncSummary"
           }
         },
         "description" : "Dữ liệu trả về (payload)"
+      },
+      "ScheduleSyncSummary" : {
+        "type" : "object",
+        "properties" : {
+          "eligibleForCompanySync" : {
+            "type" : "boolean"
+          },
+          "holidayRangesSynced" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "holidayDaysCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "compensatoryOffCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "compensatoryWorkdayCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "autoShiftsRemoved" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "autoShiftsCreated" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "manualShiftConflicts" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "leaveDaysExempted" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "lockedPeriodDates" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "date"
+            }
+          },
+          "warnings" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
       },
       "UpdateRequest" : {
         "required" : [ "configKey", "configValue" ],
@@ -8981,10 +9725,6 @@
           },
           "basis" : {
             "type" : "string"
-          },
-          "leaveTypeId" : {
-            "type" : "integer",
-            "format" : "int64"
           }
         }
       },
@@ -9116,16 +9856,6 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "leaveTypeId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "leaveTypeCode" : {
-            "type" : "string"
-          },
-          "leaveTypeName" : {
-            "type" : "string"
-          },
           "isPaid" : {
             "type" : "boolean"
           },
@@ -9133,9 +9863,6 @@
             "type" : "number"
           },
           "deductAnnualLeave" : {
-            "type" : "boolean"
-          },
-          "requiresAttachment" : {
             "type" : "boolean"
           },
           "approvalTiers" : {
@@ -9617,6 +10344,9 @@
           "availableDays" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "periodInitialized" : {
+            "type" : "boolean"
           }
         },
         "description" : "Dữ liệu trả về (payload)"
@@ -9922,7 +10652,7 @@
           },
           "status" : {
             "type" : "string",
-            "enum" : [ "PENDING", "APPROVED", "REJECTED", "CANCELLED" ]
+            "enum" : [ "PENDING", "APPROVED", "REJECTED", "CANCELLED", "EXPIRED" ]
           },
           "approver" : {
             "$ref" : "#/components/schemas/CorrectionUserSummary"
@@ -10458,87 +11188,6 @@
             "format" : "int64"
           }
         }
-      },
-      "UpsertRequest" : {
-        "type" : "object",
-        "properties" : {
-          "workDate" : {
-            "type" : "string",
-            "format" : "date"
-          },
-          "isWorkingDay" : {
-            "type" : "boolean"
-          },
-          "reason" : {
-            "type" : "string"
-          }
-        }
-      },
-      "ApiResponseWorkingDayOverrideResponse" : {
-        "type" : "object",
-        "properties" : {
-          "success" : {
-            "type" : "boolean",
-            "description" : "Trạng thái thành công của yêu cầu",
-            "example" : true
-          },
-          "code" : {
-            "type" : "string",
-            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
-            "example" : "SUCCESS"
-          },
-          "message" : {
-            "type" : "string",
-            "description" : "Thông báo mô tả kết quả hoặc lỗi",
-            "example" : "Thao tác thành công"
-          },
-          "data" : {
-            "$ref" : "#/components/schemas/WorkingDayOverrideResponse"
-          },
-          "errors" : {
-            "type" : "object",
-            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
-          },
-          "timestamp" : {
-            "type" : "string",
-            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
-            "format" : "date-time",
-            "example" : "2026-09-15T14:15:30.123Z"
-          }
-        },
-        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
-      },
-      "WorkingDayOverrideResponse" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "workDate" : {
-            "type" : "string",
-            "format" : "date"
-          },
-          "isWorkingDay" : {
-            "type" : "boolean"
-          },
-          "reason" : {
-            "type" : "string"
-          },
-          "sourcePolicyId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "createdAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "updatedAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          }
-        },
-        "description" : "Dữ liệu trả về (payload)"
       },
       "PeerConsentRequest" : {
         "type" : "object",
@@ -11529,9 +12178,87 @@
             "items" : {
               "$ref" : "#/components/schemas/OvertimeRatePolicyItem"
             }
+          },
+          "aiExtracted" : {
+            "type" : "boolean"
+          },
+          "warnings" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
           }
         },
         "description" : "Dữ liệu trả về (payload)"
+      },
+      "ScheduleSyncPreviewRequest" : {
+        "type" : "object",
+        "properties" : {
+          "policyId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "visibility" : {
+            "type" : "string",
+            "enum" : [ "PUBLIC", "PRIVATE" ]
+          },
+          "departmentId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "syncHolidays" : {
+            "type" : "boolean"
+          },
+          "holidays" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/HolidayItem"
+            }
+          },
+          "syncWorkingDayOverrides" : {
+            "type" : "boolean"
+          },
+          "workingDayOverrides" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/WorkingDayOverrideItem"
+            }
+          }
+        }
+      },
+      "ApiResponseScheduleSyncSummary" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ScheduleSyncSummary"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
       },
       "ExtractParametersRequest" : {
         "required" : [ "text" ],
@@ -11539,6 +12266,13 @@
         "properties" : {
           "text" : {
             "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "effectiveFrom" : {
+            "type" : "string",
+            "format" : "date"
           }
         }
       },
@@ -11636,6 +12370,15 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/OvertimeRatePolicyItem"
+            }
+          },
+          "aiExtracted" : {
+            "type" : "boolean"
+          },
+          "warnings" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
             }
           }
         },
@@ -13343,6 +14086,139 @@
         },
         "description" : "Dữ liệu trả về (payload)"
       },
+      "HandoffActionNoteRequest" : {
+        "type" : "object",
+        "properties" : {
+          "note" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseChatbotHandoffDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/ChatbotHandoffDTO"
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
+      "ChatbotHandoffDTO" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "requesterId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "requesterName" : {
+            "type" : "string"
+          },
+          "requesterEmail" : {
+            "type" : "string"
+          },
+          "requesterDepartment" : {
+            "type" : "string"
+          },
+          "requesterBranch" : {
+            "type" : "string"
+          },
+          "assigneeId" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "assigneeName" : {
+            "type" : "string"
+          },
+          "assigneeEmail" : {
+            "type" : "string"
+          },
+          "assigneeJobTitle" : {
+            "type" : "string"
+          },
+          "domainCode" : {
+            "type" : "string"
+          },
+          "domainLabel" : {
+            "type" : "string"
+          },
+          "targetField" : {
+            "type" : "string"
+          },
+          "targetFieldLabel" : {
+            "type" : "string"
+          },
+          "currentValue" : {
+            "type" : "string"
+          },
+          "proposedValue" : {
+            "type" : "string"
+          },
+          "summary" : {
+            "type" : "string"
+          },
+          "autoUpdatable" : {
+            "type" : "boolean"
+          },
+          "managementRoute" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "statusLabel" : {
+            "type" : "string"
+          },
+          "resolutionNote" : {
+            "type" : "string"
+          },
+          "readAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "resolvedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "requesterSeenAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "description" : "Dữ liệu trả về (payload)"
+      },
       "ChatRequest" : {
         "required" : [ "message" ],
         "type" : "object",
@@ -13572,7 +14448,7 @@
           },
           "status" : {
             "type" : "string",
-            "enum" : [ "ON_TIME", "LATE", "EARLY_LEAVE", "LATE_AND_EARLY_LEAVE", "HALF_DAY", "FORGOT_CHECKOUT", "ABSENT", "APPROVED_LEAVE", "REMOTE", "PENDING_REMOTE", "OUT_TIME", "REJECTED" ]
+            "enum" : [ "ON_TIME", "LATE", "EARLY_LEAVE", "LATE_AND_EARLY_LEAVE", "HALF_DAY", "FORGOT_CHECKOUT", "ABSENT", "APPROVED_LEAVE", "REMOTE", "PENDING_REMOTE", "PENDING_REMOTE_CHECKOUT", "OUT_TIME", "REJECTED" ]
           },
           "note" : {
             "type" : "string"
@@ -14401,6 +15277,44 @@
         },
         "description" : "Thông tin tình trạng sức khỏe của toàn bộ hệ thống (System Health)"
       },
+      "ApiResponseListSystemConfig" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/SystemConfig"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
       "ApiResponseListShiftCatalogItem" : {
         "type" : "object",
         "properties" : {
@@ -14668,6 +15582,12 @@
             "format" : "int64"
           },
           "departmentName" : {
+            "type" : "string"
+          },
+          "department" : {
+            "type" : "string"
+          },
+          "employmentStatus" : {
             "type" : "string"
           }
         },
@@ -15940,23 +16860,6 @@
           "socialInsuranceDays" : {
             "type" : "integer",
             "format" : "int64"
-          },
-          "maxDaysAllowed" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "exceedsMaxDays" : {
-            "type" : "boolean"
-          },
-          "leaveTypeId" : {
-            "type" : "integer",
-            "format" : "int64"
-          },
-          "leaveTypeCode" : {
-            "type" : "string"
-          },
-          "leaveTypeName" : {
-            "type" : "string"
           }
         },
         "description" : "Dữ liệu trả về (payload)"
@@ -17114,6 +18017,44 @@
         },
         "description" : "Dữ liệu trả về (payload)"
       },
+      "ApiResponseListChatbotHandoffDTO" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean",
+            "description" : "Trạng thái thành công của yêu cầu",
+            "example" : true
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "Mã kết quả hoặc mã lỗi chuẩn hóa",
+            "example" : "SUCCESS"
+          },
+          "message" : {
+            "type" : "string",
+            "description" : "Thông báo mô tả kết quả hoặc lỗi",
+            "example" : "Thao tác thành công"
+          },
+          "data" : {
+            "type" : "array",
+            "description" : "Dữ liệu trả về (payload)",
+            "items" : {
+              "$ref" : "#/components/schemas/ChatbotHandoffDTO"
+            }
+          },
+          "errors" : {
+            "type" : "object",
+            "description" : "Thông tin chi tiết lỗi (ví dụ lỗi validation từng trường)"
+          },
+          "timestamp" : {
+            "type" : "string",
+            "description" : "Thời điểm phản hồi theo chuẩn ISO-8601",
+            "format" : "date-time",
+            "example" : "2026-09-15T14:15:30.123Z"
+          }
+        },
+        "description" : "Cấu trúc phản hồi chuẩn (Base API Response) cho toàn bộ API hệ thống"
+      },
       "ApiResponseListChatTurnItem" : {
         "type" : "object",
         "properties" : {
@@ -17448,13 +18389,16 @@
       "PageUserResponseDTO" : {
         "type" : "object",
         "properties" : {
+          "totalPages" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "totalElements" : {
             "type" : "integer",
             "format" : "int64"
           },
-          "totalPages" : {
-            "type" : "integer",
-            "format" : "int32"
+          "pageable" : {
+            "$ref" : "#/components/schemas/PageableObject"
           },
           "size" : {
             "type" : "integer",
@@ -17479,9 +18423,6 @@
           "first" : {
             "type" : "boolean"
           },
-          "pageable" : {
-            "$ref" : "#/components/schemas/PageableObject"
-          },
           "last" : {
             "type" : "boolean"
           },
@@ -17498,6 +18439,14 @@
       "PageableObject" : {
         "type" : "object",
         "properties" : {
+          "pageNumber" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "offset" : {
             "type" : "integer",
             "format" : "int64"
@@ -17511,16 +18460,8 @@
           "paged" : {
             "type" : "boolean"
           },
-          "pageSize" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
           "unpaged" : {
             "type" : "boolean"
-          },
-          "pageNumber" : {
-            "type" : "integer",
-            "format" : "int32"
           }
         }
       },

@@ -3,7 +3,6 @@ package com.attendance.module.attendance.scheduler;
 import com.attendance.enums.AccountStatus;
 import com.attendance.enums.AttendanceStatus;
 import com.attendance.enums.TimesheetPeriodStatus;
-import com.attendance.enums.UserRole;
 import com.attendance.module.attendance.model.Attendance;
 import com.attendance.module.attendance.model.TimesheetPeriod;
 import com.attendance.module.attendance.repository.AttendanceRepository;
@@ -30,7 +29,6 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * Chốt công cuối ngày (23:00) và phục hồi bù dữ liệu vắng mặt / quên Check-out trên nền
@@ -116,9 +114,7 @@ public class AttendanceScheduler implements RecoveryTask {
         String dateStr = targetDate.format(DATE_FMT);
 
         for (User user : allUsers) {
-            UserRole role = UserRole.fromValue(user.getRole());
-            if (role == UserRole.ADMIN || role == UserRole.EXECUTIVE
-                    || user.getStatus() != AccountStatus.ACTIVE) {
+            if (user.getStatus() != AccountStatus.ACTIVE) {
                 continue;
             }
 
@@ -178,37 +174,40 @@ public class AttendanceScheduler implements RecoveryTask {
         List<Attendance> toClose = new ArrayList<>();
 
         for (User user : allUsers) {
-            Optional<Attendance> activeCheckIn = attendanceRepository.findActiveCheckInForCheckOut(user.getId());
-            if (activeCheckIn.isEmpty()) continue;
+            List<Attendance> activeCheckIns = attendanceRepository.findAllActiveCheckInsForCheckOut(user.getId());
+            if (activeCheckIns == null || activeCheckIns.isEmpty()) continue;
 
-            Attendance active = activeCheckIn.get();
-            if (active.getStatus() == AttendanceStatus.APPROVED_LEAVE || active.getDate() == null) continue;
+            for (Attendance active : activeCheckIns) {
+                if (active.getStatus() == AttendanceStatus.APPROVED_LEAVE || active.getDate() == null) continue;
 
-            LocalDate activeDate = active.getDate().toLocalDate();
-            Shift shift = active.getShift();
-            boolean isOvernight = shift != null && shift.getStartTime() != null && shift.getEndTime() != null
-                    && shift.getEndTime().isBefore(shift.getStartTime());
+                LocalDate activeDate = active.getDate().toLocalDate();
+                if (isTimesheetPeriodLocked(activeDate)) continue;
 
-            if (activeDate.equals(todayLocal)) {
-                if (!includeTodayDayShifts || isOvernight) continue;
-            } else if (activeDate.equals(todayLocal.minusDays(1)) && isOvernight) {
-                LocalDateTime overnightCutoff = LocalDateTime.of(todayLocal, shift.getEndTime()).plusHours(2);
-                if (now.isBefore(overnightCutoff)) continue;
-            } else if (activeDate.isAfter(todayLocal)) {
-                continue;
-            }
+                Shift shift = active.getShift();
+                boolean isOvernight = shift != null && shift.getStartTime() != null && shift.getEndTime() != null
+                        && shift.getEndTime().isBefore(shift.getStartTime());
 
-            active.setStatus(AttendanceStatus.FORGOT_CHECKOUT);
-            active.setNote("Hệ thống tự động chốt ca do nhân viên quên Check-out cuối ca.");
-            toClose.add(active);
+                if (activeDate.equals(todayLocal)) {
+                    if (!includeTodayDayShifts || isOvernight) continue;
+                } else if (activeDate.equals(todayLocal.minusDays(1)) && isOvernight) {
+                    LocalDateTime overnightCutoff = LocalDateTime.of(todayLocal, shift.getEndTime()).plusHours(2);
+                    if (now.isBefore(overnightCutoff)) continue;
+                } else if (activeDate.isAfter(todayLocal)) {
+                    continue;
+                }
 
-            if (emailService != null) {
-                try {
-                    emailService.sendForgotCheckOutEmail(
-                            user.getEmail(), user.getFullName(), activeDate.format(DATE_FMT));
-                } catch (Exception e) {
-                    log.warn("[ATTENDANCE] Đã chốt FORGOT_CHECKOUT nhưng lỗi gửi email cho {}: {}",
-                            user.getFullName(), e.getMessage());
+                active.setStatus(AttendanceStatus.FORGOT_CHECKOUT);
+                active.setNote("Hệ thống tự động chốt ca do nhân viên quên Check-out cuối ca.");
+                toClose.add(active);
+
+                if (includeTodayDayShifts && emailService != null) {
+                    try {
+                        emailService.sendForgotCheckOutEmail(
+                                user.getEmail(), user.getFullName(), activeDate.format(DATE_FMT));
+                    } catch (Exception e) {
+                        log.warn("[ATTENDANCE] Đã chốt FORGOT_CHECKOUT nhưng lỗi gửi email cho {}: {}",
+                                user.getFullName(), e.getMessage());
+                    }
                 }
             }
         }

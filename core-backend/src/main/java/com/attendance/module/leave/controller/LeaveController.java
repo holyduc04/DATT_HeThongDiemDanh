@@ -1117,7 +1117,8 @@ public class LeaveController {
             throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Không có quyền bổ sung chứng từ đơn này");
         }
         if (file == null || file.isEmpty() || leave.getStatus() == ApprovalStatus.REJECTED
-                || leave.getStatus() == ApprovalStatus.CANCELLED) {
+                || leave.getStatus() == ApprovalStatus.CANCELLED
+                || leave.getStatus() == ApprovalStatus.EXPIRED) {
             throw new AppException(ErrorCode.VALIDATION_FAILED, "Không thể bổ sung chứng từ cho hồ sơ này");
         }
         String oldPath = leave.getAttachmentPath();

@@ -1,4 +1,35 @@
 
+2026-12-25 ; Fix - Gỡ ngoại lệ role cứng trong `AttendanceScheduler`, chốt hết ca quên Check-out & tự động `EXPIRED` đơn nghỉ xung đột khi đã chấm công thực tế
+
+#### Mô tả:
+- `AttendanceRepository.java` & `AttendanceScheduler.java`:
+  - Gỡ điều kiện bỏ qua cứng `ROLE_ADMIN` / `ROLE_EXECUTIVE` trong `reconcileAbsenceForDate(...)`: mọi nhân sự `ACTIVE` có phân ca (`user_shift_schedules`) vào ngày làm việc nhưng không chấm công và không có đơn nghỉ đã duyệt đều được ghi nhận `ABSENT`, tránh treo trạng thái `UNRESOLVED` trên bảng công.
+  - Bổ sung `findAllActiveCheckInsForCheckOut(Long userId)` (không `LIMIT 1`) để `sweepOverdueForgotCheckouts(...)` chốt toàn bộ các ca quên Check-out quá hạn của cùng 1 nhân sự trong 1 lần quét, đồng thời tôn trọng kỳ đã khóa (`LOCKED`/`ARCHIVED`) và không gửi spam email khi chạy `recover()`.
+- `RequestExpirationService.java`, `AttendanceService.java`, `RemoteCheckInController.java` & `LeaveController.java`:
+  - Tự động chuyển các đơn `LEAVE` đang `PENDING` sang `EXPIRED` kèm ghi chú hệ thống trong `payload_json.rejectionReason` (*"Đơn hết hiệu lực do nhân viên đã chấm công đi làm ngày ... Không thể duyệt hoặc hủy; công và lương được tính theo dữ liệu chấm công thực tế."*) và `AuditLog` (`AUTO_EXPIRE_ATTENDED_LEAVE`, `"SYSTEM"`) khi toàn bộ các ngày xin nghỉ trong đơn đã có chấm công thực tế (`ON_TIME`/`LATE`/`FORGOT_CHECKOUT`/`REMOTE`...). Không tự hết hạn đơn nhiều ngày mới chấm công 1 phần, hoặc ngày chỉ có `ABSENT`/`PENDING_REMOTE`.
+  - Kích hoạt tức thì ngay tại thời điểm check-in (`AttendanceService.saveCheckInAt` / `reCheckInAt`), khi duyệt check-in từ xa (`RemoteCheckInController.approveRemoteCheckIn`) và trong job định kỳ / `RecoveryTask` (`expireOverdueRequests`).
+  - Khóa bổ sung chứng từ (`POST /api/v1/leaves/{id}/attachment`) cho đơn `EXPIRED` (cùng với khóa duyệt/từ chối/rút đơn/chọn chế độ sẵn có); bảng công và luồng tính lương tự động bỏ qua đơn `EXPIRED` và tính theo công thực tế.
+  - Bổ sung Flyway migration `V124__add_expired_status_to_employee_requests.sql` mở rộng cột `employee_requests.status` thêm giá trị `'EXPIRED'` và thêm `@Transactional` cho `RequestExpirationService.recover()` / `scheduledExpire()`.
+- **Kiểm thử:** bổ sung 6 unit test mới (`AttendanceRuleAndSchedulerTest` 7/7 PASS, `RequestExpirationServiceTest` 10/10 PASS) cùng `RemoteAttendanceWorkflowTest` (18/18 PASS) và `TimesheetDraftServiceTest` (2/2 PASS) — tổng **37/37 PASS (`BUILD SUCCESS`)**.
+
+---
+
+2026-12-25 ; Feat - Mở rộng State Machine Điểm danh Từ xa 7 trạng thái (Check-out từ xa & chốt công sau ca) + Tự động hết hạn (`EXPIRED`) Đổi ca / OT
+
+#### Mô tả:
+- `AttendanceStatus.java`, `AttendanceLifecycleState.java`, `ApprovalStatus.java`: bổ sung `AttendanceStatus.PENDING_REMOTE_CHECKOUT`, `AttendanceLifecycleState.REMOTE_PENDING_COMPLETED` & `REMOTE_CHECKOUT_PENDING`, và `ApprovalStatus.EXPIRED`.
+- `AttendanceState.java`, `InShiftState.java`, `RemotePendingState.java`, `RemoteInShiftState.java`, `RemotePendingCompletedState.java`, `RemoteCheckoutPendingState.java`, `AttendanceStateFactory.java`, `AttendanceRepository.java`, `CheckInController.java`:
+  - Hỗ trợ đầy đủ 7 trạng thái GoF State Pattern, bổ sung guard `canSubmitRemoteCheckOut()` và `attendanceId` trong `/api/v1/attendance/check-status`.
+  - Cho phép nhân viên đang `REMOTE_PENDING` chốt giờ Check-out cuối ca (`REMOTE_PENDING_COMPLETED`) bảo toàn đủ `checkInTime` + `checkOutTime`; cho phép nhân viên đang `IN_SHIFT` (đã check-in VP) gửi Check-out từ xa (`REMOTE_CHECKOUT_PENDING`).
+- `RemoteCheckInController.java` & `RequestWithdrawalService.java`:
+  - Bổ sung `POST /api/v1/attendance/remote-check-out` xử lý cả 3 trạng thái (`REMOTE_IN_SHIFT`, `REMOTE_PENDING`, `IN_SHIFT`) và mở rộng `GET /pending-remote`, `POST /approve-remote/{id}`, `PUT /remote-check-in/{id}/cancel`.
+  - Chốt đúng nghiệp vụ công – lương tại 3 mốc duyệt: duyệt sau ra ca tính đủ `workedMinutes`; từ chối `PENDING_REMOTE` sau ngày/đã ra ca chuyển thẳng `ABSENT` (tránh kẹt khóa công); từ chối hoặc thu hồi `PENDING_REMOTE_CHECKOUT` luôn bảo toàn `checkInTime` buổi sáng (về `ON_TIME`/`LATE` trong ngày hoặc `FORGOT_CHECKOUT` qua ngày).
+- `RequestExpirationService.java`: thêm tác vụ định kỳ & `RecoveryTask` tự chuyển đơn `SHIFT_CHANGE` quá giờ bắt đầu ca và `OVERTIME` quá `otEndAt` từ `PENDING` sang `EXPIRED` có ghi `AuditLog` (`SYSTEM`); không tự hủy `LEAVE`/`ATTENDANCE_CORRECTION`.
+- `TimesheetService.java`, `TimesheetDraftService.java`, `DailyTimesheetSnapshotService.java`: đồng bộ nhận diện `PENDING_REMOTE_CHECKOUT` (chặn khóa công cho đến khi xử lý) và hiển thị nhãn `EXPIRED`.
+- **Kiểm thử:** bổ sung 24 unit test mới (`RemoteAttendanceWorkflowTest` – 18/18 PASS, `RequestExpirationServiceTest` – 6/6 PASS) cùng `AttendanceRuleAndSchedulerTest` (5/5 PASS) và `TimesheetDraftServiceTest` (2/2 PASS) — tổng **31/31 PASS**.
+
+---
+
 2026-12-25 ; Fix - Bổ sung `employmentStatus` và đồng bộ tên phòng ban cho `GET /api/v1/schedules/assignable-users`
 
 #### Mô tả:

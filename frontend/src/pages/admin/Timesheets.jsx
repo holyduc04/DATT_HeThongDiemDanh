@@ -36,15 +36,15 @@ const formatDateTime = (value) => {
 
 const CONFIRM_STATUS_STYLES = {
   CONFIRMED: {
-    pill: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+    pill: 'bg-emerald-50/90 text-emerald-700',
     dot: 'bg-emerald-500',
   },
   PENDING: {
-    pill: 'border-amber-200 bg-amber-50 text-amber-800',
-    dot: 'bg-amber-500',
+    pill: 'bg-amber-50/90 text-amber-700',
+    dot: 'bg-amber-400',
   },
   REJECTED: {
-    pill: 'border-rose-200 bg-rose-50 text-rose-700',
+    pill: 'bg-rose-50/90 text-rose-700',
     dot: 'bg-rose-500',
   },
 };
@@ -58,19 +58,19 @@ const PROXY_CONFIRM_PRESETS = [
 ];
 
 const SHIFT_TYPE_BADGES = {
-  MAIN: 'border-slate-200 bg-slate-100 text-slate-700',
-  OVERTIME: 'border-indigo-200 bg-indigo-50 text-indigo-700',
-  UNMATCHED: 'border-rose-200 bg-rose-50 text-rose-700',
+  MAIN: 'bg-slate-100 text-slate-600',
+  OVERTIME: 'bg-indigo-50 text-indigo-700',
+  UNMATCHED: 'bg-rose-50 text-rose-700',
 };
 
 const SHIFT_STATUS_BADGES = {
-  RECORDED: 'border-emerald-200 bg-emerald-50 text-emerald-700',
-  APPROVED_LEAVE: 'border-sky-200 bg-sky-50 text-sky-700',
-  ABSENT: 'border-rose-200 bg-rose-50 text-rose-700',
-  UNMATCHED: 'border-rose-200 bg-rose-50 text-rose-700',
-  CONFLICT: 'border-rose-200 bg-rose-50 text-rose-700',
-  UNRESOLVED: 'border-amber-200 bg-amber-50 text-amber-800',
-  APPROVED_NOT_RECORDED: 'border-violet-200 bg-violet-50 text-violet-700',
+  RECORDED: 'bg-emerald-50 text-emerald-700',
+  APPROVED_LEAVE: 'bg-sky-50 text-sky-700',
+  ABSENT: 'bg-rose-50 text-rose-700',
+  UNMATCHED: 'bg-rose-50 text-rose-700',
+  CONFLICT: 'bg-rose-50 text-rose-700',
+  UNRESOLVED: 'bg-amber-50 text-amber-700',
+  APPROVED_NOT_RECORDED: 'bg-violet-50 text-violet-700',
 };
 
 const resolveShiftNoteText = (shift, shiftIndex, lineNotes, allShifts) => {
@@ -535,14 +535,14 @@ export const Timesheets = () => {
                 key={pill.key}
                 type="button"
                 onClick={() => setConfirmStatusFilter(pill.key)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-medium transition ${
                   isSelected
                     ? pill.active
                     : 'border-slate-200 bg-white/80 text-slate-600 hover:bg-slate-100'
                 }`}
               >
                 <span>{pill.label}</span>
-                <span className={`rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${
+                <span className={`rounded px-1.5 py-0.5 text-[11px] tabular-nums ${
                   isSelected ? 'bg-black/10' : 'bg-slate-200/70 text-slate-600'
                 }`}>{pill.count}</span>
               </button>;
@@ -578,7 +578,7 @@ export const Timesheets = () => {
             const allBranchConfirmed = branchInfo && branchInfo.total > 0 && branchInfo.confirmed === branchInfo.total;
             const actionTime = formatDateTime(item.confirmedAt || item.updatedAt);
             const canConfirmRow = canConfirm && item.status !== 'CONFIRMED' && period.status !== 'LOCKED';
-            const canRejectRow = canReject && item.status !== 'REJECTED' && period.status !== 'LOCKED';
+            const canRejectRow = canReject && item.status === 'CONFIRMED' && period.status !== 'LOCKED';
             const rowDivider = isLastOfBranch ? 'border-b-2 border-slate-200' : 'border-b border-slate-200/60';
 
             return <tr key={item.id} className="bg-[#fcfdff] transition-colors hover:bg-slate-100/70">
@@ -588,10 +588,10 @@ export const Timesheets = () => {
               >
                 <div className="flex flex-col items-center justify-center gap-1.5">
                   <p className="font-semibold text-slate-800">{item.resolvedBranchName}</p>
-                  {branchInfo && <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium tabular-nums ${
+                  {branchInfo && <span className={`inline-flex rounded-md px-2.5 py-0.5 text-[11px] font-medium tabular-nums ${
                     allBranchConfirmed
-                      ? 'border-emerald-200 bg-emerald-50/90 text-emerald-700'
-                      : 'border-slate-200/90 bg-white/80 text-slate-600'
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-slate-200/70 text-slate-600'
                   }`}>
                     {branchInfo.confirmed}/{branchInfo.total} đã xác nhận
                   </span>}
@@ -599,12 +599,12 @@ export const Timesheets = () => {
               </td>}
               <td className={`px-4 py-3 font-medium text-slate-800 ${rowDivider}`} title={item.resolvedDepartmentName}>
                 <div>{item.resolvedDepartmentName}</div>
-                {!item.managerId && <span className="mt-1 inline-flex rounded-full border border-amber-200 bg-amber-50/90 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+                {!item.managerId && <span className="mt-1 inline-flex rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
                   Khuyết trưởng phòng
                 </span>}
               </td>
               <td className={`whitespace-nowrap px-4 py-3 ${rowDivider}`}>
-                <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${statusStyle.pill}`}>
+                <span className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-0.5 text-xs font-medium ${statusStyle.pill}`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${statusStyle.dot}`} />
                   {getTimesheetConfirmStatusLabel(item.status)}
                 </span>
@@ -617,14 +617,14 @@ export const Timesheets = () => {
               </td>
               <td className={`max-w-56 px-4 py-3 ${rowDivider}`}>
                 {item.status !== 'REJECTED' && item.note ? <Tooltip title={item.note}>
-                  <span className="inline-block max-w-52 truncate rounded-md border border-indigo-200/90 bg-indigo-50/80 px-2 py-0.5 text-xs text-indigo-800">
+                  <span className="inline-block max-w-52 truncate rounded-md bg-indigo-50/80 px-2 py-0.5 text-xs text-indigo-700">
                     {item.note}
                   </span>
                 </Tooltip> : <span className="text-slate-400">—</span>}
               </td>
               <td className={`max-w-56 px-4 py-3 ${rowDivider}`}>
                 {item.status === 'REJECTED' && item.note ? <Tooltip title={item.note}>
-                  <span className="inline-block max-w-52 truncate rounded-md border border-rose-200/90 bg-rose-50/80 px-2 py-0.5 text-xs text-rose-700">
+                  <span className="inline-block max-w-52 truncate rounded-md bg-rose-50/80 px-2 py-0.5 text-xs text-rose-700">
                     {item.note}
                   </span>
                 </Tooltip> : <span className="text-slate-400">—</span>}
@@ -696,7 +696,7 @@ export const Timesheets = () => {
         >
           Đóng
         </button>
-        {draft && canReject && draftDepartment?.status !== 'REJECTED' && period?.status !== 'LOCKED' && <button
+        {draft && canReject && draftDepartment?.status === 'CONFIRMED' && period?.status !== 'LOCKED' && <button
           type="button"
           disabled={busy}
           onClick={() => { setRejectedDepartment(draftDepartment); setRejectionReason(''); }}
@@ -857,12 +857,12 @@ export const Timesheets = () => {
                 <td className={`border border-slate-200 px-3 py-2 ${rowBottomBorder}`}>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-medium text-slate-800">{shift.shiftName || 'Ca làm việc'}</span>
-                    <span className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-medium ${typeBadge}`}>{getTimesheetShiftTypeLabel(shift.shiftType)}</span>
+                    <span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium ${typeBadge}`}>{getTimesheetShiftTypeLabel(shift.shiftType)}</span>
                   </div>
                 </td>
                 <td className={`whitespace-nowrap border border-slate-200 px-3 py-2 text-center tabular-nums text-slate-600 ${rowBottomBorder}`}>{shift.checkInTime || '--:--'} → {shift.checkOutTime || '--:--'}</td>
                 <td className={`whitespace-nowrap border border-slate-200 px-3 py-2 text-center ${rowBottomBorder}`}>
-                  <span className={`inline-flex rounded border px-2 py-0.5 text-[11px] font-medium ${statusBadge}`}>{getTimesheetShiftStatusLabel(shift.status)}</span>
+                  <span className={`inline-flex rounded px-2 py-0.5 text-[11px] font-medium ${statusBadge}`}>{getTimesheetShiftStatusLabel(shift.status)}</span>
                 </td>
                 <td className={`border border-slate-200 px-3 py-2 text-right tabular-nums ${rowBottomBorder}`}>{formatHours(shift.scheduledHours)}</td>
                 <td className={`border border-slate-200 px-3 py-2 text-right tabular-nums ${rowBottomBorder}`}>{formatHours(shift.recordedHours)}</td>
@@ -883,19 +883,29 @@ export const Timesheets = () => {
         </div>}
       </div>}
       {draft && <p className="mt-4 text-xs text-slate-500">Đây là số liệu tạm tại thời điểm xem, chưa phải bảng công đã khóa.</p>}
-      {canConfirmDraft && isProxyConfirm && <div className="mt-4 space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
-        <label htmlFor="timesheet-proxy-confirm-note" className="block text-xs font-medium text-amber-900">
-          Bạn đang xác nhận thay cho phòng ban này (không phải trưởng phòng trực tiếp). Vui lòng nêu rõ lý do:
-        </label>
+      {canConfirmDraft && isProxyConfirm && <div className="mt-4 space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 px-4 pb-6 pt-3.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex rounded-md bg-amber-100/80 px-2 py-0.5 text-[11px] font-medium text-amber-800">Xác nhận thay</span>
+          <label htmlFor="timesheet-proxy-confirm-note" className="text-xs text-slate-600">
+            Bạn không phải trưởng phòng trực tiếp, vui lòng nêu rõ lý do xác nhận:
+          </label>
+        </div>
         <div className="flex flex-wrap gap-1.5">
-          {PROXY_CONFIRM_PRESETS.map((preset) => <button
-            key={preset}
-            type="button"
-            onClick={() => setConfirmNote(preset)}
-            className="rounded-full border border-amber-300 bg-white px-2.5 py-1 text-xs text-amber-800 transition hover:bg-amber-100/70"
-          >
-            {preset}
-          </button>)}
+          {PROXY_CONFIRM_PRESETS.map((preset) => {
+            const isActive = confirmNote.trim() === preset;
+            return <button
+              key={preset}
+              type="button"
+              onClick={() => setConfirmNote(preset)}
+              className={`rounded-md px-3 py-1 text-xs font-medium transition ${
+                isActive
+                  ? 'bg-indigo-100 text-indigo-700'
+                  : 'bg-slate-200/70 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700'
+              }`}
+            >
+              {preset}
+            </button>;
+          })}
         </div>
         <Input.TextArea
           id="timesheet-proxy-confirm-note"

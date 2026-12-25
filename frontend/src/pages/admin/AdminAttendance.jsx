@@ -84,10 +84,28 @@ export const AdminAttendance = () => {
         <div className="flex items-center justify-between gap-3"><h2 className="text-base font-semibold text-slate-800">Chờ duyệt chấm công từ xa ({pending.length})</h2><button type="button" onClick={loadPending} className="text-sm text-indigo-700 hover:underline">Làm mới</button></div>
         {pendingError && <p role="alert" className="mt-3 text-sm text-red-700">{pendingError}</p>}
         {!pendingError && pending.length === 0 && <p className="mt-3 text-sm text-slate-500">Không có yêu cầu chờ duyệt.</p>}
-        <div className="mt-3 divide-y divide-slate-100">{pending.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-          <div><p className="font-medium text-slate-800" title={item.user?.fullName}>{item.user?.fullName || 'Chưa xác định'}</p><p className="text-slate-500" title={item.note}>{item.note || 'Không có ghi chú'}</p></div>
-          <div className="flex gap-2"><Popconfirm title="Duyệt yêu cầu này?" onConfirm={() => decideRemote(item.id, 'APPROVED')}><button type="button" disabled={submittingId === item.id} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-white disabled:opacity-50">Duyệt</button></Popconfirm><Popconfirm title="Từ chối yêu cầu này?" onConfirm={() => decideRemote(item.id, 'REJECTED')}><button type="button" disabled={submittingId === item.id} className="rounded-lg border border-red-300 px-3 py-1.5 text-red-700 disabled:opacity-50">Từ chối</button></Popconfirm></div>
-        </div>)}</div>
+        <div className="mt-3 divide-y divide-slate-100">{pending.map((item) => {
+          const isRemoteCheckout = item.status === 'PENDING_REMOTE_CHECKOUT';
+          const isOverdue = item.date && dayjs().diff(dayjs(item.date), 'hour') >= 48;
+          const formatTs = (ts) => (ts ? dayjs(ts).format('HH:mm') : '--:--');
+          return <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-medium text-slate-800" title={item.user?.fullName}>{item.user?.fullName || 'Chưa xác định'}</p>
+                <span className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-medium ${isRemoteCheckout ? 'bg-indigo-50 text-indigo-700' : 'bg-amber-50 text-amber-700'}`}>
+                  {isRemoteCheckout ? 'Check-out từ xa chờ duyệt' : (item.checkOutTime ? 'Làm từ xa chờ duyệt (Đã ra ca)' : 'Vào ca từ xa chờ duyệt')}
+                </span>
+                {isOverdue && <span className="inline-flex rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700">Quá hạn duyệt (&gt;48h)</span>}
+              </div>
+              <p className="text-xs text-slate-500">
+                Ngày {item.date || '—'} · {formatTs(item.checkInTime)} → {formatTs(item.checkOutTime)}
+                {item.shift?.shiftName ? ` · ${item.shift.shiftName}` : ''}
+              </p>
+              <p className="text-slate-600" title={item.note}>{item.note || 'Không có ghi chú'}</p>
+            </div>
+            <div className="flex gap-2"><Popconfirm title="Duyệt yêu cầu này?" onConfirm={() => decideRemote(item.id, 'APPROVED')}><button type="button" disabled={submittingId === item.id} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-white disabled:opacity-50">Duyệt</button></Popconfirm><Popconfirm title="Từ chối yêu cầu này?" onConfirm={() => decideRemote(item.id, 'REJECTED')}><button type="button" disabled={submittingId === item.id} className="rounded-lg border border-red-300 px-3 py-1.5 text-red-700 disabled:opacity-50">Từ chối</button></Popconfirm></div>
+          </div>;
+        })}</div>
       </section>}
       <VerificationQueuePanel
         date={date}
