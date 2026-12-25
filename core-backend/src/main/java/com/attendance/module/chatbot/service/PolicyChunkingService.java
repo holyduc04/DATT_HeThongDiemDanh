@@ -1,5 +1,6 @@
 package com.attendance.module.chatbot.service;
 
+import com.attendance.module.system.model.PolicyDocumentType;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
@@ -15,6 +16,9 @@ import java.util.regex.Pattern;
 @Slf4j
 @Service
 public class PolicyChunkingService {
+
+    static final int MAX_CHUNK_CHARS = 1800;
+    static final int OVERLAP_CHARS = 200;
 
     private static final Pattern HIGH_LEVEL_HEADER_PATTERN = Pattern.compile(
             "^\\s*(?:#{1,4}\\s+)?((?:Điều|Dieu|Chương|Chuong|Phần|Phan)\\s+[IVXLCDM\\d]+[.:]?\\s*[^\\r\\n]*)",
@@ -38,86 +42,85 @@ public class PolicyChunkingService {
         private String contentHash;
     }
 
-    /**
-     * Parse markdown policy content into semantic article-based chunks.
-     * Supports Vietnamese legal & administrative document structures:
-     * Điều, Chương, Mục, Phần, Khoản, hierarchical numbering (1., 1.1.), and Markdown headers.
-     */
     public List<RawChunk> splitIntoChunks(String policyTitle, String policyContent, String provider, String model) {
+        return splitIntoChunks(policyTitle, PolicyDocumentType.POLICY, policyContent, provider, model);
+    }
+
+    /**
+     * Tách văn bản quy chế/thông báo theo cấu trúc đề mục (Điều/Chương/Phần, Markdown heading, phân mục số)
+     * kết hợp recursive size splitting có overlap khi một mục vượt {@value #MAX_CHUNK_CHARS} ký tự.
+     * Nhãn loại văn bản lấy trực tiếp từ {@link PolicyDocumentType} của bản ghi thay vì đoán theo tiêu đề.
+     */
+    public List<RawChunk> splitIntoChunks(
+            String policyTitle,
+            PolicyDocumentType documentType,
+            String policyContent,
+            String provider,
+            String model) {
         if (policyContent == null || policyContent.isBlank()) {
             return Collections.emptyList();
         }
 
-        List<RawChunk> chunks = new ArrayList<>();
+        String docLabel = resolveDocumentTypeLabel(documentType);
 
         List<Integer> headerStarts = new ArrayList<>();
         List<Integer> headerEnds = new ArrayList<>();
         List<String> titles = new ArrayList<>();
 
         // Strategy 1: High-level administrative headers (Điều, Chương, Phần)
-        Matcher matcher = HIGH_LEVEL_HEADER_PATTERN.matcher(policyContent);
-        while (matcher.find()) {
-            headerStarts.add(matcher.start());
-            headerEnds.add(matcher.end());
-            titles.add(matcher.group(1).trim());
-        }
+        collectMatches(HIGH_LEVEL_HEADER_PATTERN, policyContent, headerStarts, headerEnds, titles);
 
         // Strategy 2: Markdown headers (#, ##, ###, ####)
         if (headerStarts.isEmpty()) {
-            matcher = MD_HEADER_PATTERN.matcher(policyContent);
-            while (matcher.find()) {
-                headerStarts.add(matcher.start());
-                headerEnds.add(matcher.end());
-                titles.add(matcher.group(1).trim());
-            }
+            collectMatches(MD_HEADER_PATTERN, policyContent, headerStarts, headerEnds, titles);
         }
 
         // Strategy 3: Section / Hierarchical numbering (Mục, Khoản, 1., 1.1., A.)
         if (headerStarts.isEmpty()) {
-            matcher = SECTION_HEADER_PATTERN.matcher(policyContent);
-            while (matcher.find()) {
-                headerStarts.add(matcher.start());
-                headerEnds.add(matcher.end());
-                titles.add(matcher.group(1).trim());
-            }
+            collectMatches(SECTION_HEADER_PATTERN, policyContent, headerStarts, headerEnds, titles);
         }
 
         if (headerStarts.isEmpty()) {
-            // Fallback: chunk by general paragraphs
-            return splitByParagraphs(policyTitle, policyContent, provider, model);
+            return splitByParagraphs(policyTitle, docLabel, policyContent, provider, model);
         }
 
-        String prefix = resolveDocumentPrefix(policyTitle);
-
+        List<RawChunk> chunks = new ArrayList<>();
         for (int i = 0; i < headerStarts.size(); i++) {
             String title = titles.get(i);
             int contentStart = headerEnds.get(i);
             int contentEnd = (i + 1 < headerStarts.size()) ? headerStarts.get(i + 1) : policyContent.length();
 
             String body = policyContent.substring(contentStart, contentEnd).trim();
-            String sectionCode = extractSectionCode(title, i + 1);
-
-            String enriched = String.format("[%s: %s]\n[%s]\n%s", prefix, policyTitle, title, body);
-            int tokenEstimate = estimateTokens(enriched);
-            String hash = calculateSha256(enriched + "::" + provider + "::" + model);
-
-            chunks.add(RawChunk.builder()
-                    .sectionCode(sectionCode)
-                    .title(title)
-                    .enrichedContent(enriched)
-                    .tokenEstimate(tokenEstimate)
-                    .contentHash(hash)
-                    .build());
+            String baseSectionCode = extractSectionCode(title, i + 1);
+            appendSizedChunks(chunks, docLabel, policyTitle, baseSectionCode, title, body, provider, model);
         }
 
         return chunks;
     }
 
-    private List<RawChunk> splitByParagraphs(String policyTitle, String content, String provider, String model) {
+    private void collectMatches(
+            Pattern pattern,
+            String content,
+            List<Integer> starts,
+            List<Integer> ends,
+            List<String> titles) {
+        Matcher matcher = pattern.matcher(content);
+        while (matcher.find()) {
+            starts.add(matcher.start());
+            ends.add(matcher.end());
+            titles.add(matcher.group(1).trim());
+        }
+    }
+
+    private List<RawChunk> splitByParagraphs(
+            String policyTitle,
+            String docLabel,
+            String content,
+            String provider,
+            String model) {
         List<RawChunk> chunks = new ArrayList<>();
         String[] paragraphs = content.split("(?:\r?\n){2,}");
         int index = 1;
-        String prefix = resolveDocumentPrefix(policyTitle);
         for (String p : paragraphs) {
             String clean = p.trim();
             if (clean.length() < 20) {
@@ -125,42 +128,99 @@ public class PolicyChunkingService {
             }
             String sectionCode = "SEC_" + index;
             String title = String.format("Mục %d - %s", index, policyTitle);
-            String enriched = String.format("[%s: %s]\n[%s]\n%s", prefix, policyTitle, title, clean);
-            int tokenEstimate = estimateTokens(enriched);
-            String hash = calculateSha256(enriched + "::" + provider + "::" + model);
-
-            chunks.add(RawChunk.builder()
-                    .sectionCode(sectionCode)
-                    .title(title)
-                    .enrichedContent(enriched)
-                    .tokenEstimate(tokenEstimate)
-                    .contentHash(hash)
-                    .build());
+            appendSizedChunks(chunks, docLabel, policyTitle, sectionCode, title, clean, provider, model);
             index++;
         }
         return chunks;
     }
 
-    public String resolveDocumentPrefix(String policyTitle) {
-        if (policyTitle == null || policyTitle.isBlank()) {
-            return "Văn bản";
+    private void appendSizedChunks(
+            List<RawChunk> target,
+            String docLabel,
+            String policyTitle,
+            String baseSectionCode,
+            String title,
+            String body,
+            String provider,
+            String model) {
+        List<String> slices = splitOversizedText(body, MAX_CHUNK_CHARS, OVERLAP_CHARS);
+        for (int partIdx = 0; partIdx < slices.size(); partIdx++) {
+            String slice = slices.get(partIdx);
+            String sectionCode = slices.size() > 1 ? baseSectionCode + "_P" + (partIdx + 1) : baseSectionCode;
+            String partTitle = slices.size() > 1 ? title + " (Phần " + (partIdx + 1) + ")" : title;
+            String enriched = String.format("[%s: %s]\n[%s]\n%s", docLabel, policyTitle, partTitle, slice);
+            int tokenEstimate = estimateTokens(enriched);
+            String hash = calculateSha256(enriched + "::" + provider + "::" + model);
+
+            target.add(RawChunk.builder()
+                    .sectionCode(sectionCode)
+                    .title(partTitle)
+                    .enrichedContent(enriched)
+                    .tokenEstimate(tokenEstimate)
+                    .contentHash(hash)
+                    .build());
         }
-        String lower = policyTitle.toLowerCase();
-        if (lower.contains("nội quy") || lower.contains("noi quy")) {
-            return "Nội quy";
-        } else if (lower.contains("chính sách") || lower.contains("chinh sach")) {
-            return "Chính sách";
-        } else if (lower.contains("quyết định") || lower.contains("quyet dinh")) {
-            return "Quyết định";
-        } else if (lower.contains("quy chế") || lower.contains("quy che")) {
-            return "Quy chế";
-        } else if (lower.contains("quy định") || lower.contains("quy dinh")) {
-            return "Quy định";
-        } else if (lower.contains("thông báo") || lower.contains("thong bao")) {
+    }
+
+    /**
+     * Recursive size splitting theo ranh giới đoạn -> dòng -> câu -> khoảng trắng với vùng gối overlap
+     * để không cắt gãy câu khi một điều khoản quá dài.
+     */
+    static List<String> splitOversizedText(String text, int maxChars, int overlapChars) {
+        if (text == null || text.isBlank()) {
+            return List.of("");
+        }
+        String trimmed = text.trim();
+        if (trimmed.length() <= maxChars) {
+            return List.of(trimmed);
+        }
+
+        List<String> parts = new ArrayList<>();
+        int start = 0;
+        int len = trimmed.length();
+        while (start < len) {
+            int maxEnd = Math.min(len, start + maxChars);
+            if (maxEnd == len) {
+                parts.add(trimmed.substring(start).trim());
+                break;
+            }
+            int splitPos = findNaturalSplitPoint(trimmed, start, maxEnd);
+            String slice = trimmed.substring(start, splitPos).trim();
+            if (!slice.isEmpty()) {
+                parts.add(slice);
+            }
+            int nextStart = Math.max(start + 1, splitPos - overlapChars);
+            while (nextStart < splitPos && !Character.isWhitespace(trimmed.charAt(nextStart - 1))) {
+                nextStart++;
+            }
+            start = nextStart < len ? nextStart : splitPos;
+        }
+        return parts.isEmpty() ? List.of(trimmed) : parts;
+    }
+
+    private static int findNaturalSplitPoint(String text, int start, int maxEnd) {
+        int minPreferred = start + (maxEnd - start) / 2;
+        int paraBreak = text.lastIndexOf("\n\n", maxEnd);
+        if (paraBreak >= minPreferred) return paraBreak;
+        int lineBreak = text.lastIndexOf('\n', maxEnd);
+        if (lineBreak >= minPreferred) return lineBreak;
+        for (int i = maxEnd - 1; i >= minPreferred; i--) {
+            char ch = text.charAt(i);
+            if ((ch == '.' || ch == ';' || ch == '!' || ch == '?')
+                    && (i + 1 >= text.length() || Character.isWhitespace(text.charAt(i + 1)))) {
+                return i + 1;
+            }
+        }
+        int space = text.lastIndexOf(' ', maxEnd);
+        if (space >= minPreferred) return space;
+        return maxEnd;
+    }
+
+    public String resolveDocumentTypeLabel(PolicyDocumentType documentType) {
+        if (documentType == PolicyDocumentType.ANNOUNCEMENT) {
             return "Thông báo";
-        } else {
-            return "Văn bản";
         }
+        return "Quy chế";
     }
 
     public String extractSectionCode(String title, int fallbackIndex) {
@@ -170,43 +230,36 @@ public class PolicyChunkingService {
 
         String clean = title.replaceFirst("^#{1,4}\\s*", "").trim();
 
-        // 1. Điều \d+
         Matcher mDieu = Pattern.compile("^(?:Điều|Dieu)\\s+(\\d+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(clean);
         if (mDieu.find()) {
             return "DIEU_" + mDieu.group(1);
         }
 
-        // 2. Chương [IVXLCDM\d]+
         Matcher mChuong = Pattern.compile("^(?:Chương|Chuong)\\s+([IVXLCDM\\d]+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(clean);
         if (mChuong.find()) {
             return "CHUONG_" + mChuong.group(1).toUpperCase();
         }
 
-        // 3. Phần [IVXLCDM\d]+
         Matcher mPhan = Pattern.compile("^(?:Phần|Phan)\\s+([IVXLCDM\\d]+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(clean);
         if (mPhan.find()) {
             return "PHAN_" + mPhan.group(1).toUpperCase();
         }
 
-        // 4. Khoản \d+
         Matcher mKhoan = Pattern.compile("^(?:Khoản|Khoan)\\s+(\\d+)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(clean);
         if (mKhoan.find()) {
             return "KHOAN_" + mKhoan.group(1);
         }
 
-        // 5. Mục \d+(.\d+)*
         Matcher mMuc = Pattern.compile("^(?:Mục|Muc)\\s+(\\d+(?:\\.\\d+)*)", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(clean);
         if (mMuc.find()) {
             return "MUC_" + mMuc.group(1).replace(".", "_");
         }
 
-        // 6. Số thứ tự phân cấp (1. hoặc 1.1. hoặc 1.1.1.)
         Matcher mNum = Pattern.compile("^(\\d+(?:\\.\\d+)*)\\.", Pattern.CASE_INSENSITIVE).matcher(clean);
         if (mNum.find()) {
             return "MUC_" + mNum.group(1).replace(".", "_");
         }
 
-        // 7. Chữ cái phân cấp (A. hoặc B.)
         Matcher mChar = Pattern.compile("^([A-Z])\\.", Pattern.CASE_INSENSITIVE).matcher(clean);
         if (mChar.find()) {
             return "MUC_" + mChar.group(1).toUpperCase();
@@ -219,7 +272,6 @@ public class PolicyChunkingService {
         if (text == null || text.isBlank()) {
             return 0;
         }
-        // Approximate for Vietnamese: ~3.5 chars per token
         return Math.max(1, (int) Math.ceil(text.length() / 3.5));
     }
 

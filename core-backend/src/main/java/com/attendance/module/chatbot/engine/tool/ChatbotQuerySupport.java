@@ -11,10 +11,13 @@ import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.PermissionGrantRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.chatbot.engine.cache.QueryEmbeddingCache;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.schema.EntitySchemaRegistry;
 import com.attendance.module.chatbot.engine.subject.EntityRef;
 import com.attendance.module.chatbot.engine.subject.EntityType;
+import com.attendance.module.chatbot.service.client.EmbeddingClient;
+import com.attendance.module.chatbot.service.client.EmbeddingClientFactory;
 import com.attendance.security.ResourceContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -56,6 +59,15 @@ public class ChatbotQuerySupport {
 
     @Autowired(required = false)
     private PermissionGrantRepository permissionGrantRepository;
+
+    @Autowired(required = false)
+    private EmbeddingClientFactory embeddingClientFactory;
+
+    @Autowired(required = false)
+    private QueryEmbeddingCache queryEmbeddingCache;
+
+    private final java.util.concurrent.ConcurrentHashMap<String, float[]> permissionVectorCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     @Autowired(required = false)
     private DataScopeService dataScopeService;
@@ -491,9 +503,14 @@ public class ChatbotQuerySupport {
 
     // ==================== DYNAMIC PERMISSION OVERLAY (Zanzibar / ReBAC) ====================
 
+    private static final int MAX_FILTERED_PERMISSIONS = 8;
+    private static final double MIN_PERMISSION_SEMANTIC_SIMILARITY = 0.38;
+
     /**
      * Đọc trực tiếp các quyền hiệu lực từ {@code permission_grants} của CHÍNH {@code currentUser}.
-     * Không cache vào đồ thị tổ chức dùng chung để đảm bảo cô lập quyền giữa các user.
+     * Khi có {@code keywordOrPrefix}: dùng Semantic Vector ({@link EmbeddingClientFactory} + {@link QueryEmbeddingCache})
+     * kết hợp so khớp token thuần trên {@code code/name/description/module} trong DB (KHÔNG hardcode từ điển từ khóa),
+     * xếp hạng giảm dần và trả tối đa {@value #MAX_FILTERED_PERMISSIONS} quyền liên quan nhất.
      */
     public List<Map<String, Object>> myActivePermissions(User currentUser, String keywordOrPrefix) {
         if (currentUser == null || currentUser.getId() == null || permissionGrantRepository == null) {
@@ -501,28 +518,21 @@ public class ChatbotQuerySupport {
         }
         List<PermissionGrant> grants = permissionGrantRepository.findActiveGrantsForSubject(
                 currentUser.getId(), java.time.LocalDateTime.now());
-        if (grants == null || grants.isEmpty()) {
-            return List.of();
+        return filterAndRankGrants(grants, keywordOrPrefix, keywordOrPrefix != null && !keywordOrPrefix.isBlank());
+    }
+
+    /**
+     * Tóm tắt số lượng quyền hiệu lực theo từng module (dùng khi không có bộ lọc cụ thể
+     * để tránh xả hàng trăm quyền thô vào prompt).
+     */
+    public Map<String, Integer> myPermissionSummaryByModule(User currentUser) {
+        List<Map<String, Object>> all = myActivePermissions(currentUser, null);
+        Map<String, Integer> byModule = new LinkedHashMap<>();
+        for (Map<String, Object> item : all) {
+            String mod = String.valueOf(item.getOrDefault("module", "OTHER"));
+            byModule.merge(mod, 1, Integer::sum);
         }
-        String kw = fold(keywordOrPrefix);
-        Map<String, PermissionGrant> widestByCode = new LinkedHashMap<>();
-        for (PermissionGrant g : grants) {
-            if (g == null || g.getPermission() == null || g.getPermission().getCode() == null) continue;
-            Permission p = g.getPermission();
-            if (!kw.isEmpty() && !matchesPermissionKeyword(p, kw)) {
-                continue;
-            }
-            String code = p.getCode();
-            PermissionGrant existing = widestByCode.get(code);
-            if (existing == null || scopeRank(g.getScopeType()) > scopeRank(existing.getScopeType())) {
-                widestByCode.put(code, g);
-            }
-        }
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (PermissionGrant g : widestByCode.values()) {
-            result.add(toPermissionView(g));
-        }
-        return result;
+        return byModule;
     }
 
     /**
@@ -530,6 +540,10 @@ public class ChatbotQuerySupport {
      * (gồm {@code SCOPE_TENANT} và {@code SCOPE_DEPT_DIRECT} khớp phòng ban).
      */
     public List<Map<String, Object>> myPermissionsOnDepartment(User currentUser, Long departmentId) {
+        return myPermissionsOnDepartment(currentUser, departmentId, null);
+    }
+
+    public List<Map<String, Object>> myPermissionsOnDepartment(User currentUser, Long departmentId, String keywordOrPrefix) {
         if (currentUser == null || currentUser.getId() == null || departmentId == null || permissionGrantRepository == null) {
             return List.of();
         }
@@ -539,25 +553,18 @@ public class ChatbotQuerySupport {
             return List.of();
         }
         Long userDeptId = currentUser.getDepartmentEntity() != null ? currentUser.getDepartmentEntity().getId() : null;
-        Map<String, PermissionGrant> widestByCode = new LinkedHashMap<>();
+        List<PermissionGrant> applicable = new ArrayList<>();
         for (PermissionGrant g : grants) {
             if (g == null || g.getPermission() == null || g.getPermission().getCode() == null) continue;
             String scope = g.getScopeType() != null ? g.getScopeType().trim().toUpperCase(Locale.ROOT) : "";
             boolean applies = "SCOPE_TENANT".equals(scope)
                     || ("SCOPE_DEPT_DIRECT".equals(scope) && (Objects.equals(g.getDepartmentId(), departmentId)
                     || (g.getDepartmentId() == null && Objects.equals(userDeptId, departmentId))));
-            if (!applies) continue;
-            String code = g.getPermission().getCode();
-            PermissionGrant existing = widestByCode.get(code);
-            if (existing == null || scopeRank(scope) > scopeRank(existing.getScopeType())) {
-                widestByCode.put(code, g);
+            if (applies) {
+                applicable.add(g);
             }
         }
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (PermissionGrant g : widestByCode.values()) {
-            result.add(toPermissionView(g));
-        }
-        return result;
+        return filterAndRankGrants(applicable, keywordOrPrefix, keywordOrPrefix != null && !keywordOrPrefix.isBlank());
     }
 
     /**
@@ -581,28 +588,178 @@ public class ChatbotQuerySupport {
                     String code = String.valueOf(item.getOrDefault("code", "")).toLowerCase(Locale.ROOT);
                     return lowerPrefixes.stream().anyMatch(p -> code.startsWith(p) || code.equals(p));
                 })
+                .limit(MAX_FILTERED_PERMISSIONS)
                 .toList();
     }
 
-    private boolean matchesPermissionKeyword(Permission p, String foldedKw) {
-        if (foldedKw.isEmpty()) return true;
+    private List<Map<String, Object>> filterAndRankGrants(List<PermissionGrant> grants, String rawQuery, boolean applyCap) {
+        if (grants == null || grants.isEmpty()) {
+            return List.of();
+        }
+        String kw = fold(rawQuery);
+        Map<String, PermissionGrant> widestByCode = new LinkedHashMap<>();
+        for (PermissionGrant g : grants) {
+            if (g == null || g.getPermission() == null || g.getPermission().getCode() == null) continue;
+            String code = g.getPermission().getCode();
+            PermissionGrant existing = widestByCode.get(code);
+            if (existing == null || scopeRank(g.getScopeType()) > scopeRank(existing.getScopeType())) {
+                widestByCode.put(code, g);
+            }
+        }
+
+        if (kw.isEmpty()) {
+            List<Map<String, Object>> all = new ArrayList<>(widestByCode.size());
+            for (PermissionGrant g : widestByCode.values()) {
+                all.add(toPermissionView(g));
+            }
+            return all;
+        }
+
+        List<PermissionGrant> uniqueGrants = new ArrayList<>(widestByCode.values());
+        Map<String, Double> semanticScores = computeSemanticPermissionScores(rawQuery, uniqueGrants);
+        List<String> tokens = extractRawTokens(kw);
+
+        record ScoredGrant(PermissionGrant grant, double score) {}
+        List<ScoredGrant> scored = new ArrayList<>();
+        for (PermissionGrant g : uniqueGrants) {
+            double lexical = computeLexicalPermissionScore(g.getPermission(), kw, tokens);
+            double semantic = semanticScores.getOrDefault(g.getPermission().getCode(), 0.0);
+            boolean semanticHit = semantic >= MIN_PERMISSION_SEMANTIC_SIMILARITY;
+            if (lexical > 0.0 || semanticHit) {
+                double combined = lexical + (semanticHit ? semantic : 0.0);
+                scored.add(new ScoredGrant(g, combined));
+            }
+        }
+        scored.sort((a, b) -> {
+            int cmp = Double.compare(b.score(), a.score());
+            if (cmp != 0) return cmp;
+            return Integer.compare(scopeRank(b.grant().getScopeType()), scopeRank(a.grant().getScopeType()));
+        });
+
+        int limit = applyCap ? Math.min(MAX_FILTERED_PERMISSIONS, scored.size()) : scored.size();
+        List<Map<String, Object>> result = new ArrayList<>(limit);
+        for (int i = 0; i < limit; i++) {
+            result.add(toPermissionView(scored.get(i).grant()));
+        }
+        return result;
+    }
+
+    private Map<String, Double> computeSemanticPermissionScores(String rawQuery, List<PermissionGrant> grants) {
+        if (embeddingClientFactory == null || rawQuery == null || rawQuery.isBlank() || grants.isEmpty()) {
+            return Map.of();
+        }
+        EmbeddingClient client = embeddingClientFactory.getClient();
+        if (client == null || !client.isAvailable() || "mock".equalsIgnoreCase(client.getProviderName())) {
+            return Map.of();
+        }
+        String provider = client.getProviderName();
+        try {
+            float[] queryVec = queryEmbeddingCache != null
+                    ? queryEmbeddingCache.getOrCompute(provider, rawQuery, () -> client.embedQuery(rawQuery))
+                    : client.embedQuery(rawQuery);
+            if (queryVec == null || queryVec.length == 0) {
+                return Map.of();
+            }
+
+            // Batch-embed một lần duy nhất cho các quyền chưa có trong RAM cache
+            List<Permission> uncached = new ArrayList<>();
+            List<String> uncachedKeys = new ArrayList<>();
+            List<String> uncachedTexts = new ArrayList<>();
+            for (PermissionGrant g : grants) {
+                Permission p = g.getPermission();
+                String cacheKey = provider + ":" + p.getCode();
+                if (!permissionVectorCache.containsKey(cacheKey)) {
+                    uncached.add(p);
+                    uncachedKeys.add(cacheKey);
+                    uncachedTexts.add(buildPermissionEmbeddingText(p));
+                }
+            }
+            if (!uncachedTexts.isEmpty()) {
+                List<float[]> vectors = client.embedBatch(uncachedTexts);
+                if (vectors != null) {
+                    int n = Math.min(vectors.size(), uncachedKeys.size());
+                    for (int i = 0; i < n; i++) {
+                        float[] v = vectors.get(i);
+                        if (v != null && v.length > 0) {
+                            permissionVectorCache.put(uncachedKeys.get(i), v);
+                        }
+                    }
+                }
+            }
+
+            Map<String, Double> scores = new HashMap<>();
+            for (PermissionGrant g : grants) {
+                String code = g.getPermission().getCode();
+                float[] pVec = permissionVectorCache.get(provider + ":" + code);
+                if (pVec != null && pVec.length == queryVec.length) {
+                    scores.put(code, cosineSimilarity(queryVec, pVec));
+                }
+            }
+            return scores;
+        } catch (Exception e) {
+            log.debug("[PERMISSION_SEMANTIC] Bỏ qua semantic scoring do lỗi embedding: {}", e.getMessage());
+            return Map.of();
+        }
+    }
+
+    private String buildPermissionEmbeddingText(Permission p) {
+        StringBuilder sb = new StringBuilder();
+        if (p.getName() != null) sb.append(p.getName());
+        if (p.getDescription() != null && !p.getDescription().isBlank()) {
+            sb.append(" - ").append(p.getDescription());
+        }
+        if (p.getCode() != null) sb.append(" [").append(p.getCode()).append("]");
+        if (p.getModule() != null) sb.append(" (").append(p.getModule()).append(")");
+        return sb.toString();
+    }
+
+    private double cosineSimilarity(float[] a, float[] b) {
+        double dot = 0.0, normA = 0.0, normB = 0.0;
+        for (int i = 0; i < a.length; i++) {
+            dot += (double) a[i] * b[i];
+            normA += (double) a[i] * a[i];
+            normB += (double) b[i] * b[i];
+        }
+        if (normA == 0.0 || normB == 0.0) return 0.0;
+        return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+    }
+
+    private List<String> extractRawTokens(String foldedKw) {
+        if (foldedKw == null || foldedKw.isBlank()) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String raw : foldedKw.split("[^a-z0-9:_]+")) {
+            if (raw.length() >= 2) {
+                out.add(raw);
+            }
+        }
+        return out;
+    }
+
+    private double computeLexicalPermissionScore(Permission p, String foldedKw, List<String> tokens) {
         String code = fold(p.getCode());
         String name = fold(p.getName());
         String module = fold(p.getModule());
         String desc = fold(p.getDescription());
-        if (code.contains(foldedKw) || name.contains(foldedKw) || module.contains(foldedKw) || desc.contains(foldedKw)) {
-            return true;
+
+        double score = 0.0;
+        if (code.equals(foldedKw)) score += 2.0;
+        else if (code.contains(foldedKw)) score += 1.2;
+        if (name.contains(foldedKw)) score += 1.0;
+        if (!desc.isEmpty() && desc.contains(foldedKw)) score += 0.6;
+        if (module.equals(foldedKw)) score += 0.8;
+
+        if (!tokens.isEmpty()) {
+            int hits = 0;
+            for (String tok : tokens) {
+                if (code.contains(tok) || name.contains(tok) || (!desc.isEmpty() && desc.contains(tok)) || module.equals(tok)) {
+                    hits++;
+                }
+            }
+            if (hits > 0) {
+                score += ((double) hits / tokens.size()) * 0.6;
+            }
         }
-        // Đồng nghĩa nghiệp vụ phổ biến (OT / ca / lịch / phép / công / lương)
-        if ((foldedKw.contains("ot") || foldedKw.contains("tang ca") || foldedKw.contains("lam them"))
-                && (code.contains("ot") || code.startsWith("shift:") || code.startsWith("schedule:"))) {
-            return true;
-        }
-        if ((foldedKw.contains("ca") || foldedKw.contains("lich") || foldedKw.contains("phan ca"))
-                && (code.startsWith("shift:") || code.startsWith("schedule:"))) {
-            return true;
-        }
-        return false;
+        return score;
     }
 
     private int scopeRank(String scopeType) {

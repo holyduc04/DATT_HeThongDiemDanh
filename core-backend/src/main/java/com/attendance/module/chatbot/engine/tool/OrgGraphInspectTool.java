@@ -144,20 +144,28 @@ public class OrgGraphInspectTool implements ChatbotTool {
                     if (u.getBankName() != null) inspected.put("bankName", u.getBankName());
                 });
             }
-            // Gắn cạnh quyền động (Zanzibar/ReBAC) chỉ cho CHÍNH currentUser quanh nút USER(self) và DEPARTMENT
+            // Gắn cạnh quyền động gọn (không xả hàng trăm quyền vào nút ORG)
             if (OrgGraphSnapshot.TYPE_USER.equals(node.type())
                     && currentUser != null && Objects.equals(node.entityId(), currentUser.getId())) {
-                List<Map<String, Object>> perms = support.myActivePermissions(currentUser, null);
-                if (!perms.isEmpty()) {
-                    inspected.put("myActivePermissionCount", perms.size());
-                    inspected.put("myActivePermissions", perms);
+                Map<String, Integer> summary = support.myPermissionSummaryByModule(currentUser);
+                if (!summary.isEmpty()) {
+                    inspected.put("myPermissionTotalCount", summary.values().stream().mapToInt(Integer::intValue).sum());
+                    inspected.put("myPermissionSummaryByModule", summary);
                 }
             } else if (OrgGraphSnapshot.TYPE_DEPARTMENT.equals(node.type())
                     && currentUser != null && node.entityId() != null) {
                 List<Map<String, Object>> deptPerms = support.myPermissionsOnDepartment(currentUser, node.entityId());
                 if (!deptPerms.isEmpty()) {
                     inspected.put("myDepartmentPermissionCount", deptPerms.size());
-                    inspected.put("myDepartmentPermissions", deptPerms);
+                    if (deptPerms.size() <= 15) {
+                        inspected.put("myDepartmentPermissions", deptPerms);
+                    } else {
+                        Map<String, Integer> byMod = new LinkedHashMap<>();
+                        for (Map<String, Object> p : deptPerms) {
+                            byMod.merge(String.valueOf(p.getOrDefault("module", "OTHER")), 1, Integer::sum);
+                        }
+                        inspected.put("myDepartmentPermissionSummaryByModule", byMod);
+                    }
                 }
             }
             nodesOut.add(inspected);

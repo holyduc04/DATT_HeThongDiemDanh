@@ -1,5 +1,6 @@
 package com.attendance.module.chatbot.service;
 
+import com.attendance.module.system.model.PolicyDocumentType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -40,6 +41,7 @@ class PolicyChunkingServiceTest {
     void shouldExtractAllSixArticles() {
         List<PolicyChunkingService.RawChunk> chunks = service.splitIntoChunks(
                 "Quy chế Chấm công và OT",
+                PolicyDocumentType.POLICY,
                 sampleV82Content,
                 "GEMINI",
                 "text-embedding-004"
@@ -72,6 +74,7 @@ class PolicyChunkingServiceTest {
 
         List<PolicyChunkingService.RawChunk> chunks = service.splitIntoChunks(
                 "Quy định Chung",
+                PolicyDocumentType.POLICY,
                 plainText,
                 "MOCK",
                 "default"
@@ -88,13 +91,14 @@ class PolicyChunkingServiceTest {
         String docWithChapters = """
                 # Chương I. Quy định Chung
                 Nội dung quy định chung của công ty.
-                
+
                 # Chương II. Quyền hạn và Nghĩa vụ
                 Nội dung quyền hạn và nghĩa vụ của người lao động.
                 """;
 
         List<PolicyChunkingService.RawChunk> chunks = service.splitIntoChunks(
                 "Nội quy Lao động 2026",
+                PolicyDocumentType.POLICY,
                 docWithChapters,
                 "MOCK",
                 "default"
@@ -103,21 +107,22 @@ class PolicyChunkingServiceTest {
         assertEquals(2, chunks.size());
         assertEquals("CHUONG_I", chunks.get(0).getSectionCode());
         assertEquals("CHUONG_II", chunks.get(1).getSectionCode());
-        assertTrue(chunks.get(0).getEnrichedContent().contains("[Nội quy: Nội quy Lao động 2026]"));
+        assertTrue(chunks.get(0).getEnrichedContent().contains("[Quy chế: Nội quy Lao động 2026]"));
 
         String docWithNumbering = """
                 1. Thời gian làm việc và nghỉ ngơi
                 Toàn bộ nhân viên làm việc 8 giờ mỗi ngày.
-                
+
                 1.1. Thời gian linh hoạt đầu giờ
                 Cho phép linh hoạt 15 phút đầu ca.
-                
+
                 2. Chế độ lương và phụ cấp
                 Thực hiện chi trả lương vào ngày 05 hàng tháng.
                 """;
 
         List<PolicyChunkingService.RawChunk> chunksNum = service.splitIntoChunks(
-                "Chính sách Nhân sự",
+                "Thông báo Nhân sự",
+                PolicyDocumentType.ANNOUNCEMENT,
                 docWithNumbering,
                 "MOCK",
                 "default"
@@ -127,18 +132,39 @@ class PolicyChunkingServiceTest {
         assertEquals("MUC_1", chunksNum.get(0).getSectionCode());
         assertEquals("MUC_1_1", chunksNum.get(1).getSectionCode());
         assertEquals("MUC_2", chunksNum.get(2).getSectionCode());
-        assertTrue(chunksNum.get(0).getEnrichedContent().contains("[Chính sách: Chính sách Nhân sự]"));
+        assertTrue(chunksNum.get(0).getEnrichedContent().contains("[Thông báo: Thông báo Nhân sự]"));
     }
 
     @Test
-    @DisplayName("Nên nhận diện đúng prefix động cho từng loại văn bản")
-    void shouldResolveDynamicPrefixCorrectly() {
-        assertEquals("Nội quy", service.resolveDocumentPrefix("Nội quy lao động năm 2026"));
-        assertEquals("Chính sách", service.resolveDocumentPrefix("Chính sách làm việc từ xa"));
-        assertEquals("Quyết định", service.resolveDocumentPrefix("Quyết định ban hành phụ cấp"));
-        assertEquals("Quy chế", service.resolveDocumentPrefix("Quy chế tài chính"));
-        assertEquals("Quy định", service.resolveDocumentPrefix("Quy định bảo mật"));
-        assertEquals("Thông báo", service.resolveDocumentPrefix("Thông báo lịch nghỉ lễ"));
-        assertEquals("Văn bản", service.resolveDocumentPrefix("Tài liệu hướng dẫn"));
+    @DisplayName("Nên dùng trực tiếp PolicyDocumentType cho nhãn loại văn bản thay vì đoán từ tiêu đề")
+    void shouldResolveDocumentTypeLabelDirectly() {
+        assertEquals("Quy chế", service.resolveDocumentTypeLabel(PolicyDocumentType.POLICY));
+        assertEquals("Quy chế", service.resolveDocumentTypeLabel(null));
+        assertEquals("Thông báo", service.resolveDocumentTypeLabel(PolicyDocumentType.ANNOUNCEMENT));
+    }
+
+    @Test
+    @DisplayName("Nên tự động chia nhỏ có overlap khi một điều khoản dài vượt ngưỡng ký tự tối đa")
+    void shouldRecursivelySplitOversizedSectionWithOverlap() {
+        StringBuilder longBody = new StringBuilder("## Điều 1. Quy định chi tiết về chế độ công tác\n");
+        for (int i = 1; i <= 45; i++) {
+            longBody.append("Khoản ").append(i)
+                    .append(" quy định chi tiết về định mức thanh toán lưu trú và di chuyển khi nhân sự đi công tác dài ngày tại chi nhánh. ");
+        }
+
+        List<PolicyChunkingService.RawChunk> chunks = service.splitIntoChunks(
+                "Quy chế Công tác phí",
+                PolicyDocumentType.POLICY,
+                longBody.toString(),
+                "MOCK",
+                "default"
+        );
+
+        assertTrue(chunks.size() >= 3, "Điều khoản dài phải được chia thành nhiều sub-chunk");
+        assertEquals("DIEU_1_P1", chunks.get(0).getSectionCode());
+        assertEquals("DIEU_1_P2", chunks.get(1).getSectionCode());
+        for (PolicyChunkingService.RawChunk c : chunks) {
+            assertTrue(c.getEnrichedContent().length() <= PolicyChunkingService.MAX_CHUNK_CHARS + 200);
+        }
     }
 }

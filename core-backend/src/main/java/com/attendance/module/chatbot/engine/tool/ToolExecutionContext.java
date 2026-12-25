@@ -2,7 +2,6 @@ package com.attendance.module.chatbot.engine.tool;
 
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.dto.ChatResponse;
-import com.attendance.module.chatbot.service.PolicyEmbeddingService;
 import com.attendance.module.chatbot.service.contract.ActionStateEnvelope;
 import com.attendance.module.chatbot.service.contract.CanonicalTurnBundle;
 import lombok.Getter;
@@ -15,7 +14,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -39,8 +37,6 @@ public class ToolExecutionContext {
     private final AtomicBoolean anyDataObserved = new AtomicBoolean(false);
     private final AtomicReference<String> permissionDeniedMessage = new AtomicReference<>();
     private final ConcurrentHashMap<String, Optional<Map<String, Object>>> turnBlackboard = new ConcurrentHashMap<>();
-    private volatile CompletableFuture<List<PolicyEmbeddingService.ScoredChunk>> prefetchedPolicyFuture;
-    private volatile String prefetchedPolicyQuery;
 
     public ToolExecutionContext(User currentUser, LocalDate today, Set<Long> authorizedPolicyIds, String contactAdvice) {
         this(currentUser, today, authorizedPolicyIds, contactAdvice, "");
@@ -59,13 +55,6 @@ public class ToolExecutionContext {
         this.userMessage = userMessage != null ? userMessage.trim() : "";
     }
 
-    public void attachSpeculativePolicyPrefetch(
-            String query,
-            CompletableFuture<List<PolicyEmbeddingService.ScoredChunk>> future) {
-        this.prefetchedPolicyQuery = query;
-        this.prefetchedPolicyFuture = future;
-    }
-
     public Optional<Map<String, Object>> getBlackboardEntry(String key) {
         return key != null ? turnBlackboard.get(key) : null;
     }
@@ -73,21 +62,6 @@ public class ToolExecutionContext {
     public void putBlackboardEntry(String key, Optional<Map<String, Object>> value) {
         if (key != null && value != null) {
             turnBlackboard.put(key, value);
-        }
-    }
-
-    public List<PolicyEmbeddingService.ScoredChunk> tryConsumePrefetchedPolicy(String query) {
-        var future = this.prefetchedPolicyFuture;
-        if (future == null || query == null || prefetchedPolicyQuery == null) {
-            return null;
-        }
-        if (!prefetchedPolicyQuery.equalsIgnoreCase(query.trim())) {
-            return null;
-        }
-        try {
-            return future.getNow(null);
-        } catch (Exception e) {
-            return null;
         }
     }
 

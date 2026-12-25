@@ -6,6 +6,8 @@ import com.attendance.module.chatbot.engine.tool.PolicySearchTool;
 import com.attendance.module.chatbot.engine.tool.ToolExecutionContext;
 import com.attendance.module.chatbot.model.PolicyKnowledgeChunk;
 import com.attendance.module.chatbot.repository.PolicyKnowledgeChunkRepository;
+import com.attendance.module.chatbot.service.client.ChatModelClient;
+import com.attendance.module.chatbot.service.client.ChatModelClientFactory;
 import com.attendance.module.chatbot.service.client.EmbeddingClient;
 import com.attendance.module.chatbot.service.client.EmbeddingClientFactory;
 import com.attendance.module.chatbot.service.client.MockEmbeddingClient;
@@ -231,8 +233,14 @@ class PolicyEmbeddingServiceTest {
     }
 
     @Test
-    @DisplayName("Dynamic Clause Lineage: bóc tách mệnh đề gộp, nối chuỗi supersededByChunkId (#1 50k -> #4 120k -> #5 150k) và truy vết xuôi/ngược khi user hỏi mức phạt cũ 50k")
+    @DisplayName("Dynamic Clause Lineage (LLM Batch): nối chuỗi supersededByChunkId (#1 -> #4 -> #5) không cần regex hardcode và truy vết xuôi/ngược khi hỏi mức phạt cũ 50k")
     void dynamicClauseLineageAndForwardBackwardResolution() {
+        ChatModelClientFactory chatFactory = mock(ChatModelClientFactory.class);
+        ChatModelClient chatClient = mock(ChatModelClient.class);
+        when(chatFactory.getClient()).thenReturn(chatClient);
+        when(chatClient.isAvailable()).thenReturn(true);
+        ReflectionTestUtils.setField(service, "chatModelClientFactory", chatFactory);
+
         Policy p1 = Policy.builder()
                 .id(1L)
                 .title("Quy chế Kiểm soát Thời gian Làm việc, Đi muộn và Làm thêm giờ (OT)")
@@ -281,7 +289,6 @@ class PolicyEmbeddingServiceTest {
                 .isActive(true)
                 .build();
 
-        // Giả lập kho lưu trữ chunk in-memory với auto-increment ID
         List<PolicyKnowledgeChunk> store = new ArrayList<>();
         java.util.concurrent.atomic.AtomicLong idGen = new java.util.concurrent.atomic.AtomicLong(100L);
 
@@ -314,9 +321,33 @@ class PolicyEmbeddingServiceTest {
             return list;
         });
 
-        // Index lần lượt theo trình tự thời gian: #1 -> #4 -> #5
+        // Lần 1: index Policy #1 -> IDs 101..106
         service.indexPolicy(p1);
+
+        // Lần 2: index Policy #4 -> IDs 107..110; LLM xác nhận #4 thay toàn bộ nội dung + vỏ hành chính của #1
+        when(chatClient.generateResponse(anyString(), anyString())).thenReturn("""
+                {
+                  "replacements": [
+                    {"oldChunkId": 101, "newChunkId": 107},
+                    {"oldChunkId": 102, "newChunkId": 107},
+                    {"oldChunkId": 103, "newChunkId": 108},
+                    {"oldChunkId": 104, "newChunkId": 109},
+                    {"oldChunkId": 105, "newChunkId": 110},
+                    {"oldChunkId": 106, "newChunkId": 107}
+                  ]
+                }
+                """);
         service.indexPolicy(p4);
+
+        // Lần 3: index Policy #5 -> ID 111; LLM xác nhận #5 chỉ thay Điều 2 (108) và Điều 3 (109) của #4, giữ nguyên Điều 1 (107) & Điều 4 (110)
+        when(chatClient.generateResponse(anyString(), anyString())).thenReturn("""
+                {
+                  "replacements": [
+                    {"oldChunkId": 108, "newChunkId": 111},
+                    {"oldChunkId": 109, "newChunkId": 111}
+                  ]
+                }
+                """);
         service.indexPolicy(p5);
 
         List<PolicyKnowledgeChunk> p1Chunks = store.stream().filter(c -> c.getPolicy().getId().equals(1L)).toList();
@@ -326,7 +357,7 @@ class PolicyEmbeddingServiceTest {
         // 1. Toàn bộ 6 điều khoản của Policy #1 đều đã bị thay thế và nối con trỏ sang Policy #4
         assertEquals(6, p1Chunks.size());
         assertTrue(p1Chunks.stream().noneMatch(PolicyKnowledgeChunk::getIsActive),
-                "Toàn bộ điều khoản của Policy #1 phải chuyển sang ARCHIVED khi #4 thay thế 100% quy định nội dung");
+                "Toàn bộ điều khoản của Policy #1 phải chuyển sang ARCHIVED");
         assertTrue(p1Chunks.stream().allMatch(c -> c.getSupersededByChunkId() != null),
                 "Mọi điều khoản của Policy #1 phải có con trỏ supersededByChunkId");
 
@@ -362,5 +393,70 @@ class PolicyEmbeddingServiceTest {
                 "Phả hệ phải chứa mức phạt 120.000 VNĐ của Policy #4");
         assertTrue(topHit.getSupersedesHistory().stream().anyMatch(h -> h.getPolicyId().equals(1L) && h.getCleanContent().contains("50.000")),
                 "Phả hệ bắc cầu phải chứa mức phạt 50.000 VNĐ của Policy #1");
+    }
+
+    @Test
+    @DisplayName("Dynamic Clause Lineage (Offline Fallback): khi không có LLM vẫn đối chiếu thuần ngữ nghĩa không cần regex đơn vị/từ khóa")
+    void dynamicClauseLineageOfflineSemanticFallbackWithoutHardcodedRegex() {
+        Policy oldPolicy = Policy.builder()
+                .id(20L)
+                .title("Quy chế Chấm công 2025")
+                .category("CHẤM CÔNG")
+                .effectiveFrom(java.time.LocalDate.of(2025, 1, 1))
+                .content("""
+                        Điều 1. Xử lý vi phạm đi muộn
+                        Nhân viên đi muộn sau thời gian ân hạn sẽ áp dụng mức khấu trừ chế tài là 50.000 VNĐ mỗi lần vi phạm.
+                        Điều 2. Chế độ làm thêm giờ tăng ca
+                        Làm thêm giờ vào ngày lễ được tính hệ số thưởng theo quy định pháp luật lao động.
+                        """)
+                .visibility(PolicyVisibility.PUBLIC)
+                .isActive(true)
+                .build();
+
+        Policy newPolicy = Policy.builder()
+                .id(21L)
+                .title("Quy chế Chấm công 2026")
+                .category("CHẤM CÔNG")
+                .effectiveFrom(java.time.LocalDate.of(2026, 1, 1))
+                .content("""
+                        Điều 1. Xử lý vi phạm đi muộn
+                        Nhân viên đi muộn sau thời gian ân hạn sẽ áp dụng mức khấu trừ chế tài là 120.000 VNĐ mỗi lần vi phạm.
+                        """)
+                .visibility(PolicyVisibility.PUBLIC)
+                .isActive(true)
+                .build();
+
+        List<PolicyKnowledgeChunk> store = new ArrayList<>();
+        java.util.concurrent.atomic.AtomicLong idGen = new java.util.concurrent.atomic.AtomicLong(200L);
+
+        when(chunkRepository.findByPolicyId(anyLong())).thenAnswer(inv -> {
+            Long pid = inv.getArgument(0);
+            return store.stream().filter(c -> c.getPolicy() != null && pid.equals(c.getPolicy().getId())).toList();
+        });
+        when(chunkRepository.findFirstByPolicyIdAndContentHash(anyLong(), anyString())).thenReturn(Optional.empty());
+        when(chunkRepository.findByIsActiveTrue()).thenAnswer(inv ->
+                store.stream().filter(c -> Boolean.TRUE.equals(c.getIsActive())).toList()
+        );
+        when(chunkRepository.saveAll(anyList())).thenAnswer(inv -> {
+            List<PolicyKnowledgeChunk> list = inv.getArgument(0);
+            for (PolicyKnowledgeChunk c : list) {
+                if (c.getId() == null) {
+                    c.setId(idGen.incrementAndGet());
+                    store.add(c);
+                }
+            }
+            return list;
+        });
+
+        service.indexPolicy(oldPolicy);
+        service.indexPolicy(newPolicy);
+
+        Map<String, PolicyKnowledgeChunk> oldBySec = new LinkedHashMap<>();
+        store.stream().filter(c -> c.getPolicy().getId().equals(20L)).forEach(c -> oldBySec.put(c.getSectionCode(), c));
+        PolicyKnowledgeChunk newClause = store.stream().filter(c -> c.getPolicy().getId().equals(21L)).findFirst().orElseThrow();
+
+        assertFalse(oldBySec.get("DIEU_1").getIsActive(), "Điều 1 (đi muộn) cũ phải bị thay thế trong chế độ fallback thuần ngữ nghĩa");
+        assertEquals(newClause.getId(), oldBySec.get("DIEU_1").getSupersededByChunkId());
+        assertTrue(oldBySec.get("DIEU_2").getIsActive(), "Điều 2 (làm thêm giờ) khác chủ đề phải giữ nguyên hiệu lực");
     }
 }

@@ -64,25 +64,42 @@ public class PermissionDomainContributor implements DomainContextContributor {
         out.put("subjectUserId", currentUser.getId());
         out.put("subjectFullName", currentUser.getFullName());
 
-        if (deptId != null) {
-            List<Map<String, Object>> deptPerms = support.myPermissionsOnDepartment(currentUser, deptId);
-            out.put("departmentId", deptId);
-            out.put("departmentPermissionCount", deptPerms.size());
-            out.put("departmentPermissions", deptPerms);
+        boolean hasKeyword = keyword != null && !keyword.isBlank();
+        String normFocus = focusDomain != null ? focusDomain.trim().toUpperCase(Locale.ROOT) : null;
+        boolean hasDomainFilter = normFocus != null && DOMAIN_PERMISSION_PREFIXES.containsKey(normFocus);
+
+        // Chỉ trả đúng nhóm quyền đang hỏi — tuyệt đối không xả hàng trăm quyền không liên quan
+        if (hasKeyword) {
+            List<Map<String, Object>> relevant = deptId != null
+                    ? support.myPermissionsOnDepartment(currentUser, deptId, keyword)
+                    : support.myActivePermissions(currentUser, keyword);
+            if (relevant.isEmpty() && deptId != null) {
+                relevant = support.myActivePermissions(currentUser, keyword);
+            }
+            if (deptId != null) out.put("departmentId", deptId);
+            out.put("filterQuery", keyword);
+            out.put("activePermissionCount", relevant.size());
+            out.put("activePermissions", relevant);
+            return Optional.of(out);
         }
 
-        List<Map<String, Object>> relevant;
-        if (keyword != null && !keyword.isBlank()) {
-            relevant = support.myActivePermissions(currentUser, keyword);
-        } else if (focusDomain != null && DOMAIN_PERMISSION_PREFIXES.containsKey(focusDomain.toUpperCase(Locale.ROOT))) {
-            relevant = support.myActivePermissionsByPrefixes(
-                    currentUser, DOMAIN_PERMISSION_PREFIXES.get(focusDomain.toUpperCase(Locale.ROOT)));
-        } else {
-            relevant = support.myActivePermissions(currentUser, null);
+        if (hasDomainFilter) {
+            List<Map<String, Object>> relevant = support.myActivePermissionsByPrefixes(
+                    currentUser, DOMAIN_PERMISSION_PREFIXES.get(normFocus));
+            out.put("filterDomain", normFocus);
+            out.put("activePermissionCount", relevant.size());
+            out.put("activePermissions", relevant);
+            return relevant.isEmpty() ? Optional.empty() : Optional.of(out);
         }
 
-        out.put("activePermissionCount", relevant.size());
-        out.put("activePermissions", relevant);
-        return relevant.isEmpty() && deptId == null ? Optional.empty() : Optional.of(out);
+        // Không có cả query lẫn focusDomain -> chỉ trả tóm tắt theo module (không xả trăm quyền thô)
+        Map<String, Integer> summary = support.myPermissionSummaryByModule(currentUser);
+        if (summary.isEmpty()) {
+            return Optional.empty();
+        }
+        int total = summary.values().stream().mapToInt(Integer::intValue).sum();
+        out.put("totalActivePermissionCount", total);
+        out.put("permissionSummaryByModule", summary);
+        return Optional.of(out);
     }
 }

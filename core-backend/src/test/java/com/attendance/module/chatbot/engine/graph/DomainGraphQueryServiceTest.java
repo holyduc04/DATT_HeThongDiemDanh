@@ -8,6 +8,8 @@ import com.attendance.module.chatbot.engine.tool.*;
 import com.attendance.module.chatbot.service.UnifiedAgentOrchestrator;
 import com.attendance.module.chatbot.service.client.AgentMessage;
 import com.attendance.module.chatbot.service.client.ChatModelClient;
+import com.attendance.module.chatbot.service.client.EmbeddingClient;
+import com.attendance.module.chatbot.service.client.EmbeddingClientFactory;
 import com.attendance.module.chatbot.service.client.ModelTurnResult;
 import com.attendance.module.chatbot.service.client.ToolCall;
 import com.attendance.module.chatbot.service.client.ToolSpec;
@@ -157,7 +159,7 @@ class DomainGraphQueryServiceTest {
                 "focus", List.of("ORG", "PERMISSION", "SCHEDULE"),
                 "self", true,
                 "date", "2027-01-01",
-                "query", "ot"
+                "query", "ca ot"
         ));
 
         var root = objectMapper.readTree(json);
@@ -621,5 +623,138 @@ class DomainGraphQueryServiceTest {
         ArgumentCaptor<Map<String, Object>> cap = ArgumentCaptor.forClass(Map.class);
         verify(scheduleQueryTool).execute(eq(ctx), cap.capture());
         assertEquals(true, cap.getValue().get("catalogOnly"));
+    }
+
+    @Test
+    @DisplayName("19. Cây phân cấp Branch.parent -> TSC & Department.parent: BFS nối thông 2 nhân sự ở 2 chi nhánh con khác nhau qua Trụ sở chính (TSC)")
+    void shouldConnectChildBranchesToHqAndDepartmentsToParentForCrossBranchBfs() {
+        User hqDirector = User.builder().id(101L).fullName("Nguyễn Tổng Giám Đốc").email("ceo@demo.local").branch(hq).build();
+        hq.setManager(hqDirector);
+
+        Branch hnBranch = Branch.builder().id(2L).branchCode("CN_HN").branchName("Chi nhánh Hà Nội").parent(hq).build();
+        Branch hcmBranch = Branch.builder().id(3L).branchCode("CN_HCM").branchName("Chi nhánh TP.HCM").parent(hq).build();
+
+        User hnManager = User.builder().id(102L).fullName("Trần Giám Đốc Hà Nội").email("hn.dir@demo.local").branch(hnBranch).build();
+        hnBranch.setManager(hnManager);
+        User hcmManager = User.builder().id(103L).fullName("Võ Giám Đốc HCM").email("hcm.dir@demo.local").branch(hcmBranch).build();
+        hcmBranch.setManager(hcmManager);
+
+        Department hnDept = Department.builder().id(20L).departmentCode("HN_SALE").departmentName("Phòng Kinh doanh HN").branch(hnBranch).build();
+        Department hnSubDept = Department.builder().id(21L).departmentCode("HN_SALE_B2B").departmentName("Nhóm B2B HN").branch(hnBranch).parent(hnDept).build();
+        Department hcmDept = Department.builder().id(30L).departmentCode("HCM_OPS").departmentName("Phòng Vận hành HCM").branch(hcmBranch).build();
+
+        User hnStaff = User.builder().id(201L).fullName("Lê Nhân Viên HN").email("hn.staff@demo.local").branch(hnBranch).departmentEntity(hnSubDept).build();
+        User hcmStaff = User.builder().id(202L).fullName("Phạm Nhân Viên HCM").email("hcm.staff@demo.local").branch(hcmBranch).departmentEntity(hcmDept).build();
+
+        when(branchRepository.findAll()).thenReturn(List.of(hq, hnBranch, hcmBranch));
+        when(departmentRepository.findAll()).thenReturn(List.of(hnDept, hnSubDept, hcmDept));
+        when(userRepository.findAll()).thenReturn(List.of(hqDirector, hnManager, hcmManager, hnStaff, hcmStaff));
+        graphService.invalidate();
+
+        OrgGraphSnapshot snap = graphService.getSnapshot();
+
+        // 1. Chi nhánh con nối BELONGS_TO lên TSC; phòng con nối BELONGS_TO lên phòng cha
+        assertTrue(snap.getOutEdges("BRANCH:2").stream()
+                .anyMatch(e -> OrgGraphSnapshot.REL_BELONGS_TO.equals(e.relation()) && "BRANCH:1".equals(e.toId())));
+        assertTrue(snap.getOutEdges("BRANCH:3").stream()
+                .anyMatch(e -> OrgGraphSnapshot.REL_BELONGS_TO.equals(e.relation()) && "BRANCH:1".equals(e.toId())));
+        assertTrue(snap.getOutEdges("DEPT:21").stream()
+                .anyMatch(e -> OrgGraphSnapshot.REL_BELONGS_TO.equals(e.relation()) && "DEPT:20".equals(e.toId())));
+
+        // 2. Giám đốc chi nhánh con báo cáo trực tiếp (REPORTS_TO) lên Giám đốc TSC
+        assertTrue(snap.getOutEdges("USER:102").stream()
+                .anyMatch(e -> OrgGraphSnapshot.REL_REPORTS_TO.equals(e.relation()) && "USER:101".equals(e.toId())));
+        assertTrue(snap.getOutEdges("USER:103").stream()
+                .anyMatch(e -> OrgGraphSnapshot.REL_REPORTS_TO.equals(e.relation()) && "USER:101".equals(e.toId())));
+
+        // 3. BFS giữa 2 chi nhánh con hội tụ qua Trụ sở chính (BRANCH:1) trong 2 bước
+        Map<String, Object> branchTrace = graphService.traceRelation(snap, snap.getNode("BRANCH:2"), snap.getNode("BRANCH:3"));
+        assertEquals(true, branchTrace.get("connected"));
+        @SuppressWarnings("unchecked")
+        List<String> branchPath = (List<String>) branchTrace.get("path");
+        assertEquals(2, branchPath.size());
+        assertTrue(branchPath.stream().anyMatch(step -> step.contains("BRANCH:1") && step.contains("Trụ sở chính")),
+                "Đường nối BFS giữa 2 chi nhánh con phải đi qua Trụ sở chính (BRANCH:1): " + branchPath);
+
+        // 4. BFS giữa 2 nhân viên ở 2 chi nhánh con khác nhau hội tụ qua Trụ sở chính (BRANCH:1)
+        Map<String, Object> trace = graphService.traceRelation(snap, snap.getNode("USER:201"), snap.getNode("USER:202"));
+        assertEquals(true, trace.get("connected"));
+        assertEquals(false, trace.get("sameBranch"));
+        @SuppressWarnings("unchecked")
+        List<String> path = (List<String>) trace.get("path");
+        assertNotNull(path);
+        assertFalse(path.isEmpty());
+        assertTrue(path.stream().anyMatch(step -> step.contains("BRANCH:1") && step.contains("Trụ sở chính")),
+                "Đường nối BFS giữa 2 chi nhánh con phải hội tụ qua Trụ sở chính (BRANCH:1): " + path);
+    }
+
+    @Test
+    @DisplayName("20. Semantic Vector + Token thuần (0% hardcode): hỏi 'khởi tạo phép năm' khớp đúng leave:policy_manage và KHÔNG xả 40 quyền khác")
+    void shouldMatchMultiWordVietnamesePermissionQueryWithoutDumpingUnrelatedGrants() throws Exception {
+        EmbeddingClient semanticClient = mock(EmbeddingClient.class);
+        when(semanticClient.isAvailable()).thenReturn(true);
+        when(semanticClient.getProviderName()).thenReturn("local-onnx");
+        when(semanticClient.embedQuery("khởi tạo phép năm")).thenReturn(new float[]{1.0f, 0.0f});
+        when(semanticClient.embedBatch(any())).thenAnswer(inv -> {
+            List<String> texts = inv.getArgument(0);
+            List<float[]> vecs = new ArrayList<>(texts.size());
+            for (String t : texts) {
+                if (t.contains("leave:policy_manage")) vecs.add(new float[]{0.95f, 0.05f});
+                else if (t.contains("holiday:manage")) vecs.add(new float[]{0.55f, 0.45f});
+                else vecs.add(new float[]{0.0f, 1.0f}); // không liên quan
+            }
+            return vecs;
+        });
+        EmbeddingClientFactory factory = mock(EmbeddingClientFactory.class);
+        when(factory.getClient()).thenReturn(semanticClient);
+        ReflectionTestUtils.setField(support, "embeddingClientFactory", factory);
+
+        List<PermissionGrant> manyGrants = new ArrayList<>();
+        manyGrants.add(grant(19L, "leave:policy_manage", "Quản lý chính sách phép", "LEAVE", "SCOPE_TENANT", null));
+        manyGrants.add(grant(19L, "holiday:manage", "Quản lý ngày lễ & loại phép", "LEAVE", "SCOPE_TENANT", null));
+        manyGrants.add(grant(19L, "leave:approve", "Phê duyệt đơn nghỉ/OT", "LEAVE", "SCOPE_TENANT", null));
+        for (int i = 0; i < 40; i++) {
+            manyGrants.add(grant(19L, "bank:config_" + i, "Cấu hình ngân hàng " + i, "SYSTEM", "SCOPE_TENANT", null));
+        }
+        when(permissionGrantRepository.findActiveGrantsForSubject(eq(19L), any())).thenReturn(manyGrants);
+
+        ToolExecutionContext ctx = new ToolExecutionContext(hrManager, LocalDate.of(2026, 12, 25), Set.of(1L), null);
+        String json = domainGraphQueryTool.execute(ctx, Map.of(
+                "focus", List.of("PERMISSION"),
+                "self", true,
+                "query", "khởi tạo phép năm"
+        ));
+
+        var root = objectMapper.readTree(json);
+        var permNode = root.get("results").get("PERMISSION");
+        assertNull(permNode.get("departmentPermissions"), "Không được xả mảng departmentPermissions trăm phần tử");
+        assertTrue(permNode.get("activePermissionCount").asInt() >= 1);
+        assertTrue(permNode.get("activePermissionCount").asInt() <= 8, "Chỉ trả tối đa 8 quyền liên quan nhất");
+        assertEquals("leave:policy_manage", permNode.get("activePermissions").get(0).get("code").asText(),
+                "leave:policy_manage phải đứng đầu nhờ semantic vector + token overlap");
+        assertFalse(permNode.toString().contains("bank:config_"), "Tuyệt đối không lọt quyền ngân hàng/hệ thống");
+    }
+
+    @Test
+    @DisplayName("21. Hỏi quyền chung chung không có query/focusDomain -> chỉ trả tóm tắt theo module, không xả 40+ quyền thô")
+    void shouldReturnModuleSummaryInsteadOfDumpingAllPermissionsWhenNoFilterProvided() throws Exception {
+        List<PermissionGrant> manyGrants = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            manyGrants.add(grant(19L, "payroll:op_" + i, "Nghiệp vụ lương " + i, "PAYROLL", "SCOPE_TENANT", null));
+        }
+        manyGrants.add(grant(19L, "leave:policy_manage", "Quản lý chính sách phép", "LEAVE", "SCOPE_TENANT", null));
+        when(permissionGrantRepository.findActiveGrantsForSubject(eq(19L), any())).thenReturn(manyGrants);
+
+        ToolExecutionContext ctx = new ToolExecutionContext(hrManager, LocalDate.of(2026, 12, 25), Set.of(1L), null);
+        String json = domainGraphQueryTool.execute(ctx, Map.of(
+                "focus", List.of("PERMISSION"),
+                "self", true
+        ));
+
+        var permNode = objectMapper.readTree(json).get("results").get("PERMISSION");
+        assertEquals(21, permNode.get("totalActivePermissionCount").asInt());
+        assertEquals(20, permNode.get("permissionSummaryByModule").get("PAYROLL").asInt());
+        assertEquals(1, permNode.get("permissionSummaryByModule").get("LEAVE").asInt());
+        assertNull(permNode.get("activePermissions"), "Không xả mảng quyền thô khi không có bộ lọc");
     }
 }

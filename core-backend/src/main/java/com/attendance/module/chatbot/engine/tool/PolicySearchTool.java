@@ -160,13 +160,8 @@ public class PolicySearchTool implements ChatbotTool {
             return "NO_POLICY_MATCH: Không tìm thấy văn bản còn hiệu lực khớp với '" + query + "' theo bộ lọc đã chọn.";
         }
 
-        List<PolicyEmbeddingService.ScoredChunk> chunks = "ALL".equals(requestedDocType)
-                ? context.tryConsumePrefetchedPolicy(query)
-                : null;
-        if (chunks == null) {
-            chunks = embeddingService.searchRelevantChunks(
-                    query, searchPolicyIds, TOP_K, SIMILARITY_THRESHOLD);
-        }
+        List<PolicyEmbeddingService.ScoredChunk> chunks = embeddingService.searchRelevantChunks(
+                query, searchPolicyIds, TOP_K, SIMILARITY_THRESHOLD);
         boolean usedSoftFallback = false;
         if (chunks == null || chunks.isEmpty()) {
             chunks = embeddingService.searchRelevantChunks(

@@ -86,7 +86,7 @@ public class OrganizationGraphService {
         List<User> users = userRepository != null ? userRepository.findAll() : List.of();
         List<Shift> shifts = shiftRepository != null ? shiftRepository.findAll() : List.of();
 
-        // 1. BRANCH nodes
+        // 1. BRANCH nodes + BELONGS_TO -> parent BRANCH (hội tụ về Trụ sở chính TSC)
         for (Branch b : branches) {
             if (b == null || b.getId() == null) continue;
             Map<String, Object> props = new LinkedHashMap<>();
@@ -97,8 +97,17 @@ public class OrganizationGraphService {
             nodes.put(OrgGraphSnapshot.branchNodeId(b.getId()),
                     new GraphNode(OrgGraphSnapshot.branchNodeId(b.getId()), OrgGraphSnapshot.TYPE_BRANCH, b.getId(), b.getBranchName(), props));
         }
+        for (Branch b : branches) {
+            if (b == null || b.getId() == null || b.getParent() == null || b.getParent().getId() == null) continue;
+            if (Objects.equals(b.getId(), b.getParent().getId())) continue;
+            String parentNodeId = OrgGraphSnapshot.branchNodeId(b.getParent().getId());
+            if (nodes.containsKey(parentNodeId)) {
+                edges.add(new GraphEdge(OrgGraphSnapshot.branchNodeId(b.getId()),
+                        OrgGraphSnapshot.REL_BELONGS_TO, parentNodeId, "Trực thuộc chi nhánh cha"));
+            }
+        }
 
-        // 2. DEPARTMENT nodes + BELONGS_TO -> BRANCH
+        // 2. DEPARTMENT nodes + BELONGS_TO -> BRANCH & parent DEPARTMENT
         for (Department d : departments) {
             if (d == null || d.getId() == null) continue;
             String dId = OrgGraphSnapshot.deptNodeId(d.getId());
@@ -108,6 +117,15 @@ public class OrganizationGraphService {
             nodes.put(dId, new GraphNode(dId, OrgGraphSnapshot.TYPE_DEPARTMENT, d.getId(), d.getDepartmentName(), props));
             if (d.getBranch() != null && d.getBranch().getId() != null) {
                 edges.add(new GraphEdge(dId, OrgGraphSnapshot.REL_BELONGS_TO, OrgGraphSnapshot.branchNodeId(d.getBranch().getId()), null));
+            }
+        }
+        for (Department d : departments) {
+            if (d == null || d.getId() == null || d.getParent() == null || d.getParent().getId() == null) continue;
+            if (Objects.equals(d.getId(), d.getParent().getId())) continue;
+            String parentDeptNodeId = OrgGraphSnapshot.deptNodeId(d.getParent().getId());
+            if (nodes.containsKey(parentDeptNodeId)) {
+                edges.add(new GraphEdge(OrgGraphSnapshot.deptNodeId(d.getId()),
+                        OrgGraphSnapshot.REL_BELONGS_TO, parentDeptNodeId, "Trực thuộc phòng ban cha"));
             }
         }
 
@@ -181,6 +199,10 @@ public class OrganizationGraphService {
                 if (effBranch != null && effBranch.getManager() != null
                         && !Objects.equals(effBranch.getManager().getId(), u.getId())) {
                     lineMgrId = effBranch.getManager().getId();
+                } else if (effBranch != null && effBranch.getParent() != null
+                        && effBranch.getParent().getManager() != null
+                        && !Objects.equals(effBranch.getParent().getManager().getId(), u.getId())) {
+                    lineMgrId = effBranch.getParent().getManager().getId();
                 }
             }
             if (lineMgrId != null) {
@@ -492,7 +514,7 @@ public class OrganizationGraphService {
             out.put("sameBranch", fromBranch != null && fromBranch.equals(toBranch));
         }
 
-        List<String> pathSteps = bfsShortestPath(snap, from.id(), to.id(), 5);
+        List<String> pathSteps = bfsShortestPath(snap, from.id(), to.id(), 6);
         out.put("connected", !pathSteps.isEmpty() || from.id().equals(to.id()));
         out.put("path", pathSteps);
         return out;

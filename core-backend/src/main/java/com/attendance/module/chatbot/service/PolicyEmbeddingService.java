@@ -2,11 +2,15 @@ package com.attendance.module.chatbot.service;
 
 import com.attendance.module.chatbot.model.PolicyKnowledgeChunk;
 import com.attendance.module.chatbot.repository.PolicyKnowledgeChunkRepository;
+import com.attendance.module.chatbot.service.client.ChatModelClient;
+import com.attendance.module.chatbot.service.client.ChatModelClientFactory;
 import com.attendance.module.chatbot.service.client.EmbeddingClient;
 import com.attendance.module.chatbot.service.client.EmbeddingClientFactory;
 import com.attendance.module.system.model.Policy;
 import com.attendance.module.system.model.PolicyDocumentType;
 import com.attendance.module.system.repository.PolicyRepository;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -64,15 +68,13 @@ public class PolicyEmbeddingService {
     private com.attendance.module.chatbot.engine.graph.OrganizationGraphService organizationGraphService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.attendance.module.chatbot.service.client.ChatModelClientFactory chatModelClientFactory;
+    private ChatModelClientFactory chatModelClientFactory;
 
-    private static final int REGEX_UNICODE_FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.UNICODE_CHARACTER_CLASS;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
     private static final Pattern SENTENCE_SPLIT_PATTERN = Pattern.compile("(?:(?<=[.!?])\\s+|\\r?\\n|;\\s*)");
-    private static final Pattern UNIT_MINUTES_PATTERN = Pattern.compile("\\b\\d+\\s*phút\\b", REGEX_UNICODE_FLAGS);
-    private static final Pattern UNIT_HOURS_PATTERN = Pattern.compile("\\b\\d+(?:[.,]\\d+)?\\s*(?:giờ|tiếng)\\b", REGEX_UNICODE_FLAGS);
-    private static final Pattern UNIT_DAYS_PATTERN = Pattern.compile("\\b\\d+\\s*ngày\\s*(?:phép|nghỉ|làm\\s*việc|/\\s*năm|/\\s*tháng|/\\s*tuần)\\b", REGEX_UNICODE_FLAGS);
-    private static final Pattern UNIT_CURRENCY_PATTERN = Pattern.compile("\\b\\d+(?:[.,]\\d+)*\\s*(?:vnđ|vnd|đồng|nghìn\\s*đồng|nghìn|triệu\\s*đồng|triệu)\\b", REGEX_UNICODE_FLAGS);
-    private static final Pattern UNIT_MULTIPLIER_PATTERN = Pattern.compile("(?:hệ\\s*số|tỷ\\s*lệ|mức\\s*hưởng)\\s*\\d+(?:[.,]\\d+)?|\\b\\d+(?:[.,]\\d+)?\\s*(?:%|lần\\s*đơn\\s*giá)", REGEX_UNICODE_FLAGS);
+    private static final double SEMANTIC_FALLBACK_SUPERSESSION_THRESHOLD = 0.52;
+    private static final double SEMANTIC_CANDIDATE_PREFILTER_THRESHOLD = 0.30;
 
     @Getter
     @Builder
@@ -172,7 +174,8 @@ public class PolicyEmbeddingService {
         int dimension = client.getDimension();
 
         List<PolicyChunkingService.RawChunk> rawChunks =
-                chunkingService.splitIntoChunks(policy.getTitle(), policy.getContent(), provider, "default");
+                chunkingService.splitIntoChunks(
+                        policy.getTitle(), policy.getDocumentType(), policy.getContent(), provider, "default");
 
         if (rawChunks.isEmpty()) {
             return 0;
@@ -539,14 +542,17 @@ public class PolicyEmbeddingService {
             return sectionTitle != null ? sectionTitle.trim() : "";
         }
         String text = chunkContent.trim();
-        // Bỏ dòng 1 dạng "[Quy chế: ...]\n" nếu theo sau là dòng "[Tiêu đề điều khoản]"
-        if (text.startsWith("[")) {
+        // Bỏ các dòng metadata mở đầu dạng "[QUY CHẾ | ...]" / "[Quy chế: ...]" cho tới dòng tiêu đề điều khoản "[Điều ...]"
+        while (text.startsWith("[")) {
             int firstNewline = text.indexOf('\n');
-            if (firstNewline > 0) {
-                String rest = text.substring(firstNewline + 1).trim();
-                if (rest.startsWith("[")) {
-                    text = rest;
-                }
+            if (firstNewline <= 0) {
+                break;
+            }
+            String rest = text.substring(firstNewline + 1).trim();
+            if (rest.startsWith("[")) {
+                text = rest;
+            } else {
+                break;
             }
         }
         // Bỏ cặp ngoặc vuông bao quanh dòng tiêu đề điều khoản "[Điều 1...]"
@@ -593,65 +599,19 @@ public class PolicyEmbeddingService {
         return statements;
     }
 
-    /**
-     * Trích xuất tập các lớp đơn vị đo lường định lượng phổ quát trong tiếng Việt
-     * (Thời lượng phút/giờ/ngày, Tiền tệ, Hệ số/Tỷ lệ %) để phân biệt chính xác các quy định định lượng khác chiều.
-     */
-    static Set<String> extractQuantitativeUnitClasses(String text) {
-        if (text == null || text.isBlank()) {
-            return Collections.emptySet();
-        }
-        Set<String> units = new LinkedHashSet<>();
-        if (UNIT_MINUTES_PATTERN.matcher(text).find()) {
-            units.add("MINUTES");
-        }
-        if (UNIT_HOURS_PATTERN.matcher(text).find()) {
-            units.add("HOURS");
-        }
-        if (UNIT_DAYS_PATTERN.matcher(text).find()) {
-            units.add("DAYS");
-        }
-        if (UNIT_CURRENCY_PATTERN.matcher(text).find()) {
-            units.add("CURRENCY");
-        }
-        if (UNIT_MULTIPLIER_PATTERN.matcher(text).find()) {
-            units.add("MULTIPLIER");
-        }
-        return units;
-    }
-
-    /**
-     * Nhận diện điều khoản vỏ hành chính của văn bản (Mục đích & phạm vi áp dụng, Hiệu lực thi hành, Tổ chức thực hiện)
-     * vốn không chứa quy tắc định lượng độc lập và sẽ tự động đóng khi 100% điều khoản nội dung của văn bản cũ đã bị thay thế.
-     */
-    static boolean isAdministrativeWrapperClause(String sectionTitle, String cleanClauseText) {
-        if (!extractQuantitativeUnitClasses(cleanClauseText).isEmpty()) {
-            return false;
-        }
-        String foldedTitle = foldDiacritics((sectionTitle != null ? sectionTitle : "").toLowerCase(Locale.ROOT));
-        String foldedBody = foldDiacritics((cleanClauseText != null ? cleanClauseText : "").toLowerCase(Locale.ROOT));
-        return foldedTitle.contains("muc dich")
-                || foldedTitle.contains("pham vi ap dung")
-                || foldedTitle.contains("hieu luc thi hanh")
-                || foldedTitle.contains("to chuc thuc hien")
-                || foldedTitle.contains("dieu khoan thi hanh")
-                || (foldedBody.contains("hieu luc ke tu ngay") && foldedBody.length() < 350);
-    }
-
     private record PreparedClause(
             PolicyKnowledgeChunk chunk,
             String cleanText,
             Set<String> clauseTokens,
-            Set<String> unitClasses,
             List<String> statements,
-            List<float[]> statementVectors,
-            List<Set<String>> statementUnits
+            List<float[]> statementVectors
     ) {}
 
     /**
-     * Đối chiếu Ngữ nghĩa Động & Nối con trỏ Kế thừa Điều khoản (Zero-Hardcode Dynamic Clause Reconciliation):
-     * Tự động bóc tách từng mệnh đề nguyên tử của văn bản mới, tìm điều khoản tương ứng ở các văn bản cũ hơn
-     * cùng danh mục để gán `supersededByChunkId = newChunk.getId()` và chuyển điều khoản cũ sang `ARCHIVED`.
+     * Đối chiếu Ngữ nghĩa Động & Nối con trỏ Kế thừa Điều khoản (Semantic + LLM Batch Reconciliation):
+     * - Khi LLM khả dụng: gửi 1 lượt batch JSON gồm các điều khoản cũ cùng danh mục và điều khoản mới
+     *   để LLM xác nhận chính xác cặp thay thế (không dùng regex đơn vị hay từ khóa vỏ hành chính hardcode).
+     * - Khi LLM ngoại tuyến hoặc lỗi: fallback sang so khớp thuần ngữ nghĩa (vector mệnh đề + giao từ phi-số).
      */
     private List<PolicyKnowledgeChunk> reconcileCategoryClauses(
             Policy currentPolicy,
@@ -699,73 +659,192 @@ public class PolicyEmbeddingService {
             List<PolicyKnowledgeChunk> olderChunks,
             List<PolicyKnowledgeChunk> newerChunks,
             EmbeddingClient client) {
+        if (olderChunks == null || olderChunks.isEmpty() || newerChunks == null || newerChunks.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        // Nhánh chính: dùng LLM xác nhận theo ngữ nghĩa trong 1 batch call duy nhất (0 regex nghiệp vụ)
+        Optional<Map<Long, Long>> llmDecisions = reconcileWithLlm(olderChunks, newerChunks);
+        if (llmDecisions.isPresent()) {
+            return applySupersessionMap(olderChunks, newerChunks, llmDecisions.get(), "LLM");
+        }
+
+        // Nhánh dự phòng ngoại tuyến: thuần ngữ nghĩa vector + giao từ phi-số (không regex đơn vị / từ khóa)
         List<PreparedClause> preparedNew = prepareClauses(newerChunks, client);
         List<PreparedClause> preparedOld = prepareClauses(olderChunks, client);
+        Map<Long, Long> fallbackDecisions = new LinkedHashMap<>();
+        for (PreparedClause oldClause : preparedOld) {
+            PolicyKnowledgeChunk bestNew = findSupersedingNewChunkSemanticFallback(oldClause, preparedNew);
+            if (bestNew != null && oldClause.chunk().getId() != null && bestNew.getId() != null) {
+                fallbackDecisions.put(oldClause.chunk().getId(), bestNew.getId());
+            }
+        }
+        return applySupersessionMap(olderChunks, newerChunks, fallbackDecisions, "SEMANTIC_FALLBACK");
+    }
+
+    private List<PolicyKnowledgeChunk> applySupersessionMap(
+            List<PolicyKnowledgeChunk> olderChunks,
+            List<PolicyKnowledgeChunk> newerChunks,
+            Map<Long, Long> oldToNewIdMap,
+            String mode) {
+        if (oldToNewIdMap == null || oldToNewIdMap.isEmpty()) {
+            return Collections.emptyList();
+        }
+        Map<Long, PolicyKnowledgeChunk> oldById = new LinkedHashMap<>();
+        for (PolicyKnowledgeChunk c : olderChunks) {
+            if (c != null && c.getId() != null) oldById.put(c.getId(), c);
+        }
+        Map<Long, PolicyKnowledgeChunk> newById = new LinkedHashMap<>();
+        for (PolicyKnowledgeChunk c : newerChunks) {
+            if (c != null && c.getId() != null) newById.put(c.getId(), c);
+        }
 
         List<PolicyKnowledgeChunk> modified = new ArrayList<>();
-        Map<Long, List<PreparedClause>> oldByPolicy = new LinkedHashMap<>();
-        for (PreparedClause po : preparedOld) {
-            Long pid = po.chunk().getPolicy().getId();
-            oldByPolicy.computeIfAbsent(pid, k -> new ArrayList<>()).add(po);
-        }
-
-        for (PreparedClause oldClause : preparedOld) {
-            PolicyKnowledgeChunk bestNew = findSupersedingNewChunk(oldClause, preparedNew);
-            if (bestNew != null) {
-                PolicyKnowledgeChunk oc = oldClause.chunk();
-                oc.setIsActive(false);
-                oc.setLifecycleStage("ARCHIVED");
-                oc.setSupersededByChunkId(bestNew.getId());
-                modified.add(oc);
-                log.info("Dynamic Clause Lineage: Điều khoản cũ [ID={} - {}] (Policy #{}) được thay thế bởi [ID={} - {}] (Policy #{})",
-                        oc.getId(), oc.getTitle(), oc.getPolicy().getId(),
-                        bestNew.getId(), bestNew.getTitle(), bestNew.getPolicy().getId());
+        for (Map.Entry<Long, Long> entry : oldToNewIdMap.entrySet()) {
+            PolicyKnowledgeChunk oldChunk = oldById.get(entry.getKey());
+            PolicyKnowledgeChunk newChunk = newById.get(entry.getValue());
+            if (oldChunk == null || newChunk == null) {
+                continue;
             }
+            oldChunk.setIsActive(false);
+            oldChunk.setLifecycleStage("ARCHIVED");
+            oldChunk.setSupersededByChunkId(newChunk.getId());
+            modified.add(oldChunk);
+            log.info("Dynamic Clause Lineage [{}]: Điều khoản cũ [ID={} - {}] (Policy #{}) được thay thế bởi [ID={} - {}] (Policy #{})",
+                    mode,
+                    oldChunk.getId(), oldChunk.getTitle(), oldChunk.getPolicy() != null ? oldChunk.getPolicy().getId() : null,
+                    newChunk.getId(), newChunk.getTitle(), newChunk.getPolicy() != null ? newChunk.getPolicy().getId() : null);
         }
-
-        // Nếu 100% điều khoản quy định thực chất của một văn bản cũ đã bị thay thế, tự động đóng các điều khoản vỏ hành chính còn sót lại
-        PolicyKnowledgeChunk primaryNewChunk = newerChunks.get(0);
-        for (List<PreparedClause> policyClauses : oldByPolicy.values()) {
-            int substantiveTotal = 0;
-            int substantiveSuperseded = 0;
-            List<PolicyKnowledgeChunk> remainingWrappers = new ArrayList<>();
-            PolicyKnowledgeChunk firstSupersedingTarget = primaryNewChunk;
-
-            for (PreparedClause pc : policyClauses) {
-                PolicyKnowledgeChunk c = pc.chunk();
-                if (isAdministrativeWrapperClause(c.getTitle(), pc.cleanText())) {
-                    if (Boolean.TRUE.equals(c.getIsActive())) {
-                        remainingWrappers.add(c);
-                    }
-                } else {
-                    substantiveTotal++;
-                    if (!Boolean.TRUE.equals(c.getIsActive())) {
-                        substantiveSuperseded++;
-                        if (c.getSupersededByChunkId() != null) {
-                            for (PolicyKnowledgeChunk nc : newerChunks) {
-                                if (Objects.equals(nc.getId(), c.getSupersededByChunkId())) {
-                                    firstSupersedingTarget = nc;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (substantiveTotal > 0 && substantiveSuperseded == substantiveTotal && !remainingWrappers.isEmpty()) {
-                for (PolicyKnowledgeChunk wrapper : remainingWrappers) {
-                    wrapper.setIsActive(false);
-                    wrapper.setLifecycleStage("ARCHIVED");
-                    wrapper.setSupersededByChunkId(firstSupersedingTarget != null ? firstSupersedingTarget.getId() : null);
-                    modified.add(wrapper);
-                    log.info("Dynamic Clause Lineage: Đóng điều khoản vỏ hành chính [ID={} - {}] do toàn bộ {} điều khoản nội dung của Policy #{} đã bị thay thế",
-                            wrapper.getId(), wrapper.getTitle(), substantiveTotal, wrapper.getPolicy().getId());
-                }
-            }
-        }
-
         return modified;
+    }
+
+    /**
+     * Lọc ứng viên văn bản cũ có liên quan ngữ nghĩa và gọi 1 lượt LLM duy nhất để xác nhận cặp điều khoản bị thay thế.
+     */
+    private Optional<Map<Long, Long>> reconcileWithLlm(
+            List<PolicyKnowledgeChunk> olderChunks,
+            List<PolicyKnowledgeChunk> newerChunks) {
+        ChatModelClient chatClient = chatModelClientFactory != null ? chatModelClientFactory.getClient() : null;
+        if (chatClient == null || !chatClient.isAvailable()) {
+            return Optional.empty();
+        }
+
+        // Lọc các văn bản cũ có ít nhất 1 chunk đủ gần nghĩa với văn bản mới để tránh gửi quá nhiều văn bản không liên quan
+        Set<Long> candidateOldPolicyIds = new LinkedHashSet<>();
+        for (PolicyKnowledgeChunk oldC : olderChunks) {
+            if (oldC == null || oldC.getPolicy() == null || oldC.getPolicy().getId() == null) continue;
+            for (PolicyKnowledgeChunk newC : newerChunks) {
+                if (newC == null) continue;
+                double sim = computeCosineSimilarity(oldC.getEmbeddingVector(), newC.getEmbeddingVector());
+                if (sim >= SEMANTIC_CANDIDATE_PREFILTER_THRESHOLD) {
+                    candidateOldPolicyIds.add(oldC.getPolicy().getId());
+                    break;
+                }
+            }
+        }
+        if (candidateOldPolicyIds.isEmpty()) {
+            return Optional.of(Collections.emptyMap());
+        }
+
+        List<PolicyKnowledgeChunk> scopedOldChunks = olderChunks.stream()
+                .filter(c -> c != null && c.getId() != null && c.getPolicy() != null
+                        && candidateOldPolicyIds.contains(c.getPolicy().getId()))
+                .toList();
+        if (scopedOldChunks.isEmpty()) {
+            return Optional.of(Collections.emptyMap());
+        }
+
+        try {
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("newClauses", newerChunks.stream()
+                    .filter(c -> c != null && c.getId() != null)
+                    .map(this::toLlmClausePayload)
+                    .toList());
+            payload.put("oldClauses", scopedOldChunks.stream()
+                    .map(this::toLlmClausePayload)
+                    .toList());
+
+            String systemInstruction = """
+                    Bạn là bộ đối chiếu phiên bản quy chế nội bộ doanh nghiệp.
+                    Nhiệm vụ: So sánh danh sách điều khoản MỚI (newClauses) với các điều khoản CŨ đang hiệu lực (oldClauses) cùng danh mục để xác định chính xác điều khoản cũ nào bị điều khoản mới sửa đổi hoặc thay thế.
+                    Nguyên tắc bắt buộc:
+                    1. Một điều khoản mới có thể thay thế 1 hoặc nhiều điều khoản cũ nếu điều khoản mới quy định lại, điều chỉnh mức/ngưỡng/cách tính hoặc gộp cùng chủ đề quy định đó.
+                    2. TUYỆT ĐỐI KHÔNG đánh dấu thay thế cho các điều khoản độc lập khác nội dung (ví dụ: văn bản mới chỉ sửa mức phạt đi muộn thì giữ nguyên điều khoản giờ làm chuẩn hoặc hệ số OT của văn bản cũ).
+                    3. Nếu 100% các điều khoản quy định nội dung thực chất của một văn bản cũ (cùng policyId) đã bị văn bản mới thay thế, hãy đánh dấu thay thế luôn các điều khoản thủ tục mở đầu/phạm vi/hiệu lực thi hành của văn bản cũ đó về điều khoản mới đại diện để đóng trọn văn bản cũ.
+                    4. Chỉ sử dụng đúng chunkId có trong oldClauses và newClauses; không bịa ID. Nếu không có điều khoản nào bị thay thế, trả {"replacements": []}.
+                    Chỉ trả về JSON thuần túy, không markdown, không giải thích:
+                    {"replacements": [{"oldChunkId": 101, "newChunkId": 201}]}
+                    """;
+
+            String rawResponse = chatClient.generateResponse(systemInstruction, objectMapper.writeValueAsString(payload));
+            if (rawResponse == null || rawResponse.isBlank()) {
+                return Optional.empty();
+            }
+            return Optional.of(parseLlmReconciliationJson(rawResponse, scopedOldChunks, newerChunks));
+        } catch (Exception e) {
+            log.warn("Đối chiếu thay thế điều khoản bằng LLM thất bại, chuyển sang fallback vector: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    private Map<String, Object> toLlmClausePayload(PolicyKnowledgeChunk chunk) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("chunkId", chunk.getId());
+        if (chunk.getPolicy() != null) {
+            map.put("policyId", chunk.getPolicy().getId());
+            map.put("policyTitle", chunk.getPolicy().getTitle());
+        }
+        map.put("sectionCode", chunk.getSectionCode());
+        map.put("title", chunk.getTitle());
+        String clean = extractCleanClauseText(
+                chunk.getPolicy() != null ? chunk.getPolicy().getTitle() : null,
+                chunk.getTitle(),
+                chunk.getChunkContent());
+        map.put("content", clean.length() > 1000 ? clean.substring(0, 1000) + "..." : clean);
+        return map;
+    }
+
+    private Map<Long, Long> parseLlmReconciliationJson(
+            String rawResponse,
+            List<PolicyKnowledgeChunk> validOldChunks,
+            List<PolicyKnowledgeChunk> validNewChunks) throws Exception {
+        String cleanJson = rawResponse.trim();
+        if (cleanJson.startsWith("```")) {
+            int firstNewline = cleanJson.indexOf('\n');
+            if (firstNewline != -1) {
+                cleanJson = cleanJson.substring(firstNewline + 1);
+            }
+            if (cleanJson.endsWith("```")) {
+                cleanJson = cleanJson.substring(0, cleanJson.length() - 3);
+            }
+            cleanJson = cleanJson.trim();
+        }
+
+        Set<Long> validOldIds = validOldChunks.stream()
+                .map(PolicyKnowledgeChunk::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<Long> validNewIds = validNewChunks.stream()
+                .map(PolicyKnowledgeChunk::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        JsonNode root = objectMapper.readTree(cleanJson);
+        Map<Long, Long> result = new LinkedHashMap<>();
+        JsonNode arr = root.get("replacements");
+        if (arr != null && arr.isArray()) {
+            for (JsonNode item : arr) {
+                if (item == null || !item.hasNonNull("oldChunkId") || !item.hasNonNull("newChunkId")) {
+                    continue;
+                }
+                long oldId = item.get("oldChunkId").asLong();
+                long newId = item.get("newChunkId").asLong();
+                if (validOldIds.contains(oldId) && validNewIds.contains(newId)) {
+                    result.putIfAbsent(oldId, newId);
+                }
+            }
+        }
+        return result;
     }
 
     private List<PreparedClause> prepareClauses(List<PolicyKnowledgeChunk> chunks, EmbeddingClient client) {
@@ -774,71 +853,40 @@ public class PolicyEmbeddingService {
             String policyTitle = c.getPolicy() != null ? c.getPolicy().getTitle() : null;
             String cleanText = extractCleanClauseText(policyTitle, c.getTitle(), c.getChunkContent());
             Set<String> tokens = extractMeaningfulTokens(cleanText);
-            Set<String> units = extractQuantitativeUnitClasses(cleanText);
             List<String> statements = decomposeIntoAtomicStatements(cleanText);
             List<float[]> stmtVecs = new ArrayList<>(statements.size());
-            List<Set<String>> stmtUnits = new ArrayList<>(statements.size());
             for (String stmt : statements) {
                 float[] v = (client != null) ? client.embedQuery(stmt) : c.getEmbeddingVector();
                 stmtVecs.add(v);
-                stmtUnits.add(extractQuantitativeUnitClasses(stmt));
             }
-            result.add(new PreparedClause(c, cleanText, tokens, units, statements, stmtVecs, stmtUnits));
+            result.add(new PreparedClause(c, cleanText, tokens, statements, stmtVecs));
         }
         return result;
     }
 
-    private PolicyKnowledgeChunk findSupersedingNewChunk(PreparedClause oldClause, List<PreparedClause> newClauses) {
-        if (isAdministrativeWrapperClause(oldClause.chunk().getTitle(), oldClause.cleanText())) {
-            return null;
-        }
+    private PolicyKnowledgeChunk findSupersedingNewChunkSemanticFallback(
+            PreparedClause oldClause,
+            List<PreparedClause> newClauses) {
         PolicyKnowledgeChunk bestChunk = null;
         double bestScore = 0.0;
 
         for (PreparedClause newClause : newClauses) {
-            if (isAdministrativeWrapperClause(newClause.chunk().getTitle(), newClause.cleanText())) {
-                continue;
-            }
-            // Nếu cả 2 điều khoản đều là quy định định lượng nhưng khác hẳn chiều đơn vị đo lường -> không bao giờ ghi đè nhau
-            if (!oldClause.unitClasses().isEmpty() && !newClause.unitClasses().isEmpty()
-                    && Collections.disjoint(oldClause.unitClasses(), newClause.unitClasses())) {
-                continue;
-            }
-
             double maxPairScore = 0.0;
             for (int i = 0; i < oldClause.statements().size(); i++) {
                 String oStmt = oldClause.statements().get(i);
                 float[] oVec = oldClause.statementVectors().get(i);
-                Set<String> oUnits = oldClause.statementUnits().get(i);
                 Set<String> oTokens = extractMeaningfulTokens(oStmt);
 
                 for (int j = 0; j < newClause.statements().size(); j++) {
                     String nStmt = newClause.statements().get(j);
                     float[] nVec = newClause.statementVectors().get(j);
-                    Set<String> nUnits = newClause.statementUnits().get(j);
                     Set<String> nTokens = extractMeaningfulTokens(nStmt);
-
-                    boolean unitMatched = !oUnits.isEmpty() && !nUnits.isEmpty() && !Collections.disjoint(oUnits, nUnits);
-                    if (!oUnits.isEmpty() && !nUnits.isEmpty() && !unitMatched) {
-                        continue;
-                    }
 
                     double cosine = Math.max(0.0, computeCosineSimilarity(oVec, nVec));
                     double stmtOverlap = computeNonNumericTokenOverlap(oTokens, nTokens);
                     double clauseOverlap = computeNonNumericTokenOverlap(oldClause.clauseTokens(), newClause.clauseTokens());
                     double lexical = Math.max(stmtOverlap, clauseOverlap);
-
-                    double score;
-                    if (unitMatched) {
-                        // Cùng danh mục quy chế + cùng loại đơn vị định lượng (MINUTES / HOURS / CURRENCY / MULTIPLIER / DAYS)
-                        // kèm tương đồng ngữ cảnh từ vựng hoặc vector
-                        score = 0.45 + 0.30 * cosine + 0.25 * lexical;
-                        if (lexical == 0.0 && cosine < 0.40) {
-                            score = 0.0;
-                        }
-                    } else {
-                        score = 0.60 * cosine + 0.40 * lexical;
-                    }
+                    double score = 0.65 * cosine + 0.35 * lexical;
 
                     if (score > maxPairScore) {
                         maxPairScore = score;
@@ -846,7 +894,7 @@ public class PolicyEmbeddingService {
                 }
             }
 
-            if (maxPairScore >= 0.48 && maxPairScore > bestScore) {
+            if (maxPairScore >= SEMANTIC_FALLBACK_SUPERSESSION_THRESHOLD && maxPairScore > bestScore) {
                 bestScore = maxPairScore;
                 bestChunk = newClause.chunk();
             }

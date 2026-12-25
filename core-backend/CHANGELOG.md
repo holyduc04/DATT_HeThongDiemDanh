@@ -1,4 +1,31 @@
 
+2026-12-24 ; Fix - Bổ sung cạnh phân cấp `Branch.parent -> TSC` & `Department.parent` vào `OrganizationGraphService` để đồ thị tổ chức liên thông đúng cây đơn vị
+
+#### Mô tả:
+- `OrganizationGraphService.java`: bổ sung cạnh `BRANCH con --[BELONGS_TO]--> BRANCH cha` (hội tụ về Trụ sở chính `TSC`), `DEPT con --[BELONGS_TO]--> DEPT cha`, cạnh `REPORTS_TO` từ Giám đốc chi nhánh con lên Giám đốc chi nhánh cha (`parent.manager`), và nâng giới hạn BFS `bfsShortestPath` lên `6` hop để nối thông các đơn vị khác chi nhánh qua `TSC`.
+- **Kiểm thử:** bổ sung test #19 (`shouldConnectChildBranchesToHqAndDepartmentsToParentForCrossBranchBfs`) trong `DomainGraphQueryServiceTest.java`.
+
+---
+
+2026-12-24 ; Refactor - Bỏ regex/keyword hardcode ở nhánh Quy chế: đối chiếu thay thế điều khoản bằng Semantic + LLM Batch, chunking theo `PolicyDocumentType` + recursive overlap, bỏ regex prefetch
+
+#### Mô tả:
+- `PolicyEmbeddingService.java`: xóa toàn bộ 5 regex đơn vị định lượng (`UNIT_MINUTES/HOURS/DAYS/CURRENCY/MULTIPLIER_PATTERN`) và chuỗi vỏ hành chính hardcode trong `isAdministrativeWrapperClause`; thay `supersedeMatchingClauses` bằng đối chiếu 1 lượt **LLM Batch JSON** (lọc thô ứng viên ngữ nghĩa `>= 0.30` trước, validate chặt `oldChunkId`/`newChunkId` trả về) và fallback thuần vector + giao từ phi-số khi LLM ngoại tuyến; chuẩn hóa `extractCleanClauseText` lột đủ các dòng header metadata `[...]`.
+- `PolicyChunkingService.java`: xóa `resolveDocumentPrefix` đoán loại văn bản từ chuỗi tiêu đề, chuyển sang lấy nhãn trực tiếp từ `PolicyDocumentType` (`POLICY`/`ANNOUNCEMENT`) của bản ghi `Policy`; bổ sung **recursive size splitting** (`MAX_CHUNK_CHARS=1800`, `OVERLAP_CHARS=200`) theo ranh giới đoạn → dòng → câu → khoảng trắng khi một điều khoản quá dài.
+- `UnifiedAgentOrchestrator.java`, `ToolExecutionContext.java`, `PolicySearchTool.java`: xóa nhánh speculative prefetch bằng regex từ khóa cứng trong `UnifiedAgentOrchestrator` và các trường/hàm prefetch đi kèm (`attachSpeculativePolicyPrefetch`, `tryConsumePrefetchedPolicy`), để Agent đọc trực tiếp RAM cache (`PolicyVectorMemoryCache`, `< 2ms`) qua `query_domain_graph`/`search_policy`.
+- **Kiểm thử:** cập nhật `PolicyChunkingServiceTest.java` (thêm test `PolicyDocumentType` và recursive split có overlap) và `PolicyEmbeddingServiceTest.java` (kiểm chứng cả nhánh LLM Batch Reconciliation nối phả hệ `#1 → #4 → #5` + Forward/Backward lineage lẫn nhánh Offline Semantic Fallback không regex) — xác minh **90/90** test PASS trên 10 bộ test chatbot & quy chế trong Docker Maven.
+
+---
+
+2026-12-25 ; Fix - Lọc quyền bằng Semantic Vector (`EmbeddingClientFactory`) + Token thuần (0% hardcode) & chặn xả tràn 100 quyền trong `PermissionDomainContributor` / `OrgGraphInspectTool`
+
+#### Mô tả:
+- `ChatbotQuerySupport.java`: bỏ toàn bộ hardcode từ khóa tiếng Việt; dùng Semantic Vector (`EmbeddingClientFactory.embedBatch` cache RAM + `QueryEmbeddingCache`) kết hợp so khớp token thuần trên `code/name/description/module` trong DB (trả tối đa 8 quyền liên quan nhất); bổ sung `myPermissionSummaryByModule` và overload `myPermissionsOnDepartment(user, deptId, keyword)`.
+- `PermissionDomainContributor.java` & `OrgGraphInspectTool.java`: bỏ xả toàn bộ mảng 100 `departmentPermissions` / `myActivePermissions` không lọc; khi hỏi quyền nào chỉ trả đúng nhóm quyền đó, khi không có bộ lọc chỉ trả tóm tắt số lượng theo module.
+- **Kiểm thử:** bổ sung 2 test mới (#20, #21) trong `DomainGraphQueryServiceTest.java`.
+
+---
+
 2026-12-24 ; Feat & Refactor - Kiến trúc Đồ thị Nghiệp vụ thống nhất (`Base Graph Tĩnh + Overlay DAG Động`) qua 1 đường đọc MCP duy nhất `query_domain_graph` & Lớp Cạnh Quyền Động (Zanzibar/ReBAC)
 
 #### Mô tả:

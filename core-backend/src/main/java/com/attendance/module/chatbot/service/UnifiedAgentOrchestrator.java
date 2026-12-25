@@ -74,9 +74,6 @@ public class UnifiedAgentOrchestrator {
     private com.attendance.module.chatbot.repository.ChatbotActionJobRepository chatbotActionJobRepository;
 
     @Autowired(required = false)
-    private PolicyEmbeddingService policyEmbeddingService;
-
-    @Autowired(required = false)
     private OrganizationGraphService organizationGraphService;
 
     @Autowired(required = false)
@@ -196,23 +193,6 @@ public class UnifiedAgentOrchestrator {
             if (spec != null && spec.name() != null) {
                 availableToolNames.add(spec.name());
             }
-        }
-
-        // Speculative Policy RAG prefetch trên RAM khi câu hỏi có từ khóa quy chế
-        if (policyEmbeddingService != null && parallelExecutor != null
-                && authorizedPolicyIds != null && !authorizedPolicyIds.isEmpty()
-                && userMessage != null
-                && userMessage.matches("(?iu).*(?:quy chế|quy định|nội quy|phạt|chế độ|phúc lợi|chính sách|điều khoản|đi muộn|nghỉ phép).*")) {
-            String prefetchQuery = userMessage.trim();
-            CompletableFuture<List<PolicyEmbeddingService.ScoredChunk>> prefetchFuture =
-                    supplyAsyncWithContext(() -> {
-                        try {
-                            return policyEmbeddingService.searchRelevantChunks(prefetchQuery, authorizedPolicyIds, 3, 0.55);
-                        } catch (Exception e) {
-                            return null;
-                        }
-                    });
-            toolCtx.attachSpeculativePolicyPrefetch(prefetchQuery, prefetchFuture);
         }
 
         for (int step = 0; step < MAX_STEPS; step++) {
