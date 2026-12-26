@@ -2,6 +2,7 @@ package com.attendance.module.chatbot.engine.tool;
 
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.dto.ChatResponse;
+import com.attendance.module.chatbot.engine.kg.GlobalFactsRegistry;
 import com.attendance.module.chatbot.model.PolicyKnowledgeChunk;
 import com.attendance.module.chatbot.repository.PolicyKnowledgeChunkRepository;
 import com.attendance.module.chatbot.service.PolicyEmbeddingService;
@@ -51,6 +52,9 @@ public class PolicySearchTool implements ChatbotTool {
     @Lazy
     @Autowired(required = false)
     private PolicyService policyService;
+
+    @Autowired(required = false)
+    private GlobalFactsRegistry globalFactsRegistry;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -169,6 +173,15 @@ public class PolicySearchTool implements ChatbotTool {
             usedSoftFallback = chunks != null && !chunks.isEmpty();
         }
         if (chunks == null || chunks.isEmpty()) {
+            // Nếu văn bản PDF không chứa điều khoản khớp nhưng GlobalFactsRegistry có thông số cấu hình DB cho chủ đề này
+            // (vd: tỷ lệ đóng BHXH/BHYT/BHTN, trần đóng BH, lương tối thiểu vùng, hệ số OT, hạn mức tạm ứng, ân hạn đi muộn)
+            if (globalFactsRegistry != null && globalFactsRegistry.coversQueryTopic(query)) {
+                String liveHeader = buildLiveParametersHeader(today);
+                if (liveHeader != null && !liveHeader.isBlank()) {
+                    context.addDatabaseFact(liveHeader);
+                    return liveHeader + "\n\n(Ghi chú: Thông số trên trích trực tiếp từ bảng cấu hình quy chuẩn đang áp dụng trong hệ thống DB; không nằm trong tài liệu PDF quy chế nội bộ.)";
+                }
+            }
             return "NO_POLICY_MATCH: Không tìm thấy điều khoản quy chế nào khớp với '" + query + "' trong phạm vi quyền truy cập.";
         }
 
@@ -236,7 +249,7 @@ public class PolicySearchTool implements ChatbotTool {
             blockBuilder.append(String.format("[%s%s - %s — ĐANG HIỆN HÀNH]\n%s", title, effective, section, chunk.getContent()));
 
             if (chunk.getSupersedesHistory() != null && !chunk.getSupersedesHistory().isEmpty()) {
-                blockBuilder.append("\n↳ [LỊCH SỬ SỬA ĐỔI / THAY THẾ CỦA QUY ĐỊNH NÀY]:");
+                blockBuilder.append("\n↳ [ĐÃ BÃI BỎ VÀ THAY THẾ HOÀN TOÀN CÁC ĐIỀU KHOẢN CŨ — KHÔNG CÒN ÁP DỤNG]:");
                 for (PolicyEmbeddingService.SupersededClauseRef hist : chunk.getSupersedesHistory()) {
                     Policy oldPolicy = policyMap.get(hist.getPolicyId());
                     String oldTitle = oldPolicy != null && oldPolicy.getTitle() != null
@@ -246,9 +259,9 @@ public class PolicySearchTool implements ChatbotTool {
                             ? " (Hiệu lực từ " + oldPolicy.getEffectiveFrom().format(DATE_FMT) + ")"
                             : "";
                     String oldSec = hist.getSectionCode() != null ? hist.getSectionCode() : "Điều khoản cũ";
-                    String oldClean = hist.getCleanContent() != null ? hist.getCleanContent().replace("\n", " ") : hist.getTitle();
-                    blockBuilder.append(String.format("\n  - Thay thế cho: [%s%s - %s — ĐÃ HẾT HIỆU LỰC]: %s",
-                            oldTitle, oldEffective, oldSec, oldClean));
+                    // Chỉ in metadata nguồn bị thay thế — KHÔNG nhồi nguyên văn mức phạt/số phút cũ vào context LLM (tránh Context Pollution IL-135)
+                    blockBuilder.append(String.format("\n  - Đã bãi bỏ: [%s%s - %s — HẾT HIỆU LỰC]",
+                            oldTitle, oldEffective, oldSec));
                 }
             }
 
@@ -272,7 +285,7 @@ public class PolicySearchTool implements ChatbotTool {
             context.addSources(sources);
         }
         String joined = String.join("\n\n", blocks);
-        String liveHeader = buildLiveParametersHeader();
+        String liveHeader = buildLiveParametersHeader(today);
         String body = (liveHeader != null && !liveHeader.isBlank())
                 ? liveHeader + "\n\n" + joined
                 : joined;
@@ -416,7 +429,13 @@ public class PolicySearchTool implements ChatbotTool {
         }
     }
 
-    private String buildLiveParametersHeader() {
+    private String buildLiveParametersHeader(LocalDate refDate) {
+        if (globalFactsRegistry != null) {
+            String unified = globalFactsRegistry.formatLiveParametersHeader(refDate);
+            if (unified != null && !unified.isBlank()) {
+                return unified;
+            }
+        }
         if (policyService == null) {
             return null;
         }

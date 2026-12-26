@@ -79,8 +79,8 @@ attendance:
       local:
         base-url: ${LOCAL_EMBEDDING_BASE_URL:}
         model: ${LOCAL_EMBEDDING_MODEL:sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2}
-        connect-timeout-ms: ${LOCAL_EMBEDDING_CONNECT_TIMEOUT_MS:1000}
-        read-timeout-ms: ${LOCAL_EMBEDDING_READ_TIMEOUT_MS:5000}
+        connect-timeout-ms: ${LOCAL_EMBEDDING_CONNECT_TIMEOUT_MS:3000}
+        read-timeout-ms: ${LOCAL_EMBEDDING_READ_TIMEOUT_MS:15000}
       gemini:
         api-key: ${GEMINI_API_KEY:}
         model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-2}
@@ -116,7 +116,7 @@ spring:
       max-request-size: ${MAX_UPLOAD_REQUEST_SIZE:4MB}
 
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/attendance_sys?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Ho_Chi_Minh}
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/attendance_sys?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Ho_Chi_Minh&rewriteBatchedStatements=true&cachePrepStmts=true&prepStmtCacheSize=250&prepStmtCacheSqlLimit=2048}
     username: ${SPRING_DATASOURCE_USERNAME:root}
     password: ${SPRING_DATASOURCE_PASSWORD:123456}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -130,6 +130,13 @@ spring:
     hibernate:
       ddl-auto: ${HIBERNATE_DDL_AUTO:update}
     show-sql: ${SHOW_SQL:false}
+    properties:
+      hibernate:
+        default_batch_fetch_size: 50
+        jdbc:
+          batch_size: 50
+        order_inserts: true
+        order_updates: true
 
   flyway:
     enabled: ${FLYWAY_ENABLED:true}

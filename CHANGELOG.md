@@ -1,4 +1,12 @@
 
+2026-12-26 ; Perf - Tối ưu tầng DB & truy vấn Set-Based cho luồng Khóa bảng công và Tính lương (`rewriteBatchedStatements=true`, `V128`)
+
+#### Mô tả:
+- `docker-compose.yml` & `core-backend/src/main/resources/application.yml`: bật `rewriteBatchedStatements=true&cachePrepStmts=true&prepStmtCacheSize=250&prepStmtCacheSqlLimit=2048` ở JDBC URL để MySQL Connector/J gộp `jdbc.batchUpdate` thành multi-row `INSERT`, kèm cấu hình Hibernate `default_batch_fetch_size=50`, `jdbc.batch_size=50`.
+- `core-backend`: bổ sung migration `V128__add_timesheet_query_indexes.sql` (4 Composite Index cho `attendance_logs`, `calendar_exceptions`, `user_shift_schedules`, `contract_salary_versions`) và chuyển các truy vấn N+1 trong `TimesheetDraftService`, `DailyTimesheetSnapshotService`, `EffectiveDayRuleService`, `WorkingDayService`, `AttendanceService`, `OvertimeSnapshotService` sang truy vấn tập hợp & ghi lô multi-row.
+
+---
+
 2026-12-25 ; Fix - Siết chặt quy tắc bổ nhiệm Trưởng phòng ban (chỉ từ nhân sự trong phòng đi lên, chặn kiêm nhiệm 2 phòng & miễn nhiệm)
 
 #### Mô tả:

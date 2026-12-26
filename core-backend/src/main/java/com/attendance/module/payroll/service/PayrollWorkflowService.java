@@ -57,6 +57,9 @@ public class PayrollWorkflowService {
     private final CompensationAdministrationService compensationAdmin;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.attendance.module.payroll.repository.EmploymentProfileRepository employmentProfileRepository;
+
     @Transactional
     public PayrollRevision calculatePayroll(Long tenantId, Long timesheetPeriodId, String runType, User maker) {
         jdbc.queryForObject("SELECT id FROM compensation_policy_locks WHERE id = 1 FOR UPDATE", Long.class);
@@ -114,6 +117,8 @@ public class PayrollWorkflowService {
         LocalDate periodEnd = tsPeriod.getEndDate() != null
                 ? tsPeriod.getEndDate()
                 : periodStart.withDayOfMonth(periodStart.lengthOfMonth());
+        LocalDate endOfPeriodMonth = java.time.YearMonth.of(tsPeriod.getYear(), tsPeriod.getMonth()).atEndOfMonth();
+        LocalDate hireCutoff = periodEnd.isBefore(endOfPeriodMonth) ? periodEnd : endOfPeriodMonth;
         java.sql.Date cutoverDate = jdbc.queryForObject(
                 "SELECT first_revision_period FROM payroll_revision_cutover WHERE id = 1",
                 java.sql.Date.class);
@@ -128,9 +133,89 @@ public class PayrollWorkflowService {
             disbursedAdvances.put((Long) row[0], BigDecimal.valueOf(((Number) row[1]).longValue()));
         }
 
+        // Batch preload toàn bộ dữ liệu dùng chung cho cả kỳ (cắt ~5.500 SQL xuống ~10 SQL)
+        Set<Long> lineUserIds = new LinkedHashSet<>();
+        for (TimesheetLine tl : tsLines) {
+            if (tl.getUserId() != null) lineUserIds.add(tl.getUserId());
+        }
+        Map<Long, User> usersById = new HashMap<>();
+        if (!lineUserIds.isEmpty()) {
+            userRepository.findAllById(lineUserIds).forEach(u -> usersById.put(u.getId(), u));
+        }
+        Map<Long, com.attendance.module.payroll.model.EmploymentProfile> profilesByUserId = new HashMap<>();
+        if (employmentProfileRepository != null && !lineUserIds.isEmpty()) {
+            employmentProfileRepository.findAll().forEach(p -> {
+                if (p.getUserId() != null) profilesByUserId.put(p.getUserId(), p);
+            });
+        }
+        CompensationPolicyService.PeriodResolver periodResolver =
+                compensationPolicyService.preloadPeriod(lineUserIds, periodStart, periodEnd);
+
+        // Preload overtime sources & policies 1 lần duy nhất cho cả kỳ
+        Map<Long, List<OvertimeSource>> overtimeSourcesByUser = new HashMap<>();
+        jdbc.query("""
+                SELECT id, user_id, work_date, source_anchor_date, segment_start_at, segment_end_at,
+                       overtime_minutes, day_type, time_band, policy_id
+                FROM timesheet_overtime_segments
+                WHERE period_id = ? AND revision_number = ?
+                ORDER BY user_id, segment_start_at, id
+                """, (rs, row) -> {
+            long uid = rs.getLong("user_id");
+            OvertimeSource src = new OvertimeSource(rs.getLong("id"),
+                    rs.getDate("work_date").toLocalDate(), rs.getDate("source_anchor_date").toLocalDate(),
+                    rs.getTimestamp("segment_start_at").toLocalDateTime(),
+                    rs.getTimestamp("segment_end_at").toLocalDateTime(), rs.getInt("overtime_minutes"),
+                    rs.getString("day_type"), rs.getString("time_band"), rs.getLong("policy_id"));
+            overtimeSourcesByUser.computeIfAbsent(uid, k -> new ArrayList<>()).add(src);
+            return src;
+        }, timesheetPeriodId, tsPeriod.getCurrentRevision());
+
+        Map<Long, OvertimeRate> overtimeRateById = new HashMap<>();
+        List<String> periodOvertimeRateHashLines = new ArrayList<>();
+        jdbc.query("""
+                SELECT id, day_type, time_band, multiplier, effective_from, effective_to
+                FROM overtime_rate_policies
+                WHERE effective_from <= ? AND (effective_to IS NULL OR effective_to >= ?)
+                ORDER BY id
+                """, (rs, n) -> {
+            long id = rs.getLong("id");
+            String dayType = rs.getString("day_type");
+            String timeBand = rs.getString("time_band");
+            BigDecimal mult = rs.getBigDecimal("multiplier");
+            LocalDate effFrom = rs.getDate("effective_from").toLocalDate();
+            LocalDate effTo = rs.getDate("effective_to") == null ? null : rs.getDate("effective_to").toLocalDate();
+            overtimeRateById.put(id, new OvertimeRate(dayType, timeBand, mult, effFrom, effTo));
+            periodOvertimeRateHashLines.add(String.join("|", Long.toString(id), dayType, timeBand,
+                    mult.toPlainString(), rs.getString("effective_from"),
+                    Objects.toString(rs.getString("effective_to"), "")));
+            return id;
+        }, periodEnd, periodStart);
+
         for (TimesheetLine line : tsLines) {
-            User employee = userRepository.findById(line.getUserId())
-                    .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+            User employee = usersById.containsKey(line.getUserId())
+                    ? usersById.get(line.getUserId())
+                    : userRepository.findById(line.getUserId())
+                            .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
+            // Không tính lương kỳ này cho nhân sự mới vào làm ở tháng sau / sau mốc hireCutoff của kỳ
+            if (employmentProfileRepository != null) {
+                var profile = profilesByUserId.containsKey(employee.getId())
+                        ? profilesByUserId.get(employee.getId())
+                        : employmentProfileRepository.findByUserId(employee.getId()).orElse(null);
+                if (profile != null) {
+                    if (profile.getStartDate() != null && profile.getStartDate().isAfter(hireCutoff)) {
+                        continue;
+                    }
+                    if (profile.getEndDate() != null && profile.getEndDate().isBefore(periodStart)) {
+                        continue;
+                    }
+                }
+            }
+            Map<LocalDate, CompensationPolicyService.Compensation> dailyCompCache = new HashMap<>();
+            java.util.function.Function<LocalDate, CompensationPolicyService.Compensation> resolveDaily =
+                    workDate -> dailyCompCache.computeIfAbsent(workDate, d ->
+                            periodResolver != null
+                                    ? periodResolver.resolveAt(employee, d)
+                                    : compensationPolicyService.resolveAt(employee, d));
             List<TimesheetDailyLine> days = dailyByUser.getOrDefault(line.getUserId(), List.of());
             if (days.isEmpty()) {
                 throw new AppException(ErrorCode.VALIDATION_FAILED, "Thiếu bảng công chi tiết theo ngày");
@@ -155,7 +240,7 @@ public class PayrollWorkflowService {
                 if (day.getStandardHours().signum() <= 0) {
                     throw new AppException(ErrorCode.VALIDATION_FAILED, "Ngày hưởng lương không có số giờ chuẩn");
                 }
-                CompensationPolicyService.Compensation dailyPolicy = compensationPolicyService.resolveAt(employee, day.getWorkDate());
+                CompensationPolicyService.Compensation dailyPolicy = resolveDaily.apply(day.getWorkDate());
                 BigDecimal paidFraction = day.getPaidHours().divide(day.getStandardHours(), 8, RoundingMode.HALF_UP)
                         .min(BigDecimal.ONE);
                 BigDecimal dayBase = dailyPolicy.baseSalary().multiply(paidFraction)
@@ -166,18 +251,7 @@ public class PayrollWorkflowService {
                 allowance = allowance.add(dayAllowance);
                 segments.add(new Segment(day.getWorkDate(), dailyPolicy, dayBase, dayAllowance, paidFraction));
             }
-            List<OvertimeSource> overtimeSources = jdbc.query("""
-                    SELECT id, work_date, source_anchor_date, segment_start_at, segment_end_at,
-                           overtime_minutes, day_type, time_band, policy_id
-                    FROM timesheet_overtime_segments
-                    WHERE period_id = ? AND revision_number = ? AND user_id = ?
-                    ORDER BY segment_start_at, id
-                    """, (rs, row) -> new OvertimeSource(rs.getLong("id"),
-                    rs.getDate("work_date").toLocalDate(), rs.getDate("source_anchor_date").toLocalDate(),
-                    rs.getTimestamp("segment_start_at").toLocalDateTime(),
-                    rs.getTimestamp("segment_end_at").toLocalDateTime(), rs.getInt("overtime_minutes"),
-                    rs.getString("day_type"), rs.getString("time_band"), rs.getLong("policy_id")),
-                    timesheetPeriodId, tsPeriod.getCurrentRevision(), employee.getId());
+            List<OvertimeSource> overtimeSources = overtimeSourcesByUser.getOrDefault(employee.getId(), List.of());
             Map<LocalDate, Integer> overtimeMinutesByDate = new HashMap<>();
             Set<LocalDate> capturedDates = new HashSet<>();
             for (TimesheetDailyLine day : days) capturedDates.add(day.getWorkDate());
@@ -193,14 +267,17 @@ public class PayrollWorkflowService {
                     throw new AppException(ErrorCode.VALIDATION_FAILED,
                             "Phân đoạn tăng ca hoặc giờ công chuẩn không hợp lệ ngày " + source.workDate());
                 }
-                OvertimeRate rate = jdbc.queryForObject("""
-                        SELECT day_type, time_band, multiplier, effective_from, effective_to
-                        FROM overtime_rate_policies WHERE id = ?
-                        """, (rs, row) -> new OvertimeRate(rs.getString("day_type"),
-                        rs.getString("time_band"), rs.getBigDecimal("multiplier"),
-                        rs.getDate("effective_from").toLocalDate(),
-                        rs.getDate("effective_to") == null ? null : rs.getDate("effective_to").toLocalDate()),
-                        source.policyId());
+                OvertimeRate rate = overtimeRateById.get(source.policyId());
+                if (rate == null) {
+                    rate = jdbc.queryForObject("""
+                            SELECT day_type, time_band, multiplier, effective_from, effective_to
+                            FROM overtime_rate_policies WHERE id = ?
+                            """, (rs, row) -> new OvertimeRate(rs.getString("day_type"),
+                            rs.getString("time_band"), rs.getBigDecimal("multiplier"),
+                            rs.getDate("effective_from").toLocalDate(),
+                            rs.getDate("effective_to") == null ? null : rs.getDate("effective_to").toLocalDate()),
+                            source.policyId());
+                }
                 if (rate == null || !rate.dayType().equals(source.dayType())
                         || !rate.timeBand().equals(source.timeBand())
                         || source.workDate().isBefore(rate.from())
@@ -208,8 +285,7 @@ public class PayrollWorkflowService {
                     throw new AppException(ErrorCode.VALIDATION_FAILED,
                             "Chính sách tăng ca không khớp phân đoạn ngày " + source.workDate());
                 }
-                CompensationPolicyService.Compensation otCompensation = compensationPolicyService.resolveAt(
-                        employee, source.workDate());
+                CompensationPolicyService.Compensation otCompensation = resolveDaily.apply(source.workDate());
                 BigDecimal monthlyWage = otCompensation.baseSalary().add(otCompensation.allowance());
                 if (monthlyWage.signum() <= 0) throw new AppException(ErrorCode.VALIDATION_FAILED,
                         "Thiếu tiền lương làm căn cứ tăng ca ngày " + source.workDate());
@@ -230,10 +306,10 @@ public class PayrollWorkflowService {
             }
             LocalDate lastCoveredDate = days.stream().map(TimesheetDailyLine::getWorkDate)
                     .max(LocalDate::compareTo).orElse(periodEnd);
-            CompensationPolicyService.Compensation compensation = compensationPolicyService.resolveAt(employee, lastCoveredDate);
+            CompensationPolicyService.Compensation compensation = resolveDaily.apply(lastCoveredDate);
             boolean insuranceSourceChanged = false;
             for (TimesheetDailyLine day : days) {
-                CompensationPolicyService.Compensation candidate = compensationPolicyService.resolveAt(employee, day.getWorkDate());
+                CompensationPolicyService.Compensation candidate = resolveDaily.apply(day.getWorkDate());
                 if (!sameInsuranceSource(candidate, compensation)) {
                     insuranceSourceChanged = true;
                     break;
@@ -297,6 +373,18 @@ public class PayrollWorkflowService {
 
             totalNet = totalNet.add(netSalary);
 
+            Long resolvedAllowanceRuleId = declaration == null ? compensation.allowanceRuleId() : declaration.allowanceRuleId();
+            boolean anySegmentHasAllowanceRule = segments.stream()
+                    .anyMatch(s -> s.policy() != null && s.policy().allowanceRuleId() != null);
+            boolean anySegmentMissingAllowanceRule = segments.stream()
+                    .anyMatch(s -> s.policy() != null && s.policy().allowanceRuleId() == null);
+            String allowanceNote = null;
+            if (!anySegmentHasAllowanceRule && resolvedAllowanceRuleId == null) {
+                allowanceNote = "Không áp dụng";
+            } else if (anySegmentHasAllowanceRule && anySegmentMissingAllowanceRule) {
+                allowanceNote = "Áp dụng một phần kỳ";
+            }
+
             PayrollLine pLine = PayrollLine.builder()
                     .payrollRevisionId(revision.getId())
                     .userId(line.getUserId())
@@ -306,7 +394,8 @@ public class PayrollWorkflowService {
                     .deductions(deductions)
                     .advanceAmount(advanceAmount)
                     .salaryVersionId(declaration == null ? compensation.salaryVersionId() : declaration.salaryVersionId())
-                    .allowanceRuleId(declaration == null ? compensation.allowanceRuleId() : declaration.allowanceRuleId())
+                    .allowanceRuleId(resolvedAllowanceRuleId)
+                    .allowanceNote(allowanceNote)
                     .insuranceRuleId(declaration == null ? compensation.insuranceRuleId() : declaration.insuranceRuleId())
                     .branchWageRuleId(declaration == null ? compensation.branchWageRuleId() : declaration.branchWageRuleId())
                     .insuranceEnrollmentId(declaration == null ? compensation.insuranceEnrollmentId() : declaration.insuranceEnrollmentId())
@@ -316,36 +405,60 @@ public class PayrollWorkflowService {
                     .employeeInsurance(employeeInsurance)
                     .employerInsurance(employerInsurance)
                     .netSalary(netSalary)
-                    .policyInputSha256(policyInputHash(employee, days, declaration, periodStart, periodEnd))
+                    .policyInputSha256(policyInputHash(days, declaration, resolveDaily, periodOvertimeRateHashLines))
                     .currency("VND")
                     .build();
             pLine = payrollLineRepository.save(pLine);
-            for (Segment segment : segments) {
-                CompensationPolicyService.Compensation source = segment.policy();
-                jdbc.update("""
+            final Long savedLineId = pLine.getId();
+            if (!segments.isEmpty()) {
+                jdbc.batchUpdate("""
                         INSERT INTO payroll_line_segments
                           (payroll_line_id, work_date, paid_fraction, earned_base_salary,
                            earned_allowance, salary_version_id, allowance_rule_id, assignment_version_id)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        """, pLine.getId(), segment.date(), segment.paidFraction(), segment.base(),
-                        segment.allowance(), source.salaryVersionId(), source.allowanceRuleId(),
-                        source.assignmentVersionId());
+                        """, segments, segments.size(), (ps, segment) -> {
+                    CompensationPolicyService.Compensation source = segment.policy();
+                    ps.setLong(1, savedLineId);
+                    ps.setDate(2, java.sql.Date.valueOf(segment.date()));
+                    ps.setBigDecimal(3, segment.paidFraction());
+                    ps.setBigDecimal(4, segment.base());
+                    ps.setBigDecimal(5, segment.allowance());
+                    ps.setLong(6, source.salaryVersionId());
+                    if (source.allowanceRuleId() != null) {
+                        ps.setLong(7, source.allowanceRuleId());
+                    } else {
+                        ps.setNull(7, java.sql.Types.BIGINT);
+                    }
+                    ps.setLong(8, source.assignmentVersionId());
+                });
             }
-            for (OvertimeSegment segment : overtimeSegments) {
-                OvertimeSource source = segment.source();
-                jdbc.update("""
+            if (!overtimeSegments.isEmpty()) {
+                jdbc.batchUpdate("""
                         INSERT INTO payroll_overtime_segments
                           (payroll_line_id, work_date, overtime_hours, day_type, policy_id,
                            multiplier, hourly_wage, earned_amount, salary_version_id,
                            source_segment_id, source_anchor_date, segment_start_at, segment_end_at,
                            overtime_minutes, time_band)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """, pLine.getId(), source.workDate(), BigDecimal.valueOf(source.minutes())
-                                .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP),
-                        segment.rate().dayType(), source.policyId(), segment.rate().multiplier(),
-                        segment.hourlyWage(), segment.earned(), segment.compensation().salaryVersionId(),
-                        source.id(), source.anchorDate(), source.startAt(), source.endAt(),
-                        source.minutes(), source.timeBand());
+                        """, overtimeSegments, overtimeSegments.size(), (ps, segment) -> {
+                    OvertimeSource source = segment.source();
+                    ps.setLong(1, savedLineId);
+                    ps.setDate(2, java.sql.Date.valueOf(source.workDate()));
+                    ps.setBigDecimal(3, BigDecimal.valueOf(source.minutes())
+                            .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP));
+                    ps.setString(4, segment.rate().dayType());
+                    ps.setLong(5, source.policyId());
+                    ps.setBigDecimal(6, segment.rate().multiplier());
+                    ps.setBigDecimal(7, segment.hourlyWage());
+                    ps.setBigDecimal(8, segment.earned());
+                    ps.setLong(9, segment.compensation().salaryVersionId());
+                    ps.setLong(10, source.id());
+                    ps.setDate(11, java.sql.Date.valueOf(source.anchorDate()));
+                    ps.setTimestamp(12, java.sql.Timestamp.valueOf(source.startAt()));
+                    ps.setTimestamp(13, java.sql.Timestamp.valueOf(source.endAt()));
+                    ps.setInt(14, source.minutes());
+                    ps.setString(15, source.timeBand());
+                });
             }
         }
 
@@ -372,23 +485,18 @@ public class PayrollWorkflowService {
                                    CompensationPolicyService.Compensation compensation,
                                    BigDecimal hourlyWage, BigDecimal earned) { }
 
-    private String policyInputHash(User employee, List<TimesheetDailyLine> days,
+    private String policyInputHash(
+            List<TimesheetDailyLine> days,
             CompensationAdministrationService.InsuranceDeclarationView declaration,
-            LocalDate periodStart, LocalDate periodEnd) {
+            java.util.function.Function<LocalDate, CompensationPolicyService.Compensation> resolveDaily,
+            List<String> overtimeRates) {
         StringBuilder source = new StringBuilder();
         days.stream().map(TimesheetDailyLine::getWorkDate).distinct().sorted().forEach(date ->
-                source.append(date).append('|').append(compensationPolicyService.resolveAt(employee, date)).append(';'));
+                source.append(date).append('|').append(resolveDaily.apply(date)).append(';'));
         source.append("declaration|").append(declaration).append(';');
-        List<String> overtimeRates = jdbc.query("""
-                SELECT id, day_type, time_band, multiplier, effective_from, effective_to
-                FROM overtime_rate_policies
-                WHERE effective_from <= ? AND (effective_to IS NULL OR effective_to >= ?)
-                ORDER BY id
-                """, (rs, n) -> String.join("|", Long.toString(rs.getLong("id")),
-                rs.getString("day_type"), rs.getString("time_band"),
-                rs.getBigDecimal("multiplier").toPlainString(), rs.getString("effective_from"),
-                Objects.toString(rs.getString("effective_to"), "")), periodEnd, periodStart);
-        overtimeRates.forEach(rate -> source.append("ot|").append(rate).append(';'));
+        if (overtimeRates != null) {
+            overtimeRates.forEach(rate -> source.append("ot|").append(rate).append(';'));
+        }
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(source.toString().getBytes(StandardCharsets.UTF_8)));
@@ -399,12 +507,12 @@ public class PayrollWorkflowService {
 
     private boolean sameInsuranceSource(CompensationPolicyService.Compensation left,
             CompensationPolicyService.Compensation right) {
-        return left.salaryVersionId().equals(right.salaryVersionId())
-                && left.allowanceRuleId().equals(right.allowanceRuleId())
-                && left.assignmentVersionId().equals(right.assignmentVersionId())
-                && left.insuranceRuleId().equals(right.insuranceRuleId())
-                && left.branchWageRuleId().equals(right.branchWageRuleId())
-                && left.insuranceEnrollmentId().equals(right.insuranceEnrollmentId());
+        return Objects.equals(left.salaryVersionId(), right.salaryVersionId())
+                && Objects.equals(left.allowanceRuleId(), right.allowanceRuleId())
+                && Objects.equals(left.assignmentVersionId(), right.assignmentVersionId())
+                && Objects.equals(left.insuranceRuleId(), right.insuranceRuleId())
+                && Objects.equals(left.branchWageRuleId(), right.branchWageRuleId())
+                && Objects.equals(left.insuranceEnrollmentId(), right.insuranceEnrollmentId());
     }
 
     @Transactional
@@ -660,6 +768,177 @@ public class PayrollWorkflowService {
         } catch (java.security.NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 không khả dụng", ex);
         }
+    }
+
+    @Transactional(readOnly = true)
+    public com.attendance.module.payroll.dto.PayrollLineDetailResponseDTO getPayrollLineDetail(Long revisionId, Long lineId) {
+        PayrollLine line = payrollLineRepository.findById(lineId)
+                .filter(item -> Objects.equals(item.getPayrollRevisionId(), revisionId))
+                .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy dòng lương trong bản lương này"));
+        PayrollRevision revision = payrollRevisionRepository.findById(revisionId)
+                .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy bản lương"));
+        PayrollRun run = payrollRunRepository.findById(revision.getRunId())
+                .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy đợt tính lương"));
+        TimesheetPeriod period = timesheetPeriodRepository.findById(run.getTimesheetPeriodId())
+                .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy kỳ bảng công"));
+        User employee = userRepository.findById(line.getUserId())
+                .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND, "Không tìm thấy nhân viên"));
+
+        Integer tsRevision = revision.getTimesheetRevisionNumber() != null
+                ? revision.getTimesheetRevisionNumber()
+                : period.getCurrentRevision();
+
+        TimesheetLine tsLine = timesheetLineRepository
+                .findByPeriodIdAndRevisionNumber(period.getId(), tsRevision).stream()
+                .filter(item -> Objects.equals(item.getUserId(), line.getUserId()))
+                .findFirst()
+                .orElse(null);
+
+        record SegmentRow(LocalDate workDate, BigDecimal paidFraction, BigDecimal earnedBase, BigDecimal earnedAllowance) {}
+        Map<LocalDate, SegmentRow> segmentByDate = new HashMap<>();
+        jdbc.query("""
+                SELECT work_date, paid_fraction, earned_base_salary, earned_allowance
+                FROM payroll_line_segments
+                WHERE payroll_line_id = ?
+                ORDER BY work_date
+                """, (rs, rowNum) -> new SegmentRow(
+                rs.getDate("work_date").toLocalDate(),
+                rs.getBigDecimal("paid_fraction"),
+                rs.getBigDecimal("earned_base_salary"),
+                rs.getBigDecimal("earned_allowance")
+        ), line.getId()).forEach(seg -> segmentByDate.put(seg.workDate(), seg));
+
+        record TimePair(String checkIn, String checkOut) {}
+        Map<LocalDate, TimePair> timeByDate = new HashMap<>();
+        java.time.format.DateTimeFormatter hhmm = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
+        jdbc.query("""
+                SELECT work_date, MIN(check_in_at) AS first_in, MAX(check_out_at) AS last_out
+                FROM timesheet_attendance_inputs
+                WHERE period_id = ? AND revision_number = ? AND user_id = ?
+                GROUP BY work_date
+                """, (rs, rowNum) -> {
+            LocalDate d = rs.getDate("work_date").toLocalDate();
+            java.sql.Timestamp inTs = rs.getTimestamp("first_in");
+            java.sql.Timestamp outTs = rs.getTimestamp("last_out");
+            String cin = inTs != null ? inTs.toLocalDateTime().format(hhmm) : null;
+            String cout = outTs != null ? outTs.toLocalDateTime().format(hhmm) : null;
+            timeByDate.put(d, new TimePair(cin, cout));
+            return null;
+        }, period.getId(), tsRevision, line.getUserId());
+
+        List<com.attendance.module.payroll.dto.PayrollLineDetailResponseDTO.DailyBreakdownItem> dailyItems = jdbc.query("""
+                SELECT work_date, source_status, standard_hours, actual_hours, paid_hours, unpaid_hours,
+                       late_minutes, early_minutes, overtime_hours
+                FROM timesheet_daily_lines
+                WHERE period_id = ? AND revision_number = ? AND user_id = ?
+                ORDER BY work_date
+                """, (rs, rowNum) -> {
+            LocalDate workDate = rs.getDate("work_date").toLocalDate();
+            SegmentRow seg = segmentByDate.get(workDate);
+            TimePair tp = timeByDate.get(workDate);
+            return new com.attendance.module.payroll.dto.PayrollLineDetailResponseDTO.DailyBreakdownItem(
+                    workDate,
+                    tp != null ? tp.checkIn() : null,
+                    tp != null ? tp.checkOut() : null,
+                    rs.getString("source_status"),
+                    rs.getBigDecimal("standard_hours"),
+                    rs.getBigDecimal("actual_hours"),
+                    rs.getBigDecimal("paid_hours"),
+                    rs.getBigDecimal("unpaid_hours"),
+                    rs.getInt("late_minutes"),
+                    rs.getInt("early_minutes"),
+                    rs.getBigDecimal("overtime_hours"),
+                    seg != null ? seg.paidFraction() : BigDecimal.ZERO,
+                    seg != null ? seg.earnedBase() : BigDecimal.ZERO,
+                    seg != null ? seg.earnedAllowance() : BigDecimal.ZERO
+            );
+        }, period.getId(), tsRevision, line.getUserId());
+
+        List<com.attendance.module.payroll.dto.PayrollLineDetailResponseDTO.OvertimeBreakdownItem> overtimeItems = jdbc.query("""
+                SELECT work_date, day_type, time_band, overtime_minutes, overtime_hours,
+                       hourly_wage, multiplier, earned_amount
+                FROM payroll_overtime_segments
+                WHERE payroll_line_id = ?
+                ORDER BY work_date, id
+                """, (rs, rowNum) -> new com.attendance.module.payroll.dto.PayrollLineDetailResponseDTO.OvertimeBreakdownItem(
+                rs.getDate("work_date").toLocalDate(),
+                rs.getString("day_type"),
+                rs.getString("time_band"),
+                rs.getObject("overtime_minutes") != null ? rs.getInt("overtime_minutes") : null,
+                rs.getBigDecimal("overtime_hours"),
+                rs.getBigDecimal("hourly_wage"),
+                rs.getBigDecimal("multiplier"),
+                rs.getBigDecimal("earned_amount")
+        ), line.getId());
+
+        BigDecimal contractBase = null;
+        BigDecimal contractAllowance = null;
+        try {
+            LocalDate refDate = period.getEndDate() != null
+                    ? period.getEndDate()
+                    : LocalDate.of(period.getYear(), period.getMonth(), 1);
+            CompensationPolicyService.Compensation comp = compensationPolicyService.resolveAt(employee, refDate);
+            if (comp != null) {
+                contractBase = comp.baseSalary();
+                contractAllowance = comp.allowance();
+            }
+        } catch (Exception ignored) {
+            // Optional contract baseline reference
+        }
+
+        BigDecimal baseSalary = line.getBaseSalary() != null ? line.getBaseSalary() : BigDecimal.ZERO;
+        BigDecimal allowance = line.getAllowance() != null ? line.getAllowance() : BigDecimal.ZERO;
+        BigDecimal otSalary = line.getOtSalary() != null ? line.getOtSalary() : BigDecimal.ZERO;
+        BigDecimal grossSalary = baseSalary.add(allowance).add(otSalary);
+        String resolvedAllowanceNote = line.getAllowanceNote();
+        if ((resolvedAllowanceNote == null || resolvedAllowanceNote.isBlank())
+                && line.getAllowanceRuleId() == null && allowance.signum() == 0) {
+            resolvedAllowanceNote = "Không áp dụng";
+        }
+
+        return new com.attendance.module.payroll.dto.PayrollLineDetailResponseDTO(
+                line.getId(),
+                revision.getId(),
+                revision.getRevisionNumber(),
+                revision.getState() != null ? revision.getState().name() : null,
+                period.getMonth(),
+                period.getYear(),
+                period.getStartDate(),
+                period.getEndDate(),
+                employee.getId(),
+                employee.getEmployeeCode(),
+                employee.getFullName(),
+                employee.getEmail(),
+                employee.getDepartment(),
+                employee.getBranch() != null ? employee.getBranch().getBranchName() : null,
+                employee.getJobTitle(),
+                contractBase,
+                contractAllowance,
+                resolvedAllowanceNote,
+                baseSalary,
+                allowance,
+                otSalary,
+                grossSalary,
+                line.getDeductions(),
+                line.getAdvanceAmount(),
+                line.getInsuranceBasis(),
+                line.getEmployeeInsurance(),
+                line.getEmployerInsurance(),
+                line.getNetSalary(),
+                line.getCurrency(),
+                tsLine != null ? tsLine.getNominalWorkdays() : null,
+                tsLine != null ? tsLine.getStandardHours() : BigDecimal.ZERO,
+                tsLine != null ? tsLine.getActualHours() : BigDecimal.ZERO,
+                tsLine != null ? tsLine.getPaidHours() : BigDecimal.ZERO,
+                tsLine != null ? tsLine.getUnpaidHours() : BigDecimal.ZERO,
+                tsLine != null ? tsLine.getLateMinutes() : 0,
+                tsLine != null ? tsLine.getEarlyMinutes() : 0,
+                tsLine != null ? tsLine.getLeaveDays() : BigDecimal.ZERO,
+                tsLine != null ? tsLine.getUnpaidLeaveWorkdays() : 0,
+                tsLine != null ? tsLine.getOtHours() : BigDecimal.ZERO,
+                dailyItems,
+                overtimeItems
+        );
     }
 
     private String generatePayrollHash(Long tenantId, Long revisionId, BigDecimal totalNet) {

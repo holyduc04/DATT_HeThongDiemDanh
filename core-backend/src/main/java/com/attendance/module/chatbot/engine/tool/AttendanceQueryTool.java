@@ -10,6 +10,9 @@ import com.attendance.module.chatbot.engine.common.ToolResponse;
 import com.attendance.module.chatbot.engine.kg.KnowledgeGraphEngine;
 import com.attendance.module.chatbot.engine.kg.MaterializedSubgraph;
 import com.attendance.module.chatbot.engine.kg.SubgraphAnchor;
+import com.attendance.module.chatbot.engine.kg.gate.GateDecision;
+import com.attendance.module.chatbot.engine.kg.gate.GraphPreQueryGatePipeline;
+import com.attendance.module.chatbot.engine.kg.gate.PreQueryContext;
 import com.attendance.module.chatbot.engine.kg.loader.AttendanceFacetLoader;
 import com.attendance.module.chatbot.engine.kg.projector.UnitAttendanceProjector;
 import com.attendance.module.chatbot.service.client.ToolSpec;
@@ -48,6 +51,9 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
 
     @Autowired(required = false)
     private KnowledgeGraphEngine knowledgeGraphEngine;
+
+    @Autowired(required = false)
+    private GraphPreQueryGatePipeline preQueryGatePipeline;
 
     @Autowired(required = false)
     private UnitAttendanceProjector unitAttendanceProjector;
@@ -118,24 +124,20 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
         }
         Map<String, Object> args = arguments != null ? arguments : Map.of();
         User currentUser = context.getCurrentUser();
-        if (support.hasInvalidDate(args.get("startDate")) || support.hasInvalidDate(args.get("endDate"))) {
-            return support.toJson(Map.of("status", "EMPTY", "message", "Định dạng ngày không hợp lệ, cần định dạng YYYY-MM-DD."));
-        }
         LocalDate today = context.getToday() != null ? context.getToday() : LocalDate.now();
         LocalDate start = support.parseDate(args.get("startDate"), today);
         LocalDate end = support.parseDate(args.get("endDate"), start);
-        if (end.isBefore(start)) {
-            LocalDate tmp = start;
-            start = end;
-            end = tmp;
+
+        // Chốt chặn tập trung (chặn ngày sai định dạng, quá 366 ngày, và khoảng ngày hoàn toàn trong tương lai)
+        GraphPreQueryGatePipeline gatePipeline = preQueryGatePipeline != null
+                ? preQueryGatePipeline : GraphPreQueryGatePipeline.defaultPipeline();
+        GateDecision gateDecision = gatePipeline.evaluate(new PreQueryContext(
+                DOMAIN, currentUser, today, args, start, end, null, null));
+        if (!gateDecision.allowed()) {
+            return support.toJson(gateDecision.toBlockedPayload(DOMAIN));
         }
-        // Chấm công thực tế chỉ tính tối đa đến ngày hiện tại (không lấy các ngày tương lai)
-        if (end.isAfter(today)) {
-            end = today;
-        }
-        if (start.isAfter(end)) {
-            start = end;
-        }
+        if (gateDecision.adjustedStartDate() != null) start = gateDecision.adjustedStartDate();
+        if (gateDecision.adjustedEndDate() != null) end = gateDecision.adjustedEndDate();
 
         ChatbotQuerySupport.TargetResolution resolved = support.resolveTarget(args, currentUser, "attendance:read");
         if (!resolved.isOk()) {

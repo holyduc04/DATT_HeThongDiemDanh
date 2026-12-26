@@ -16,6 +16,7 @@ import com.attendance.enums.ApprovalStatus;
 import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.attendance.repository.AttendanceLogRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
+import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import lombok.RequiredArgsConstructor;
@@ -647,9 +648,68 @@ public class AttendanceService {
     public int calculateApprovedOvertimeMinutes(Shift shift, User user, Date workDate,
                                                  LocalDateTime checkIn, LocalDateTime checkOut) {
         if (shift == null || checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) return 0;
+        return computeApprovedOvertimeMinutes(shift, checkIn, checkOut,
+                employeeRequestRepository.findByRequestTypeAndUserIdAndStartDateAndStatus(
+                        EmployeeRequestType.OVERTIME, user.getId(), workDate, ApprovalStatus.APPROVED));
+    }
+
+    /**
+     * Phiên bản không phát sinh SQL cho luồng chốt bảng công khi đã nạp sẵn rule ngày, lịch phân ca và đơn OT.
+     * Trả {@link java.util.OptionalInt} để tự fallback khi {@code AttendanceService} bị mock trong unit test.
+     */
+    public java.util.OptionalInt calculateActualWorkingMinutesPreloaded(
+            LocalDateTime inTime,
+            LocalDateTime outTime,
+            Shift shift,
+            Date workDate,
+            EffectiveDayRuleService.EffectiveDayRule preloadedRule,
+            boolean hasScheduledShift,
+            java.util.Collection<EmployeeRequest> preloadedApprovedOtRequests
+    ) {
+        if (inTime == null || outTime == null || inTime.isAfter(outTime)) {
+            return java.util.OptionalInt.of(0);
+        }
+        if (shift == null) {
+            return java.util.OptionalInt.of(Math.max((int) java.time.Duration.between(inTime, outTime).toMinutes(), 0));
+        }
+        if (preloadedRule == null || effectiveDayRuleService == null) {
+            return java.util.OptionalInt.empty();
+        }
+        boolean otOnlyShift = !hasScheduledShift && preloadedApprovedOtRequests != null
+                && preloadedApprovedOtRequests.stream()
+                        .map(req -> EmployeeRequestPayload.parseLeave(req.getPayloadJson()).otShiftId())
+                        .anyMatch(otShiftId -> shift.getId() != null && shift.getId().equals(otShiftId));
+        int regularMinutes = 0;
+        if (preloadedRule.isWorkingDay() && !otOnlyShift) {
+            regularMinutes = effectiveDayRuleService.calculateRegularWorkedMinutes(
+                    workDate.toLocalDate(), inTime, outTime, shift, preloadedRule);
+        }
+        int approvedOt = computeApprovedOvertimeMinutes(shift, inTime, outTime, preloadedApprovedOtRequests);
+        return java.util.OptionalInt.of(Math.max(regularMinutes, 0) + approvedOt);
+    }
+
+    public java.util.OptionalInt calculateApprovedOvertimeMinutesPreloaded(
+            Shift shift,
+            LocalDateTime checkIn,
+            LocalDateTime checkOut,
+            java.util.Collection<EmployeeRequest> preloadedApprovedOtRequests
+    ) {
+        if (shift == null || checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)) {
+            return java.util.OptionalInt.of(0);
+        }
+        return java.util.OptionalInt.of(computeApprovedOvertimeMinutes(shift, checkIn, checkOut, preloadedApprovedOtRequests));
+    }
+
+    private int computeApprovedOvertimeMinutes(
+            Shift shift,
+            LocalDateTime checkIn,
+            LocalDateTime checkOut,
+            java.util.Collection<EmployeeRequest> approvedOtRequests
+    ) {
+        if (approvedOtRequests == null || approvedOtRequests.isEmpty()) return 0;
         int minutes = 0;
-        for (var request : employeeRequestRepository.findByRequestTypeAndUserIdAndStartDateAndStatus(
-                EmployeeRequestType.OVERTIME, user.getId(), workDate, ApprovalStatus.APPROVED)) {
+        for (var request : approvedOtRequests) {
+            if (request == null) continue;
             EmployeeRequestPayload.LeavePayload payload = EmployeeRequestPayload.parseLeave(request.getPayloadJson());
             if (!shift.getId().equals(payload.otShiftId())) continue;
             LocalDateTime otStart = payload.otStartLocalDateTime();

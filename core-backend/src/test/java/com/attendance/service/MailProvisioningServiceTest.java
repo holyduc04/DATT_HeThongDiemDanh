@@ -1,5 +1,6 @@
 package com.attendance.service;
 
+import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.system.service.MailProvisioningService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -10,7 +11,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 
+import java.util.Optional;
+
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class MailProvisioningServiceTest {
@@ -50,5 +54,18 @@ class MailProvisioningServiceTest {
         assertFalse(result.isExternalProvisioned());
         assertTrue(result.getAssignedEmail().endsWith("@company.local"));
         assertTrue(result.getAssignedEmail().startsWith("an.nguyen"));
+    }
+
+    @Test
+    void testProvisionDuplicateNameAppendsEmployeeCode() {
+        when(userRepository.findByEmailIgnoreCase("dung.nguyen@company.local"))
+                .thenReturn(Optional.of(User.builder().id(1829L).email("dung.nguyen@company.local").build()));
+        when(userRepository.findByEmailIgnoreCase("dung.nguyen.26003@company.local"))
+                .thenReturn(Optional.empty());
+
+        MailProvisioningService.ProvisionResult result = mailService.provisionMailbox("Nguyễn Văn Dũng", "NV26003");
+        assertNotNull(result);
+        assertFalse(result.isExternalProvisioned());
+        assertEquals("dung.nguyen.26003@company.local", result.getAssignedEmail());
     }
 }

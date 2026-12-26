@@ -22,7 +22,9 @@ import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -292,11 +294,91 @@ public class EffectiveDayRuleService {
     }
 
     /**
+     * Nạp lô 1 lần duy nhất bảng {@code calendar_exceptions} cho cả kỳ bảng công/nháp để loại bỏ
+     * hàng nghìn truy vấn N+1 trong vòng lặp ngày × nhân viên.
+     */
+    public PeriodRuleResolver preloadResolver() {
+        List<CalendarException> allExceptions = loadAllExceptions();
+        return new PeriodRuleResolver(allExceptions);
+    }
+
+    public final class PeriodRuleResolver {
+        private final List<CalendarException> allExceptions;
+        private final Map<String, EffectiveDayRule> ruleCache = new HashMap<>();
+        private final Map<LocalDate, Boolean> workingDayCache = new HashMap<>();
+        private final Map<String, Integer> nominalWorkdaysCache = new HashMap<>();
+
+        private PeriodRuleResolver(List<CalendarException> allExceptions) {
+            this.allExceptions = allExceptions == null ? List.of() : List.copyOf(allExceptions);
+        }
+
+        public List<CalendarException> allExceptions() {
+            return allExceptions;
+        }
+
+        public EffectiveDayRule resolve(User user, LocalDate date, Shift shift) {
+            Long branchId = (user != null && user.getBranch() != null) ? user.getBranch().getId() : null;
+            Long departmentId = user != null ? user.getDepartmentId() : null;
+            return resolve(branchId, departmentId, date, shift);
+        }
+
+        public EffectiveDayRule resolve(Long branchId, Long departmentId, LocalDate date, Shift shift) {
+            Long shiftId = shift != null ? shift.getId() : null;
+            // Chỉ cache khi shift là null hoặc có shiftId + giờ cố định trong cùng kỳ
+            if (shift != null && shiftId == null) {
+                return resolveWithExceptions(branchId, departmentId, date, shift, allExceptions, workingDayCache);
+            }
+            String key = (branchId == null ? "-" : branchId) + "|"
+                    + (departmentId == null ? "-" : departmentId) + "|"
+                    + date + "|"
+                    + (shiftId == null ? "-" : shiftId);
+            return ruleCache.computeIfAbsent(key,
+                    ignored -> resolveWithExceptions(branchId, departmentId, date, shift, allExceptions, workingDayCache));
+        }
+
+        public boolean isWorkingDay(LocalDate date) {
+            if (date == null) return false;
+            return workingDayCache.computeIfAbsent(date, d -> resolveBaseWorkingDay(d, allExceptions));
+        }
+
+        public int countNominalWorkdaysInRange(User user, LocalDate startDate, LocalDate endDate) {
+            if (startDate == null || endDate == null || endDate.isBefore(startDate)) {
+                return 0;
+            }
+            Long branchId = (user != null && user.getBranch() != null) ? user.getBranch().getId() : null;
+            Long departmentId = user != null ? user.getDepartmentId() : null;
+            String key = (branchId == null ? "-" : branchId) + "|"
+                    + (departmentId == null ? "-" : departmentId) + "|"
+                    + startDate + "|" + endDate;
+            return nominalWorkdaysCache.computeIfAbsent(key, ignored -> {
+                int count = 0;
+                for (LocalDate d = startDate; !d.isAfter(endDate); d = d.plusDays(1)) {
+                    if (resolve(branchId, departmentId, d, null).countsInNominalWorkdays()) {
+                        count++;
+                    }
+                }
+                return count;
+            });
+        }
+    }
+
+    private boolean resolveBaseWorkingDay(LocalDate date, List<CalendarException> allExceptions) {
+        if (workingDayService == null) {
+            return false;
+        }
+        Boolean preloaded = workingDayService.isWorkingDayFromPreloaded(date, allExceptions);
+        if (preloaded != null) {
+            return preloaded;
+        }
+        return workingDayService.isWorkingDay(date);
+    }
+
+    /**
      * Phân giải quy tắc ngày hiệu lực theo phạm vi (chi nhánh, phòng ban, ngày, ca làm việc).
      */
     public EffectiveDayRule resolve(Long branchId, Long departmentId, LocalDate date, Shift shift) {
         List<CalendarException> allExceptions = loadAllExceptions();
-        return resolveWithExceptions(branchId, departmentId, date, shift, allExceptions);
+        return resolveWithExceptions(branchId, departmentId, date, shift, allExceptions, null);
     }
 
     /**
@@ -320,8 +402,9 @@ public class EffectiveDayRuleService {
         List<CalendarException> allExceptions = loadAllExceptions();
 
         int count = 0;
+        Map<LocalDate, Boolean> workingDayCache = new HashMap<>();
         for (LocalDate d = startDate; !d.isAfter(endDate); d = d.plusDays(1)) {
-            EffectiveDayRule rule = resolveWithExceptions(branchId, departmentId, d, null, allExceptions);
+            EffectiveDayRule rule = resolveWithExceptions(branchId, departmentId, d, null, allExceptions, workingDayCache);
             if (rule.countsInNominalWorkdays()) {
                 count++;
             }
@@ -470,14 +553,17 @@ public class EffectiveDayRuleService {
             Long departmentId,
             LocalDate date,
             Shift shift,
-            List<CalendarException> allExceptions
+            List<CalendarException> allExceptions,
+            Map<LocalDate, Boolean> workingDayCache
     ) {
         Long shiftId = shift != null ? shift.getId() : null;
         long baseMinutes = calculateShiftBaseMinutes(shift);
 
         CalendarException matched = findWinningException(allExceptions, date, branchId, departmentId, shiftId);
         if (matched == null) {
-            boolean isWorkingDay = workingDayService != null && workingDayService.isWorkingDay(date);
+            boolean isWorkingDay = workingDayCache != null
+                    ? workingDayCache.computeIfAbsent(date, d -> resolveBaseWorkingDay(d, allExceptions))
+                    : resolveBaseWorkingDay(date, allExceptions);
             LocalTime effectiveStart = (isWorkingDay && shift != null) ? shift.getStartTime() : null;
             LocalTime effectiveEnd = (isWorkingDay && shift != null) ? shift.getEndTime() : null;
             long requiredMinutes = isWorkingDay ? baseMinutes : 0L;

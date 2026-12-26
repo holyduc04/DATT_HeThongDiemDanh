@@ -1,3 +1,12 @@
+2026-12-26 ; Perf - Loại bỏ ONNX fork-stall trên `ai-service` (`-w 1 --threads 4`, bỏ `--preload`), tắt spin-wait và chuyển 3 model Face sang Lazy Load (`IL-134`)
+
+#### Mô tả:
+- `docker-compose.yml`: chuyển `ai-service` từ `gunicorn --preload -w 2` sang `gunicorn -w 1 -k gthread --threads 2` (triệt tiêu lỗi ONNXRuntime không fork-safe, khớp đúng 2 core CPU) và cấu hình `AI_WARMUP_FACE_MODELS=false`, `AI_EMBEDDING_THREADS=1`, `OMP_NUM_THREADS=1`, `OMP_WAIT_POLICY=PASSIVE` (đo thực chứng: `threads=1` đạt `48,5 ms` nhanh gấp 2,37× `threads=4` = `114,8 ms`).
+- `ai-service/text_embedder.py`: truyền rõ `threads=EMBEDDING_THREADS` và `providers=["CPUExecutionProvider"]` khi tạo `TextEmbedding`.
+- `ai-service/app.py`: `warmup_models()` mặc định chỉ pre-warm `text_embedder` (vì luồng điểm danh async đã do `ai-verify-worker` xử lý); 3 model Face (`SCRFD`, `MiniFASNetV2`, `ArcFace`) tự lazy-load khi có request `/extract-face` hoặc `/verify-face`.
+
+---
+
 2026-12-17 ; Perf - Áp dụng Thread Pooling dùng chung cho tác vụ tải ảnh MinIO trong `worker.py`
 
 #### Mô tả:

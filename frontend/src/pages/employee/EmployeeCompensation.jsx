@@ -7,6 +7,7 @@ import { salaryAdvanceApi } from '../../api/salaryAdvanceApi';
 import { payrollWorkflowApi } from '../../api/payrollWorkflowApi';
 import { getContractKindLabel, getPayrollRevisionStatusLabel, getRequestStatusLabel, getSalaryDecisionStatusLabel, getAdvanceDisbursementStatusLabel } from '../../utils/displayLabels';
 import { useAuth } from '../../context/AuthContext';
+import { PayrollPayslipDetailModal } from '../../components/payroll/PayrollPayslipDetailModal';
 
 const money = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
 const formatVndInput = (value) => (value == null || value === '' ? '' : String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ','));
@@ -29,6 +30,13 @@ export const EmployeeCompensation = () => {
   const [slipYear, setSlipYear] = useState(dayjs().year());
   const [slipLines, setSlipLines] = useState([]);
   const [slipLoading, setSlipLoading] = useState(false);
+  const [selectedSlipTarget, setSelectedSlipTarget] = useState(null);
+  const fetchMySlipDetail = useCallback(() => {
+    if (!selectedSlipTarget) return Promise.resolve(null);
+    return selectedSlipTarget.type === 'revision'
+      ? payrollWorkflowApi.getMyRevisionPayslipDetail(selectedSlipTarget.id)
+      : payrollWorkflowApi.getMyPayslipDetail(selectedSlipTarget.id);
+  }, [selectedSlipTarget]);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -171,12 +179,41 @@ export const EmployeeCompensation = () => {
       ['Phiếu lương đã duyệt', 'approvedPayrollSlips', slipColumns],
     ].map(([title, key, columns]) => <section key={key} className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
       <h3 className="font-bold text-slate-800">{title}</h3>
-      <Table rowKey={(row) => row.id || `${row.year}-${row.month}-${row.revisionId}`} loading={loading} columns={columns} dataSource={data?.[key] || []} pagination={{ pageSize: 5 }} scroll={{ x: 720 }} size="small" locale={{ emptyText: 'Chưa có dữ liệu' }} />
+      <Table
+        rowKey={(row) => row.id || `${row.year}-${row.month}-${row.revisionId}`}
+        loading={loading}
+        columns={columns}
+        dataSource={data?.[key] || []}
+        pagination={{ pageSize: 5 }}
+        scroll={{ x: 720 }}
+        size="small"
+        onRow={key === 'approvedPayrollSlips' ? (record) => ({
+          onClick: () => {
+            if (record?.revisionId) setSelectedSlipTarget({ type: 'revision', id: record.revisionId });
+            else if (record?.id) setSelectedSlipTarget({ type: 'line', id: record.id });
+          },
+          className: 'cursor-pointer',
+        }) : undefined}
+        locale={{ emptyText: 'Chưa có dữ liệu' }}
+      />
     </section>)}
     <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
       <div><h3 className="font-bold text-slate-800">Chi tiết phiếu lương theo kỳ</h3><p className="text-sm text-slate-500">Chỉ hiển thị bản lương đã được phê duyệt trong kỳ được chọn.</p></div>
       <div className="flex flex-wrap gap-2"><Select aria-label="Chọn tháng phiếu lương" value={slipMonth} onChange={setSlipMonth} className="w-32" options={Array.from({ length: 12 }, (_, index) => ({ value: index + 1, label: `Tháng ${index + 1}` }))} /><Select aria-label="Chọn năm phiếu lương" value={slipYear} onChange={setSlipYear} className="w-28" options={Array.from({ length: 5 }, (_, index) => ({ value: dayjs().year() - 2 + index, label: String(dayjs().year() - 2 + index) }))} /></div>
-      <Table rowKey="id" loading={slipLoading} columns={slipDetailColumns} dataSource={slipLines} pagination={{ pageSize: 5 }} scroll={{ x: 820 }} size="small" locale={{ emptyText: 'Kỳ này chưa có phiếu lương được phê duyệt' }} />
+      <Table
+        rowKey="id"
+        loading={slipLoading}
+        columns={slipDetailColumns}
+        dataSource={slipLines}
+        pagination={{ pageSize: 5 }}
+        scroll={{ x: 820 }}
+        size="small"
+        onRow={(record) => ({
+          onClick: () => { if (record?.id) setSelectedSlipTarget({ type: 'line', id: record.id }); },
+          className: 'cursor-pointer',
+        })}
+        locale={{ emptyText: 'Kỳ này chưa có phiếu lương được phê duyệt' }}
+      />
     </section>
     <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
       <div><h3 className="font-bold text-slate-800">Tạm ứng lương của tôi</h3><p className="text-sm text-slate-500">Gửi yêu cầu cho kỳ lương, theo dõi phê duyệt và kết quả chuyển tiền từ ngân hàng.</p></div>
@@ -195,5 +232,10 @@ export const EmployeeCompensation = () => {
         </> : <Alert className="mb-3" type="warning" showIcon message="Kỳ này chưa có chính sách tạm ứng. Chưa thể gửi yêu cầu." />}
       </Form>}
     </section>
+    <PayrollPayslipDetailModal
+      open={Boolean(selectedSlipTarget)}
+      fetchDetail={selectedSlipTarget ? fetchMySlipDetail : undefined}
+      onClose={() => setSelectedSlipTarget(null)}
+    />
   </div>;
 };

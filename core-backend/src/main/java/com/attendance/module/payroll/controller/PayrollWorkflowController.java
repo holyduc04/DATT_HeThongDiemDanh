@@ -202,6 +202,23 @@ public class PayrollWorkflowController {
                 .toList()));
     }
 
+    @GetMapping("/revisions/{id}/lines/{lineId}/detail")
+    @PreAuthorize("hasAnyAuthority('payroll:read_all', 'payroll:calculate', 'payroll:verify', 'payroll:hr_confirm', 'payroll:approve')")
+    public ResponseEntity<ApiResponse<com.attendance.module.payroll.dto.PayrollLineDetailResponseDTO>> getLineDetail(
+            @PathVariable Long id, @PathVariable Long lineId) {
+        java.util.Set<Long> visible = new java.util.LinkedHashSet<>();
+        for (String permission : List.of("payroll:read_all", "payroll:calculate", "payroll:verify", "payroll:hr_confirm", "payroll:approve")) {
+            visible.addAll(dataScopeService.visibleUserIds(permission));
+        }
+        PayrollLine line = lineRepository.findById(lineId)
+                .filter(item -> java.util.Objects.equals(item.getPayrollRevisionId(), id))
+                .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy dòng lương trong bản lương này"));
+        if (!visible.contains(line.getUserId())) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Không có quyền xem chi tiết phiếu lương của nhân viên này");
+        }
+        return ResponseEntity.ok(ApiResponse.success(workflowService.getPayrollLineDetail(id, lineId)));
+    }
+
     @GetMapping("/my/payslips")
     @PreAuthorize("hasAuthority('payroll:read_own')")
     public ResponseEntity<ApiResponse<List<PayrollLineResponseDTO>>> getMyPayslips(
@@ -220,6 +237,37 @@ public class PayrollWorkflowController {
                         .map(line -> PayrollLineResponseDTO.from(line, current.getFullName())).toList())
                 .orElse(List.of());
         return ResponseEntity.ok(ApiResponse.success(slips));
+    }
+
+    @GetMapping("/my/payslips/{lineId}/detail")
+    @PreAuthorize("hasAuthority('payroll:read_own')")
+    public ResponseEntity<ApiResponse<com.attendance.module.payroll.dto.PayrollLineDetailResponseDTO>> getMyPayslipDetail(
+            @PathVariable Long lineId) {
+        User current = authenticatedUserService.getCurrentUser();
+        PayrollLine line = lineRepository.findById(lineId)
+                .filter(item -> java.util.Objects.equals(item.getUserId(), current.getId()))
+                .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy phiếu lương của bạn"));
+        PayrollRevision revision = revisionRepository.findById(line.getPayrollRevisionId())
+                .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy bản lương"));
+        if (revision.getState() != PayrollRevisionState.APPROVED && revision.getState() != PayrollRevisionState.PAID) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Phiếu lương chưa được phê duyệt");
+        }
+        return ResponseEntity.ok(ApiResponse.success(workflowService.getPayrollLineDetail(revision.getId(), line.getId())));
+    }
+
+    @GetMapping("/my/revisions/{revisionId}/detail")
+    @PreAuthorize("hasAuthority('payroll:read_own')")
+    public ResponseEntity<ApiResponse<com.attendance.module.payroll.dto.PayrollLineDetailResponseDTO>> getMyRevisionPayslipDetail(
+            @PathVariable Long revisionId) {
+        User current = authenticatedUserService.getCurrentUser();
+        PayrollRevision revision = revisionRepository.findById(revisionId)
+                .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy bản lương"));
+        if (revision.getState() != PayrollRevisionState.APPROVED && revision.getState() != PayrollRevisionState.PAID) {
+            throw new AppException(ErrorCode.AUTH_FORBIDDEN, "Phiếu lương chưa được phê duyệt");
+        }
+        PayrollLine line = lineRepository.findByPayrollRevisionIdAndUserId(revisionId, current.getId())
+                .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy phiếu lương của bạn trong bản lương này"));
+        return ResponseEntity.ok(ApiResponse.success(workflowService.getPayrollLineDetail(revision.getId(), line.getId())));
     }
 
     private void requireFullRevisionScope(Long revisionId, String permission) {

@@ -1,5 +1,9 @@
 package com.attendance.module.chatbot.engine.kg.loader;
 
+import com.attendance.module.chatbot.engine.kg.GlobalFactsRegistry;
+import com.attendance.module.chatbot.engine.kg.GlobalFactsRegistry.BranchWageFact;
+import com.attendance.module.chatbot.engine.kg.GlobalFactsRegistry.StatutoryInsuranceFact;
+import com.attendance.module.chatbot.engine.kg.GlobalFactsRegistry.SystemFactsSnapshot;
 import com.attendance.module.chatbot.engine.kg.GraphFacetLoader;
 import com.attendance.module.chatbot.engine.kg.MaterializedSubgraph;
 import com.attendance.module.chatbot.engine.kg.UserNodeState;
@@ -12,6 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.util.*;
@@ -46,6 +51,9 @@ public class CompensationFacetLoader implements GraphFacetLoader {
     @Autowired(required = false)
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired(required = false)
+    private GlobalFactsRegistry globalFactsRegistry;
+
     public CompensationFacetLoader() {
     }
 
@@ -54,10 +62,20 @@ public class CompensationFacetLoader implements GraphFacetLoader {
             CompensationPolicyService compensationPolicyService,
             ContractSalaryVersionRepository contractSalaryVersionRepository,
             JdbcTemplate jdbcTemplate) {
+        this(schemaDrivenFacetLoader, compensationPolicyService, contractSalaryVersionRepository, jdbcTemplate, null);
+    }
+
+    public CompensationFacetLoader(
+            SchemaDrivenFacetLoader schemaDrivenFacetLoader,
+            CompensationPolicyService compensationPolicyService,
+            ContractSalaryVersionRepository contractSalaryVersionRepository,
+            JdbcTemplate jdbcTemplate,
+            GlobalFactsRegistry globalFactsRegistry) {
         this.schemaDrivenFacetLoader = schemaDrivenFacetLoader;
         this.compensationPolicyService = compensationPolicyService;
         this.contractSalaryVersionRepository = contractSalaryVersionRepository;
         this.jdbcTemplate = jdbcTemplate;
+        this.globalFactsRegistry = globalFactsRegistry;
     }
 
     @Override
@@ -183,24 +201,92 @@ public class CompensationFacetLoader implements GraphFacetLoader {
         allowanceInfo.put("meaning", "Phụ cấp cố định hàng tháng theo chính sách vai trò-miền (role_compensation_policies) và hợp đồng, áp dụng độc lập với việc kỳ lương tháng đã chốt hay chưa.");
         comp.put("allowance", allowanceInfo);
 
-        // 3. Khối Bảo hiểm & Hợp đồng lao động (từ Schema Edge + Computed Edge)
+        // 3. Khối Bảo hiểm & Hợp đồng lao động (từ Schema Edge + Computed Edge + GlobalFactsRegistry)
         Map<String, Object> insuranceInfo = new LinkedHashMap<>();
+        Boolean hasSocial = null;
+        Boolean hasHealth = null;
+        Boolean hasUnemployment = null;
         if (node.getDynamicFacet("insuranceEnrollment") instanceof Map<?, ?> insMap) {
             putIfPresent(insuranceInfo, "contractKind", insMap.get("contractKind"));
             putIfPresent(insuranceInfo, "contractReference", insMap.get("contractReference"));
             putIfPresent(insuranceInfo, "contractStartDate", insMap.get("contractStartDate"));
             putIfPresent(insuranceInfo, "contractEndDate", insMap.get("contractEndDate"));
-            putIfPresent(insuranceInfo, "socialInsurance", insMap.get("socialInsurance"));
-            putIfPresent(insuranceInfo, "healthInsurance", insMap.get("healthInsurance"));
-            putIfPresent(insuranceInfo, "unemploymentInsurance", insMap.get("unemploymentInsurance"));
+            putIfPresent(insuranceInfo, "citizenship", insMap.get("citizenship"));
+            putIfPresent(insuranceInfo, "pensionRecipient", toBooleanObj(insMap.get("pensionRecipient")));
+            hasSocial = toBooleanObj(insMap.get("socialInsurance"));
+            hasHealth = toBooleanObj(insMap.get("healthInsurance"));
+            hasUnemployment = toBooleanObj(insMap.get("unemploymentInsurance"));
+            putIfPresent(insuranceInfo, "socialInsurance", hasSocial);
+            putIfPresent(insuranceInfo, "healthInsurance", hasHealth);
+            putIfPresent(insuranceInfo, "unemploymentInsurance", hasUnemployment);
             putIfPresent(insuranceInfo, "legalReference", insMap.get("legalReference"));
+
+            List<String> enrolledTypes = new ArrayList<>();
+            List<String> exemptTypes = new ArrayList<>();
+            if (Boolean.TRUE.equals(hasSocial)) enrolledTypes.add("Bảo hiểm xã hội (BHXH)");
+            else if (Boolean.FALSE.equals(hasSocial)) exemptTypes.add("Bảo hiểm xã hội (BHXH)");
+            if (Boolean.TRUE.equals(hasHealth)) enrolledTypes.add("Bảo hiểm y tế (BHYT)");
+            else if (Boolean.FALSE.equals(hasHealth)) exemptTypes.add("Bảo hiểm y tế (BHYT)");
+            if (Boolean.TRUE.equals(hasUnemployment)) enrolledTypes.add("Bảo hiểm thất nghiệp (BHTN)");
+            else if (Boolean.FALSE.equals(hasUnemployment)) exemptTypes.add("Bảo hiểm thất nghiệp (BHTN)");
+            if (!enrolledTypes.isEmpty()) insuranceInfo.put("enrolledTypes", enrolledTypes);
+            if (!exemptTypes.isEmpty()) insuranceInfo.put("exemptTypes", exemptTypes);
         }
         if (resolvedPolicy != null) {
             insuranceInfo.put("insuranceBasisVnd", resolvedPolicy.insuranceBasis());
             insuranceInfo.put("employeeInsuranceMonthlyVnd", resolvedPolicy.employeeInsurance());
             insuranceInfo.put("employerInsuranceMonthlyVnd", resolvedPolicy.employerInsurance());
         }
+
+        // Gắn tỷ lệ % thật & tách riêng tiền từng quỹ BH từ GlobalFactsRegistry (0ms RAM hit)
+        if (globalFactsRegistry != null) {
+            SystemFactsSnapshot globalSnap = globalFactsRegistry.getSnapshot(refDate);
+            StatutoryInsuranceFact insRule = globalSnap != null ? globalSnap.insuranceRule() : null;
+            Long userBranchId = node.getBranchId();
+            BranchWageFact branchWage = (globalSnap != null && userBranchId != null && globalSnap.branchWageByBranchId() != null)
+                    ? globalSnap.branchWageByBranchId().get(userBranchId)
+                    : null;
+            if (insRule != null) {
+                insuranceInfo.put("statutoryRates", insRule.toMap());
+                BigDecimal basis = resolvedPolicy != null ? resolvedPolicy.insuranceBasis() : null;
+                if (basis != null && basis.signum() > 0) {
+                    BigDecimal shBasis = insRule.socialHealthMaximumBasis() != null
+                            ? basis.min(insRule.socialHealthMaximumBasis()) : basis;
+                    BigDecimal unempBasis = (branchWage != null && branchWage.unemploymentMaximumBasis() != null)
+                            ? basis.min(branchWage.unemploymentMaximumBasis()) : basis;
+                    boolean sOn = !Boolean.FALSE.equals(hasSocial);
+                    boolean hOn = !Boolean.FALSE.equals(hasHealth);
+                    boolean uOn = !Boolean.FALSE.equals(hasUnemployment);
+
+                    BigDecimal empSocial = sOn ? roundVnd(shBasis.multiply(nz(insRule.employeeSocialRate()))) : BigDecimal.ZERO;
+                    BigDecimal empHealth = hOn ? roundVnd(shBasis.multiply(nz(insRule.employeeHealthRate()))) : BigDecimal.ZERO;
+                    BigDecimal empUnemp = uOn ? roundVnd(unempBasis.multiply(nz(insRule.employeeUnemploymentRate()))) : BigDecimal.ZERO;
+                    BigDecimal erSocial = sOn ? roundVnd(shBasis.multiply(nz(insRule.employerSocialRate()))) : BigDecimal.ZERO;
+                    BigDecimal erHealth = hOn ? roundVnd(shBasis.multiply(nz(insRule.employerHealthRate()))) : BigDecimal.ZERO;
+                    BigDecimal erUnemp = uOn ? roundVnd(unempBasis.multiply(nz(insRule.employerUnemploymentRate()))) : BigDecimal.ZERO;
+
+                    insuranceInfo.put("employeeMonthlyBreakdownVnd", Map.of(
+                            "socialInsurance", empSocial,
+                            "healthInsurance", empHealth,
+                            "unemploymentInsurance", empUnemp,
+                            "total", empSocial.add(empHealth).add(empUnemp)
+                    ));
+                    insuranceInfo.put("employerMonthlyBreakdownVnd", Map.of(
+                            "socialInsurance", erSocial,
+                            "healthInsurance", erHealth,
+                            "unemploymentInsurance", erUnemp,
+                            "total", erSocial.add(erHealth).add(erUnemp)
+                    ));
+                }
+            }
+            if (branchWage != null) {
+                insuranceInfo.put("branchWageRule", branchWage.toMap());
+            }
+        }
         if (!insuranceInfo.isEmpty()) {
+            insuranceInfo.put("meaning",
+                    "Hồ sơ bảo hiểm và tỷ lệ đóng trích trực tiếp từ DB (employee_insurance_enrollments + statutory_insurance_rules + branch_wage_rules). "
+                            + "Tính trên mức lương đóng bảo hiểm (lương cơ bản + phụ cấp tính BH, có áp trần), KHÔNG tính trên 'lương cơ sở'.");
             comp.put("insuranceAndContract", insuranceInfo);
         }
 
@@ -276,5 +362,23 @@ public class CompensationFacetLoader implements GraphFacetLoader {
 
     private static void putIfPresent(Map<String, Object> target, String key, Object val) {
         if (val != null) target.put(key, val);
+    }
+
+    private static Boolean toBooleanObj(Object val) {
+        if (val == null) return null;
+        if (val instanceof Boolean b) return b;
+        if (val instanceof Number n) return n.intValue() != 0;
+        String s = String.valueOf(val).trim();
+        if ("1".equals(s) || "true".equalsIgnoreCase(s)) return true;
+        if ("0".equals(s) || "false".equalsIgnoreCase(s)) return false;
+        return null;
+    }
+
+    private static BigDecimal nz(BigDecimal v) {
+        return v != null ? v : BigDecimal.ZERO;
+    }
+
+    private static BigDecimal roundVnd(BigDecimal v) {
+        return v != null ? v.setScale(0, RoundingMode.HALF_UP) : BigDecimal.ZERO;
     }
 }

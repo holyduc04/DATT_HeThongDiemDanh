@@ -525,6 +525,21 @@ export const getTimesheetShiftStatusLabel = (value) => labelFrom(TIMESHEET_SHIFT
 export const getBankReconciliationJobStatusLabel = (value) => labelFrom(BANK_RECONCILIATION_JOB_STATUS_LABELS, value);
 export const getBankReconciliationItemStatusLabel = (value) => labelFrom(BANK_RECONCILIATION_ITEM_STATUS_LABELS, value);
 export const getPayrollRevisionStatusLabel = (value) => labelFrom(PAYROLL_REVISION_STATUS_LABELS, value);
+
+const TIMESHEET_DAILY_SOURCE_LABELS = {
+  WORKED: 'Đi làm',
+  ABSENT: 'Vắng mặt',
+  PAID_LEAVE: 'Nghỉ phép hưởng lương',
+  PAID_PERSONAL_LEAVE: 'Nghỉ việc riêng hưởng lương',
+  UNPAID_LEAVE: 'Nghỉ không lương',
+  SOCIAL_INSURANCE_LEAVE: 'Nghỉ chế độ BHXH',
+  HOLIDAY: 'Nghỉ lễ hưởng lương',
+  REST: 'Ngày nghỉ',
+  DAY_OFF: 'Ngày nghỉ cuối tuần',
+  EXCUSED_STOP_WORK: 'Ngừng việc hưởng lương',
+  NO_SCHEDULE: 'Không có lịch ca',
+};
+export const getTimesheetDailySourceLabel = (value) => labelFrom(TIMESHEET_DAILY_SOURCE_LABELS, value);
 export const getAuthorizationScopeLabel = (value) => labelFrom(AUTHORIZATION_SCOPE_LABELS, value);
 export const AUTHORIZATION_SCOPE_OPTIONS = Object.entries(AUTHORIZATION_SCOPE_LABELS).map(([value, label]) => ({ value, label }));
 

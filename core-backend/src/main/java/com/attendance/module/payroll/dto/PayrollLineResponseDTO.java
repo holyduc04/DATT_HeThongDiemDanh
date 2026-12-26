@@ -14,17 +14,22 @@ public record PayrollLineResponseDTO(
         BigDecimal baseSalary, BigDecimal allowance, BigDecimal otSalary,
         BigDecimal deductions, BigDecimal advanceAmount, BigDecimal netSalary, BigDecimal insuranceBasis,
         BigDecimal employeeInsurance, BigDecimal employerInsurance, String currency,
-        Long salaryVersionId, Long allowanceRuleId, Long branchWageRuleId,
+        Long salaryVersionId, Long allowanceRuleId, String allowanceNote, Long branchWageRuleId,
         Long insuranceEnrollmentId, Long insuranceDeclarationId,
         Long assignmentVersionId, Long insuranceRuleId) {
 
     public static PayrollLineResponseDTO from(PayrollLine line, String fullName) {
+        String note = line.getAllowanceNote();
+        if ((note == null || note.isBlank()) && line.getAllowanceRuleId() == null
+                && (line.getAllowance() == null || line.getAllowance().signum() == 0)) {
+            note = "Không áp dụng";
+        }
         return new PayrollLineResponseDTO(line.getId(), line.getPayrollRevisionId(),
                 line.getUserId(), fullName, line.getBaseSalary(), line.getAllowance(),
                 line.getOtSalary(), line.getDeductions(), line.getAdvanceAmount(), line.getNetSalary(),
                 line.getInsuranceBasis(), line.getEmployeeInsurance(),
                 line.getEmployerInsurance(), line.getCurrency(), line.getSalaryVersionId(),
-                line.getAllowanceRuleId(), line.getBranchWageRuleId(),
+                line.getAllowanceRuleId(), note, line.getBranchWageRuleId(),
                 line.getInsuranceEnrollmentId(), line.getInsuranceDeclarationId(),
                 line.getAssignmentVersionId(), line.getInsuranceRuleId());
     }

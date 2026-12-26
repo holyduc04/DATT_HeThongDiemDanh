@@ -639,38 +639,36 @@ def verify_batch():
 
 
 def warmup_models():
-    """Pre-warm tất cả mô hình AI (SCRFD, MiniFASNetV2, ArcFace) khi service khởi động."""
+    """
+    Mặc định chỉ pre-warm Text Embedding trên HTTP ai-service (vì luồng điểm danh async đã có
+    container ai-verify-worker riêng). Các model Face (SCRFD, MiniFASNetV2, ArcFace) sẽ tự lazy-load
+    khi có request /extract-face hoặc /verify-face, trừ khi bật AI_WARMUP_FACE_MODELS=true.
+    """
+    warm_face = os.getenv("AI_WARMUP_FACE_MODELS", "false").lower() == "true"
     try:
-        logger.info("Pre-warming AI models on worker startup...")
-        from liveness import get_session
-
-        # 1. Warm SCRFD face detector
-        try:
-            get_scrfd_detector()
-        except Exception as det_err:
-            logger.warning("SCRFD detector preload deferred: %s", det_err)
-
-        # 2. Warm MiniFASNet ONNX session
-        get_session()
-
-        # 3. Warm the sole supported identity embedder.
-        embedder = create_embedder("arcface")
-
-        # 4. Dummy inference để JIT/C runtime nạp toàn bộ weights vào RAM
-        dummy_img = np.zeros((160, 160, 3), dtype=np.uint8)
-        dummy_loc = (20, 140, 140, 20)
-        try:
-            detect_faces(dummy_img)
-        except Exception:
-            pass
-        try:
-            predict_live(dummy_img, dummy_loc)
-        except Exception:
-            pass
-        try:
-            embedder.embed(dummy_img, dummy_loc)
-        except Exception:
-            pass
+        logger.info("Pre-warming AI models on worker startup (warm_face=%s)...", warm_face)
+        if warm_face:
+            from liveness import get_session
+            try:
+                get_scrfd_detector()
+            except Exception as det_err:
+                logger.warning("SCRFD detector preload deferred: %s", det_err)
+            get_session()
+            embedder = create_embedder("arcface")
+            dummy_img = np.zeros((160, 160, 3), dtype=np.uint8)
+            dummy_loc = (20, 140, 140, 20)
+            try:
+                detect_faces(dummy_img)
+            except Exception:
+                pass
+            try:
+                predict_live(dummy_img, dummy_loc)
+            except Exception:
+                pass
+            try:
+                embedder.embed(dummy_img, dummy_loc)
+            except Exception:
+                pass
         try:
             import text_embedder
             text_embedder.preload()

@@ -129,16 +129,28 @@ public class OvertimeSnapshotService {
     }
 
     public void save(Long periodId, int revision, List<Slice> slices) {
+        if (slices == null || slices.isEmpty()) return;
+        String sql = """
+                INSERT INTO timesheet_overtime_segments
+                  (period_id, revision_number, user_id, work_date, source_anchor_date,
+                   leave_request_id, attendance_id, segment_start_at, segment_end_at,
+                   overtime_minutes, day_type, time_band, policy_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """;
+        List<Object[]> batch = new ArrayList<>(slices.size());
         for (Slice slice : slices) {
-            jdbc.update("""
-                    INSERT INTO timesheet_overtime_segments
-                      (period_id, revision_number, user_id, work_date, source_anchor_date,
-                       leave_request_id, attendance_id, segment_start_at, segment_end_at,
-                       overtime_minutes, day_type, time_band, policy_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """, periodId, revision, slice.userId(), slice.workDate(), slice.anchorDate(),
+            batch.add(new Object[]{
+                    periodId, revision, slice.userId(), slice.workDate(), slice.anchorDate(),
                     slice.leaveRequestId(), slice.attendanceId(), slice.startAt(), slice.endAt(),
-                    slice.minutes(), slice.dayType(), slice.timeBand(), slice.policyId());
+                    slice.minutes(), slice.dayType(), slice.timeBand(), slice.policyId()
+            });
+        }
+        if (jdbc.getDataSource() != null) {
+            jdbc.batchUpdate(sql, batch);
+        } else {
+            for (Object[] args : batch) {
+                jdbc.update(sql, args);
+            }
         }
     }
 

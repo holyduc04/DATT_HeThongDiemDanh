@@ -274,4 +274,98 @@ class KnowledgeGraphEngineTest {
         assertEquals(1627500L, root.get("insuranceAndContract").get("employeeInsuranceMonthlyVnd").asLong());
         assertEquals("NOT_ISSUED", root.get("payslip").get("status").asText());
     }
+
+    @Test
+    @DisplayName("Thống kê lương toàn công ty tách bạch 3 tầng: Định mức hợp đồng vs Bảng lương kỳ APPROVED (Gross/Net/BH DN/Tổng chi phí) vs Lệnh chi")
+    void shouldDistinguishContractBasePeriodPayrollNetAndEmployerCostForCompanyQuery() throws Exception {
+        LocalDate date = LocalDate.of(2026, 12, 26);
+        ObjectMapper objectMapper = new ObjectMapper();
+
+        Department board = Department.builder().id(1L).departmentCode("BOD").departmentName("Ban Giám đốc").build();
+        Department tech = Department.builder().id(2L).departmentCode("TECH").departmentName("Phòng Kỹ thuật").build();
+        User ceo = User.builder().id(1L).fullName("Phạm Quốc Dũng").status(AccountStatus.ACTIVE).departmentEntity(board).build();
+        User dev = User.builder().id(2L).fullName("Nguyễn Minh Anh").status(AccountStatus.ACTIVE).departmentEntity(tech).build();
+
+        when(userRepository.findAll()).thenReturn(List.of(ceo, dev));
+        when(dataScopeService.authorize(anyString(), any())).thenReturn(true);
+
+        ContractSalaryVersionRepository contractRepo = mock(ContractSalaryVersionRepository.class);
+        when(contractRepo.findEffectiveApproved(eq(1L), any())).thenReturn(List.of(
+                ContractSalaryVersion.builder().id(10L).userId(1L).baseSalary(new BigDecimal("45000000")).allowance(BigDecimal.ZERO).build()));
+        when(contractRepo.findEffectiveApproved(eq(2L), any())).thenReturn(List.of(
+                ContractSalaryVersion.builder().id(11L).userId(2L).baseSalary(new BigDecimal("15000000")).allowance(new BigDecimal("1000000")).build()));
+
+        var tpRepo = mock(com.attendance.module.attendance.repository.TimesheetPeriodRepository.class);
+        var runRepo = mock(com.attendance.module.payroll.repository.PayrollRunRepository.class);
+        var revRepo = mock(com.attendance.module.payroll.repository.PayrollRevisionRepository.class);
+        var lineRepo = mock(com.attendance.module.payroll.repository.PayrollLineRepository.class);
+        var disbRepo = mock(com.attendance.module.payroll.repository.BankDisbursementOrderRepository.class);
+
+        when(tpRepo.findByMonthAndYear(12, 2026)).thenReturn(Optional.of(
+                com.attendance.module.attendance.model.TimesheetPeriod.builder().id(100L).month(12).year(2026).build()));
+        when(runRepo.findByTimesheetPeriodIdOrderByCreatedAtDesc(100L)).thenReturn(List.of(
+                com.attendance.module.payroll.model.PayrollRun.builder().id(200L).build()));
+        when(revRepo.findByRunIdOrderByRevisionNumberDesc(200L)).thenReturn(List.of(
+                com.attendance.module.payroll.model.PayrollRevision.builder().id(7L).revisionNumber(4).state(PayrollRevisionState.CALCULATED).build(),
+                com.attendance.module.payroll.model.PayrollRevision.builder().id(6L).revisionNumber(3).state(PayrollRevisionState.APPROVED).build()
+        ));
+        when(lineRepo.findByPayrollRevisionIdAndUserIdIn(eq(6L), anyCollection())).thenReturn(List.of(
+                com.attendance.module.payroll.model.PayrollLine.builder()
+                        .payrollRevisionId(6L).userId(1L)
+                        .baseSalary(new BigDecimal("42000000")).allowance(new BigDecimal("3000000")).otSalary(BigDecimal.ZERO)
+                        .employeeInsurance(new BigDecimal("4725000")).employerInsurance(new BigDecimal("9675000"))
+                        .deductions(BigDecimal.ZERO).advanceAmount(BigDecimal.ZERO)
+                        .netSalary(new BigDecimal("40275000")).build(),
+                com.attendance.module.payroll.model.PayrollLine.builder()
+                        .payrollRevisionId(6L).userId(2L)
+                        .baseSalary(new BigDecimal("14000000")).allowance(new BigDecimal("1000000")).otSalary(BigDecimal.ZERO)
+                        .employeeInsurance(new BigDecimal("1575000")).employerInsurance(new BigDecimal("3225000"))
+                        .deductions(BigDecimal.ZERO).advanceAmount(BigDecimal.ZERO)
+                        .netSalary(new BigDecimal("13425000")).build()
+        ));
+        when(disbRepo.findByPayrollRevisionId(6L)).thenReturn(Optional.of(
+                com.attendance.module.payroll.model.BankDisbursementOrder.builder()
+                        .orderCode("DISB-1-TEST").bankProvider("VIETINBANK")
+                        .status(DisbursementOrderStatus.EXPORTED_PENDING_RECONCILIATION)
+                        .totalAmount(53700000L).totalRecipients(2).build()
+        ));
+
+        ChatbotQuerySupport support = new ChatbotQuerySupport(objectMapper);
+        ReflectionTestUtils.setField(support, "userRepository", userRepository);
+        ReflectionTestUtils.setField(support, "dataScopeService", dataScopeService);
+        ReflectionTestUtils.setField(support, "graphSecurityGate", new GraphSecurityGate(dataScopeService, null));
+
+        KnowledgeGraphEngine kgEngine = new KnowledgeGraphEngine(null, List.of(
+                new CompensationFacetLoader(null, null, contractRepo, null)));
+        PayrollQueryTool payrollTool = new PayrollQueryTool(support);
+        ReflectionTestUtils.setField(payrollTool, "contractSalaryVersionRepository", contractRepo);
+        ReflectionTestUtils.setField(payrollTool, "timesheetPeriodRepository", tpRepo);
+        ReflectionTestUtils.setField(payrollTool, "payrollRunRepository", runRepo);
+        ReflectionTestUtils.setField(payrollTool, "payrollRevisionRepository", revRepo);
+        ReflectionTestUtils.setField(payrollTool, "payrollLineRepository", lineRepo);
+        ReflectionTestUtils.setField(payrollTool, "bankDisbursementOrderRepository", disbRepo);
+        ReflectionTestUtils.setField(payrollTool, "knowledgeGraphEngine", kgEngine);
+
+        ToolExecutionContext ctx = new ToolExecutionContext(ceo, date, Set.of(), null);
+        var root = objectMapper.readTree(payrollTool.execute(ctx, Map.of("scope", "COMPANY", "month", 12, "year", 2026)));
+
+        assertEquals("OK", root.get("status").asText());
+        // Tầng 1: Định mức hợp đồng = 60M + 1M phụ cấp
+        assertEquals(60000000L, root.get("contractCompensation").get("totalContractBaseSalaryVnd").asLong());
+        assertEquals(1000000L, root.get("contractCompensation").get("totalPolicyAllowanceVnd").asLong());
+        // Tầng 2: Bảng lương kỳ Lần 3 APPROVED (Gross = 60M, Net = 53.7M, BH DN = 12.9M, Tổng chi phí DN = 72.9M)
+        var pp = root.get("periodPayroll");
+        assertTrue(pp.get("officiallyApproved").asBoolean());
+        assertEquals(3, pp.get("revisionNumber").asInt());
+        assertEquals(60000000L, pp.get("totalGrossSalaryVnd").asLong());
+        assertEquals(53700000L, pp.get("totalNetPayableVnd").asLong());
+        assertEquals(6300000L, pp.get("totalEmployeeInsuranceVnd").asLong());
+        assertEquals(12900000L, pp.get("totalEmployerInsuranceVnd").asLong());
+        assertEquals(72900000L, pp.get("totalEmployerCostVnd").asLong());
+        // Tầng 3: Lệnh chi ngân hàng khớp Net = 53.7M
+        assertEquals("DISB-1-TEST", root.get("disbursementOrder").get("orderCode").asText());
+        assertEquals(53700000L, root.get("disbursementOrder").get("totalAmountVnd").asLong());
+        // Phân rã theo phòng ban
+        assertEquals(2, root.get("departmentBreakdown").size());
+    }
 }

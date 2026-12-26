@@ -117,23 +117,47 @@ public class DailyTimesheetSnapshotService {
         Map<Long, User> users = userRepository.findAll().stream()
                 .collect(Collectors.toMap(User::getId, Function.identity()));
 
+        // Mốc loại nhân sự mới của tháng sau: min(last, ngày cuối tháng của kỳ công)
+        LocalDate hireCutoff = last;
+        if (periodId != null && jdbc != null) {
+            try {
+                List<LocalDate> monthEnds = jdbc.query(
+                        "SELECT month, year FROM timesheet_periods WHERE id = ?",
+                        (rs, rn) -> YearMonth.of(rs.getInt("year"), rs.getInt("month")).atEndOfMonth(),
+                        periodId);
+                if (!monthEnds.isEmpty() && monthEnds.get(0) != null && monthEnds.get(0).isBefore(hireCutoff)) {
+                    hireCutoff = monthEnds.get(0);
+                }
+            } catch (Exception ignored) { }
+        }
+        final LocalDate effectiveHireCutoff = hireCutoff;
+
         Set<Long> candidates = new TreeSet<>();
         // Every employment interval overlapping this period must be reconciled, even if no
         // salary decision, schedule or attendance has been entered yet.
         profiles.values().stream()
-                .filter(p -> p.getStartDate() != null && !p.getStartDate().isAfter(last)
+                .filter(p -> p.getStartDate() != null && !p.getStartDate().isAfter(effectiveHireCutoff)
                         && (p.getEndDate() == null || !p.getEndDate().isBefore(first)))
                 .map(EmploymentProfile::getUserId).forEach(candidates::add);
         salaryVersionRepository.findAll().stream()
                 .filter(v -> (v.getStatus() == ContractSalaryVersionStatus.ACTIVE
                         || v.getStatus() == ContractSalaryVersionStatus.SUPERSEDED)
-                        && v.getEffectiveDate() != null && !v.getEffectiveDate().isAfter(last))
+                        && v.getEffectiveDate() != null && !v.getEffectiveDate().isAfter(effectiveHireCutoff))
                 .map(ContractSalaryVersion::getUserId).forEach(candidates::add);
         schedules.stream().map(s -> s.getUser().getId()).forEach(candidates::add);
         attendances.stream().map(a -> a.getUser().getId()).forEach(candidates::add);
         overtimeSlices.stream().map(OvertimeSnapshotService.Slice::userId).forEach(candidates::add);
         leaves.stream().filter(l -> l.getStatus() == ApprovalStatus.APPROVED && !isOvertime(l))
                 .map(l -> l.getUser().getId()).forEach(candidates::add);
+
+        // Chặn tuyệt đối nhân sự mới vào làm sau effectiveHireCutoff (vd vào tháng sau dù ngày chốt kỳ vắt sang tháng sau)
+        // hoặc đã nghỉ việc trước ngày bắt đầu kỳ công (kể cả nếu có lịch phân ca tự động).
+        candidates.removeIf(uid -> {
+            EmploymentProfile p = profiles.get(uid);
+            if (p == null || p.getStartDate() == null) return false;
+            return p.getStartDate().isAfter(effectiveHireCutoff)
+                    || (p.getEndDate() != null && p.getEndDate().isBefore(first));
+        });
 
         Map<Long, List<UserShiftSchedule>> schedulesByUser = schedules.stream()
                 .collect(Collectors.groupingBy(s -> s.getUser().getId()));
@@ -143,6 +167,9 @@ public class DailyTimesheetSnapshotService {
                 .collect(Collectors.groupingBy(l -> l.getUser().getId()));
         Map<Long, List<OvertimeSnapshotService.Slice>> overtimeByUser = overtimeSlices.stream()
                 .collect(Collectors.groupingBy(OvertimeSnapshotService.Slice::userId));
+        EffectiveDayRuleService.PeriodRuleResolver ruleResolver = effectiveDayRuleService.preloadResolver();
+        Map<Long, List<AttendanceLog>> logsByAttendanceId = preloadAttendanceLogs(overtimeSourceAttendances);
+        List<Object[]> attendanceInputBatch = new ArrayList<>();
 
         List<TimesheetDailyLine> daily = new ArrayList<>();
         List<TimesheetLine> monthly = new ArrayList<>();
@@ -156,7 +183,9 @@ public class DailyTimesheetSnapshotService {
                     || (profile.getEmploymentStatus() == EmploymentStatus.TERMINATED && profile.getEndDate() == null)) {
                 throw invalid("Chưa xác định khoảng ngày làm việc của nhân viên #" + userId);
             }
-            int userNominalWorkdays = effectiveDayRuleService.countNominalWorkdaysInRange(user, first, last);
+            int userNominalWorkdays = ruleResolver != null
+                    ? ruleResolver.countNominalWorkdaysInRange(user, first, last)
+                    : effectiveDayRuleService.countNominalWorkdaysInRange(user, first, last);
             if (userNominalWorkdays == 0) {
                 throw invalid("Kỳ công không có ngày làm việc tiêu chuẩn");
             }
@@ -164,9 +193,10 @@ public class DailyTimesheetSnapshotService {
             List<Attendance> userAttendances = attendanceByUser.getOrDefault(userId, List.of());
             // Overnight OT on the first day may use an attendance anchored in the
             // previous month. Capture it in both revisions before comparing OT.
-            saveAttendanceInputs(periodId, revisionNumber, userId, overtimeSourceAttendances.stream()
+            collectAttendanceInputs(periodId, revisionNumber, userId, overtimeSourceAttendances.stream()
                     .filter(a -> a.getUser().getId().equals(userId)
-                            && a.getDate().toLocalDate().equals(first.minusDays(1))).toList());
+                            && a.getDate().toLocalDate().equals(first.minusDays(1))).toList(),
+                    logsByAttendanceId, attendanceInputBatch);
             List<EmployeeRequest> userLeaves = leaveByUser.getOrDefault(userId, List.of());
             List<OvertimeSnapshotService.Slice> userOvertime = overtimeByUser.getOrDefault(userId, List.of());
             if (userOvertime.stream().anyMatch(slice -> slice.workDate().isBefore(profile.getStartDate())
@@ -180,7 +210,8 @@ public class DailyTimesheetSnapshotService {
                         .filter(s -> s.getScheduleDate().toLocalDate().equals(workDate)).toList();
                 List<Attendance> dateAttendances = userAttendances.stream()
                         .filter(a -> a.getDate() != null && a.getDate().toLocalDate().equals(workDate)).toList();
-                saveAttendanceInputs(periodId, revisionNumber, userId, dateAttendances);
+                collectAttendanceInputs(periodId, revisionNumber, userId, dateAttendances,
+                        logsByAttendanceId, attendanceInputBatch);
                 List<EmployeeRequest> dateLeaves = userLeaves.stream()
                         .filter(l -> l.getStatus() == ApprovalStatus.APPROVED
                                 && !workDate.isBefore(l.getStartDate().toLocalDate())
@@ -188,6 +219,12 @@ public class DailyTimesheetSnapshotService {
                                 && (isOvertime(l) || l.getDays() != null
                                 && l.getDays().stream().anyMatch(day -> workDate.equals(day.getLeaveDate())
                                         && Boolean.TRUE.equals(day.getCountsAgainstPeriod()))))
+                        .toList();
+                List<EmployeeRequest> approvedOtAnchoredOnDate = userLeaves.stream()
+                        .filter(l -> l.getStatus() == ApprovalStatus.APPROVED
+                                && isOvertime(l)
+                                && l.getStartDate() != null
+                                && workDate.equals(l.getStartDate().toLocalDate()))
                         .toList();
                 List<OvertimeSnapshotService.Slice> dateOvertime = userOvertime.stream()
                         .filter(slice -> workDate.equals(slice.workDate())).toList();
@@ -200,14 +237,18 @@ public class DailyTimesheetSnapshotService {
                     continue;
                 }
                 boolean approvedOt = dateLeaves.stream().anyMatch(this::isOvertime) || !dateOvertime.isEmpty();
-                EffectiveDayRuleService.EffectiveDayRule dayRule = effectiveDayRuleService.resolve(user, date, null);
+                EffectiveDayRuleService.EffectiveDayRule dayRule = ruleResolver != null
+                        ? ruleResolver.resolve(user, date, null)
+                        : effectiveDayRuleService.resolve(user, date, null);
                 boolean holiday = "HOLIDAY".equals(dayRule.otDayType());
                 boolean isNonWorkingNonNominal = !dayRule.isWorkingDay() && !dayRule.countsInNominalWorkdays();
                 boolean hasRealAttendance = dateAttendances.stream()
                         .anyMatch(a -> a.getStatus() != AttendanceStatus.APPROVED_LEAVE && a.getStatus() != AttendanceStatus.ABSENT);
                 if (isNonWorkingNonNominal && hasRealAttendance && !approvedOt) {
                     boolean anyWorkingShiftOverride = dateSchedules.stream().anyMatch(s -> {
-                        EffectiveDayRuleService.EffectiveDayRule sr = effectiveDayRuleService.resolve(user, workDate, s.getShift());
+                        EffectiveDayRuleService.EffectiveDayRule sr = ruleResolver != null
+                                ? ruleResolver.resolve(user, workDate, s.getShift())
+                                : effectiveDayRuleService.resolve(user, workDate, s.getShift());
                         return sr.isWorkingDay() || sr.countsInNominalWorkdays();
                     });
                     if (!anyWorkingShiftOverride) {
@@ -218,7 +259,9 @@ public class DailyTimesheetSnapshotService {
                 List<UserShiftSchedule> effectiveSchedules = (!hasRealAttendance && !approvedOt)
                         ? dateSchedules.stream()
                                 .filter(s -> {
-                                    EffectiveDayRuleService.EffectiveDayRule sr = effectiveDayRuleService.resolve(user, workDate, s.getShift());
+                                    EffectiveDayRuleService.EffectiveDayRule sr = ruleResolver != null
+                                            ? ruleResolver.resolve(user, workDate, s.getShift())
+                                            : effectiveDayRuleService.resolve(user, workDate, s.getShift());
                                     return sr.isWorkingDay() || sr.countsInNominalWorkdays();
                                 })
                                 .toList()
@@ -230,8 +273,8 @@ public class DailyTimesheetSnapshotService {
                     throw invalid("Có chấm công nhưng không có lịch phân ca của nhân viên #" + userId + " ngày " + date);
                 }
                 TimesheetDailyLine row = buildDay(periodId, revisionNumber, user, departmentId, date,
-                        effectiveSchedules, dateAttendances, dateLeaves, dateOvertime,
-                        approvedCorrectionsByAttendance, profile, holiday, dayRule);
+                        effectiveSchedules, dateAttendances, dateLeaves, approvedOtAnchoredOnDate, dateOvertime,
+                        approvedCorrectionsByAttendance, profile, holiday, dayRule, ruleResolver);
                 daily.add(row);
             }
             List<TimesheetDailyLine> userDays = daily.stream().filter(d -> d.getUserId().equals(userId)).toList();
@@ -253,7 +296,8 @@ public class DailyTimesheetSnapshotService {
                     .earlyMinutes(userDays.stream().mapToInt(TimesheetDailyLine::getEarlyMinutes).sum())
                     .leaveDays(BigDecimal.valueOf(paidLeaveDays)).otHours(overtime).build());
         }
-        dailyRepository.saveAll(daily);
+        flushAttendanceInputs(attendanceInputBatch);
+        persistDailyLines(daily);
         lineRepository.saveAll(monthly);
         overtimeSnapshotService.save(periodId, revisionNumber, overtimeSlices);
     }
@@ -261,10 +305,12 @@ public class DailyTimesheetSnapshotService {
     private TimesheetDailyLine buildDay(Long periodId, int revision, User user, Long departmentId,
                                         LocalDate date, List<UserShiftSchedule> schedules,
                                         List<Attendance> attendances, List<EmployeeRequest> leaves,
+                                        List<EmployeeRequest> approvedOtAnchoredOnDate,
                                         List<OvertimeSnapshotService.Slice> overtimeSlices,
                                         Map<Long, List<Long>> approvedCorrectionsByAttendance,
                                         EmploymentProfile profile, boolean holiday,
-                                        EffectiveDayRuleService.EffectiveDayRule dayRule) {
+                                        EffectiveDayRuleService.EffectiveDayRule dayRule,
+                                        EffectiveDayRuleService.PeriodRuleResolver ruleResolver) {
         Long userId = user.getId();
         String overtimeDayType = dayRule.otDayType();
         long standardMinutes = 0;
@@ -327,7 +373,9 @@ public class DailyTimesheetSnapshotService {
         for (UserShiftSchedule schedule : schedules) {
             Attendance a = attendanceByShift.remove(schedule.getShift().getId());
             references.add("schedule:" + schedule.getId());
-            EffectiveDayRuleService.EffectiveDayRule rule = effectiveDayRuleService.resolve(user, date, schedule.getShift());
+            EffectiveDayRuleService.EffectiveDayRule rule = ruleResolver != null
+                    ? ruleResolver.resolve(user, date, schedule.getShift())
+                    : effectiveDayRuleService.resolve(user, date, schedule.getShift());
             if (schedule.getId() != null) {
                 scheduleRulesByScheduleId.put(schedule.getId(), rule);
             }
@@ -339,7 +387,7 @@ public class DailyTimesheetSnapshotService {
             if (!rule.countsInNominalWorkdays()) {
                 if (a != null && a.getStatus() != AttendanceStatus.ABSENT
                         && a.getStatus() != AttendanceStatus.APPROVED_LEAVE && leave == null) {
-                    validateAttendanceForSnapshot(a, schedule.getShift(), userId, date);
+                    validateAttendanceForSnapshot(a, schedule.getShift(), userId, date, rule, true, approvedOtAnchoredOnDate);
                 }
                 continue;
             }
@@ -351,7 +399,7 @@ public class DailyTimesheetSnapshotService {
                 } else if (a == null) {
                     throw invalid("Chưa đối soát chấm công ca #" + schedule.getShift().getId() + " ngày " + date);
                 } else if (a.getStatus() != AttendanceStatus.ABSENT) {
-                    validateAttendanceForSnapshot(a, schedule.getShift(), userId, date);
+                    validateAttendanceForSnapshot(a, schedule.getShift(), userId, date, rule, true, approvedOtAnchoredOnDate);
                 }
             }
             boolean isAbsent = a != null && a.getStatus() == AttendanceStatus.ABSENT;
@@ -396,8 +444,13 @@ public class DailyTimesheetSnapshotService {
                 throw invalid("Thiếu giờ vào/ra hợp lệ cho ca tăng ca của nhân viên #" + userId + " ngày " + date);
             }
             int ot = a.getOvertimeMinutes() == null ? 0 : a.getOvertimeMinutes();
-            int verifiedOt = attendanceService.calculateApprovedOvertimeMinutes(a.getShift(), a.getUser(),
-                    Date.valueOf(date), a.getCheckInTime().toLocalDateTime(), a.getCheckOutTime().toLocalDateTime());
+            OptionalInt preloadedOt = attendanceService.calculateApprovedOvertimeMinutesPreloaded(
+                    a.getShift(), a.getCheckInTime().toLocalDateTime(), a.getCheckOutTime().toLocalDateTime(),
+                    approvedOtAnchoredOnDate);
+            int verifiedOt = preloadedOt.isPresent()
+                    ? preloadedOt.getAsInt()
+                    : attendanceService.calculateApprovedOvertimeMinutes(a.getShift(), a.getUser(),
+                            Date.valueOf(date), a.getCheckInTime().toLocalDateTime(), a.getCheckOutTime().toLocalDateTime());
             if (ot != verifiedOt || !Objects.equals(a.getWorkedMinutes(), verifiedOt)) {
                 throw invalid("Giờ tăng ca lưu không khớp khoảng giờ đã duyệt ngày " + date);
             }
@@ -421,11 +474,14 @@ public class DailyTimesheetSnapshotService {
                 .lateMinutes(lateMinutes).earlyMinutes(earlyMinutes).sourceStatus(source)
                 .sourceReference(String.join(",", references))
                 .shiftSnapshotSha256(shiftSnapshotHash(schedules))
-                .calendarSnapshotSha256(calendarSnapshotHash(date, holiday, overtimeDayType, ruleProvenance))
+                .calendarSnapshotSha256(calendarSnapshotHash(date, holiday, overtimeDayType, ruleProvenance, ruleResolver))
                 .employmentSnapshotSha256(employmentSnapshotHash(profile)).build();
     }
 
-    private int validateAttendanceForSnapshot(Attendance a, Shift shift, Long userId, LocalDate date) {
+    private int validateAttendanceForSnapshot(Attendance a, Shift shift, Long userId, LocalDate date,
+                                              EffectiveDayRuleService.EffectiveDayRule preloadedRule,
+                                              boolean hasScheduledShift,
+                                              List<EmployeeRequest> approvedOtAnchoredOnDate) {
         if (a.getStatus() == AttendanceStatus.APPROVED_LEAVE) {
             throw invalid("Có trạng thái nghỉ phép nhưng không có đơn đã duyệt ngày " + date);
         }
@@ -439,16 +495,24 @@ public class DailyTimesheetSnapshotService {
                 || a.getWorkedMinutes() < 0 || a.getCheckOutTime().before(a.getCheckInTime())) {
             throw invalid("Thiếu giờ vào/ra hợp lệ của nhân viên #" + userId + " ngày " + date);
         }
-        int verifiedMinutes = attendanceService.calculateActualWorkingMinutes(
-                a.getCheckInTime().toLocalDateTime(), a.getCheckOutTime().toLocalDateTime(),
-                shift, a.getUser(), Date.valueOf(date));
+        Date sqlDate = Date.valueOf(date);
+        LocalDateTime checkInDt = a.getCheckInTime().toLocalDateTime();
+        LocalDateTime checkOutDt = a.getCheckOutTime().toLocalDateTime();
+        OptionalInt preloadedWorked = attendanceService.calculateActualWorkingMinutesPreloaded(
+                checkInDt, checkOutDt, shift, sqlDate, preloadedRule, hasScheduledShift, approvedOtAnchoredOnDate);
+        int verifiedMinutes = preloadedWorked.isPresent()
+                ? preloadedWorked.getAsInt()
+                : attendanceService.calculateActualWorkingMinutes(checkInDt, checkOutDt, shift, a.getUser(), sqlDate);
         if (a.getWorkedMinutes() != verifiedMinutes) {
             throw invalid("Giờ công lưu chưa khớp giờ vào/ra và nghỉ giữa ca của nhân viên #"
                     + userId + " ngày " + date + "; cần đối soát trước khi khóa công");
         }
         int ot = a.getOvertimeMinutes() == null ? 0 : a.getOvertimeMinutes();
-        int verifiedOt = attendanceService.calculateApprovedOvertimeMinutes(shift, a.getUser(),
-                Date.valueOf(date), a.getCheckInTime().toLocalDateTime(), a.getCheckOutTime().toLocalDateTime());
+        OptionalInt preloadedOt = attendanceService.calculateApprovedOvertimeMinutesPreloaded(
+                shift, checkInDt, checkOutDt, approvedOtAnchoredOnDate);
+        int verifiedOt = preloadedOt.isPresent()
+                ? preloadedOt.getAsInt()
+                : attendanceService.calculateApprovedOvertimeMinutes(shift, a.getUser(), sqlDate, checkInDt, checkOutDt);
         if (ot != verifiedOt) throw invalid("Giờ tăng ca lưu không khớp khoảng giờ đã duyệt ngày " + date);
         if (ot < 0 || ot > a.getWorkedMinutes()) throw invalid("Số phút OT không hợp lệ ngày " + date);
         return ot;
@@ -484,10 +548,33 @@ public class DailyTimesheetSnapshotService {
         }
     }
 
-    private void saveAttendanceInputs(Long periodId, int revision, Long userId, List<Attendance> attendances) {
+    private Map<Long, List<AttendanceLog>> preloadAttendanceLogs(List<Attendance> attendances) {
+        if (attendanceLogRepository == null || attendances == null || attendances.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> attendanceIds = attendances.stream()
+                .map(Attendance::getId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (attendanceIds.isEmpty()) {
+            return Map.of();
+        }
+        List<AttendanceLog> allLogs = attendanceLogRepository.findByAttendanceIdInOrderByEventTimeAsc(attendanceIds);
+        if (allLogs == null || allLogs.isEmpty()) {
+            return Map.of();
+        }
+        return allLogs.stream()
+                .filter(l -> l.getAttendanceId() != null)
+                .collect(Collectors.groupingBy(AttendanceLog::getAttendanceId));
+    }
+
+    private void collectAttendanceInputs(Long periodId, int revision, Long userId, List<Attendance> attendances,
+                                         Map<Long, List<AttendanceLog>> logsByAttendanceId,
+                                         List<Object[]> batchBuffer) {
         for (Attendance attendance : attendances) {
-            List<AttendanceLog> logs = attendanceLogRepository != null && attendance.getId() != null
-                    ? attendanceLogRepository.findByAttendanceIdOrderByEventTimeAsc(attendance.getId())
+            List<AttendanceLog> logs = attendance.getId() != null
+                    ? logsByAttendanceId.getOrDefault(attendance.getId(), List.of())
                     : List.of();
             String logDigest = logs.stream()
                     .map(l -> String.join(":",
@@ -517,24 +604,77 @@ public class DailyTimesheetSnapshotService {
                 String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                         .digest((baseSource + "|" + attendance.getOvertimeMinutes())
                                 .getBytes(StandardCharsets.UTF_8)));
-                jdbc.update("""
-                        INSERT INTO timesheet_attendance_inputs
-                          (period_id, revision_number, user_id, work_date, attendance_id,
-                           input_sha256, base_input_sha256, context_sha256, attendance_status,
-                           check_in_at, check_out_at, total_minutes, overtime_minutes)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """, periodId, revision, userId, attendance.getDate(), attendance.getId(), hash, baseHash,
+                batchBuffer.add(new Object[]{
+                        periodId, revision, userId, attendance.getDate(), attendance.getId(), hash, baseHash,
                         contextHash, attendance.getStatus() == null ? null : attendance.getStatus().name(),
                         attendance.getCheckInTime(), attendance.getCheckOutTime(),
-                        attendance.getWorkedMinutes(), attendance.getOvertimeMinutes());
+                        attendance.getWorkedMinutes(), attendance.getOvertimeMinutes()
+                });
             } catch (java.security.NoSuchAlgorithmException ex) {
                 throw new IllegalStateException(ex);
             }
         }
     }
 
-    private String calendarSnapshotHash(LocalDate date, boolean holiday, String overtimeDayType, String ruleProvenance) {
-        String source = date + "|" + workingDayService.isWorkingDay(date) + "|" + holiday
+    private void flushAttendanceInputs(List<Object[]> batchBuffer) {
+        if (batchBuffer.isEmpty() || jdbc == null) {
+            return;
+        }
+        String sql = """
+                INSERT INTO timesheet_attendance_inputs
+                  (period_id, revision_number, user_id, work_date, attendance_id,
+                   input_sha256, base_input_sha256, context_sha256, attendance_status,
+                   check_in_at, check_out_at, total_minutes, overtime_minutes)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """;
+        if (jdbc.getDataSource() != null) {
+            jdbc.batchUpdate(sql, batchBuffer);
+        } else {
+            for (Object[] args : batchBuffer) {
+                jdbc.update(sql, args);
+            }
+        }
+    }
+
+    private void persistDailyLines(List<TimesheetDailyLine> daily) {
+        if (daily.isEmpty()) {
+            return;
+        }
+        if (jdbc == null || jdbc.getDataSource() == null) {
+            dailyRepository.saveAll(daily);
+            return;
+        }
+        java.sql.Timestamp nowTs = java.sql.Timestamp.valueOf(LocalDateTime.now());
+        String sql = """
+                INSERT INTO timesheet_daily_lines
+                  (period_id, revision_number, user_id, work_date, department_id,
+                   standard_hours, actual_hours, paid_hours, unpaid_hours, overtime_hours,
+                   overtime_day_type, overtime_policy_id, unpaid_leave_workday,
+                   late_minutes, early_minutes, source_status, source_reference,
+                   shift_snapshot_sha256, calendar_snapshot_sha256, employment_snapshot_sha256,
+                   created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """;
+        List<Object[]> batch = new ArrayList<>(daily.size());
+        for (TimesheetDailyLine d : daily) {
+            batch.add(new Object[]{
+                    d.getPeriodId(), d.getRevisionNumber(), d.getUserId(), Date.valueOf(d.getWorkDate()),
+                    d.getDepartmentId(), d.getStandardHours(), d.getActualHours(), d.getPaidHours(),
+                    d.getUnpaidHours(), d.getOvertimeHours(), d.getOvertimeDayType(), d.getOvertimePolicyId(),
+                    Boolean.TRUE.equals(d.getUnpaidLeaveWorkday()), d.getLateMinutes(), d.getEarlyMinutes(),
+                    d.getSourceStatus(), d.getSourceReference(), d.getShiftSnapshotSha256(),
+                    d.getCalendarSnapshotSha256(), d.getEmploymentSnapshotSha256(), nowTs
+            });
+        }
+        jdbc.batchUpdate(sql, batch);
+    }
+
+    private String calendarSnapshotHash(LocalDate date, boolean holiday, String overtimeDayType, String ruleProvenance,
+                                        EffectiveDayRuleService.PeriodRuleResolver ruleResolver) {
+        boolean isWorking = ruleResolver != null
+                ? ruleResolver.isWorkingDay(date)
+                : workingDayService.isWorkingDay(date);
+        String source = date + "|" + isWorking + "|" + holiday
                 + "|" + overtimeDayType
                 + (ruleProvenance != null ? "|" + ruleProvenance : "");
         try {

@@ -21,13 +21,17 @@ services:
     build:
       context: ./ai-service
     container_name: attendance-ai-service
-    command: ["gunicorn", "--preload", "-w", "2", "-k", "gthread", "--threads", "4", "-b", "0.0.0.0:5000", "app:app", "--timeout", "90"]
+    command: ["gunicorn", "-w", "1", "-k", "gthread", "--threads", "2", "-b", "0.0.0.0:5000", "app:app", "--timeout", "90"]
     restart: unless-stopped
     environment:
       FLASK_ENV: production
       AI_SERVICE_PORT: 5000
       AI_SERVICE_API_KEY: ${AI_SERVICE_API_KEY:-attendance-local-dev-key}
       AI_SERVICE_ALLOW_DEFAULT_KEY: "true"
+      AI_WARMUP_FACE_MODELS: ${AI_WARMUP_FACE_MODELS:-false}
+      AI_EMBEDDING_THREADS: ${AI_EMBEDDING_THREADS:-1}
+      OMP_NUM_THREADS: "1"
+      OMP_WAIT_POLICY: PASSIVE
       FASTEMBED_CACHE_PATH: /app/model-cache
     ports:
       - "${AI_SERVICE_PORT:-5000}:5000"
@@ -111,7 +115,7 @@ services:
       BANK_RECONCILIATION_ASYNC_ENABLED: "true"
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@congty.com}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
-      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/attendance_sys?useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh
+      SPRING_DATASOURCE_URL: jdbc:mysql://db:3306/attendance_sys?useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Ho_Chi_Minh&rewriteBatchedStatements=true&cachePrepStmts=true&prepStmtCacheSize=250&prepStmtCacheSqlLimit=2048
       SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-root}
       SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:-123456}
       MAIL_USERNAME: ${MAIL_USERNAME:-}

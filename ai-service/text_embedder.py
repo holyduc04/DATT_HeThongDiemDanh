@@ -10,6 +10,7 @@ logger = logging.getLogger(__name__)
 
 EMBEDDING_MODEL = ai_config.LOCAL_EMBEDDING_MODEL
 CACHE_DIR = os.getenv("FASTEMBED_CACHE_PATH", "/app/model-cache")
+EMBEDDING_THREADS = max(1, int(os.getenv("AI_EMBEDDING_THREADS", "1")))
 
 _lock = threading.Lock()
 _model = None
@@ -28,16 +29,28 @@ def _ensure_model():
             from fastembed import TextEmbedding
 
             t0 = time.perf_counter()
-            logger.info("Loading ONNX text embedding model '%s' (cache=%s)...", EMBEDDING_MODEL, CACHE_DIR)
-            inst = TextEmbedding(model_name=EMBEDDING_MODEL, cache_dir=CACHE_DIR)
-            sample = next(inst.embed(["warmup"]))
+            logger.info(
+                "Loading ONNX text embedding model '%s' (cache=%s, threads=%d)...",
+                EMBEDDING_MODEL,
+                CACHE_DIR,
+                EMBEDDING_THREADS,
+            )
+            inst = TextEmbedding(
+                model_name=EMBEDDING_MODEL,
+                cache_dir=CACHE_DIR,
+                threads=EMBEDDING_THREADS,
+                providers=["CPUExecutionProvider"],
+            )
+            # Chạy 2 lượt warmup nhỏ ngay trong chính worker process để JIT/allocator sẵn sàng
+            sample = next(inst.embed(["warmup query"]))
             _dimension = len(sample)
             _model = inst
             _init_error = None
             logger.info(
-                "Text embedding model '%s' ready (dim=%d) in %.1fms",
+                "Text embedding model '%s' ready (dim=%d, threads=%d) in %.1fms",
                 EMBEDDING_MODEL,
                 _dimension,
+                EMBEDDING_THREADS,
                 (time.perf_counter() - t0) * 1000,
             )
             return _model
@@ -48,7 +61,7 @@ def _ensure_model():
 
 
 def preload():
-    """Preload model on Gunicorn master (--preload) so workers share warm model cache."""
+    """Preload & warm text embedding model inside the serving worker process (không dùng --preload fork)."""
     try:
         _ensure_model()
     except Exception:

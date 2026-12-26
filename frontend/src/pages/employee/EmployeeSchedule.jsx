@@ -80,6 +80,8 @@ export const EmployeeSchedule = () => {
               const key = toLocalDate(date);
               const dayInfo = calendarDays.find((item) => item.date === key);
               const shifts = Array.isArray(dayInfo?.shifts) ? dayInfo.shifts : [];
+              const overtimeShifts = shifts.filter((item) => Boolean(item.isOvertime));
+              const regularShifts = shifts.filter((item) => !item.isOvertime);
               const status = dayInfo?.dayStatus;
               const today = key === toLocalDate(new Date());
 
@@ -130,9 +132,9 @@ export const EmployeeSchedule = () => {
                   <div className="rounded-lg border border-slate-200 bg-white p-2 text-xs font-semibold text-slate-600">
                     <div>Nghỉ theo lịch ca xoay</div>
                   </div>
-                ) : shifts.length > 0 ? (
+                ) : regularShifts.length > 0 ? (
                   <div className="space-y-1.5">
-                    {shifts.map((item, idx) => {
+                    {regularShifts.map((item, idx) => {
                       const effStart = item.effectiveStartTime ? String(item.effectiveStartTime).slice(0, 5) : null;
                       const effEnd = item.effectiveEndTime ? String(item.effectiveEndTime).slice(0, 5) : null;
                       const baseStart = item.startTime ? String(item.startTime).slice(0, 5) : '';
@@ -187,8 +189,29 @@ export const EmployeeSchedule = () => {
                       );
                     })}
                   </div>
-                ) : (
+                ) : overtimeShifts.length === 0 ? (
                   <span className="text-xs text-slate-400">{dayInfo?.label || 'Ngày nghỉ hàng tuần'}</span>
+                ) : null}
+
+                {overtimeShifts.length > 0 && (
+                  <div className="mt-1.5 space-y-1.5">
+                    {overtimeShifts.map((item, idx) => {
+                      const baseStart = item.startTime ? String(item.startTime).slice(0, 5) : '';
+                      const baseEnd = item.endTime ? String(item.endTime).slice(0, 5) : '';
+                      return (
+                        <div key={item.id ?? `ot-${key}-${idx}`} className="rounded-lg border border-fuchsia-200 bg-fuchsia-50/70 p-2 text-xs font-semibold text-fuchsia-900">
+                          <div className="flex flex-wrap items-center justify-between gap-1">
+                            <span>{item.shiftName || 'Ca tăng ca'}</span>
+                            <span className="inline-flex items-center rounded bg-fuchsia-200/80 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-900">
+                              Tăng ca (OT)
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] font-medium text-fuchsia-800">{baseStart} – {baseEnd}</div>
+                          {item.note && <div className="mt-1 break-words text-[11px] font-normal text-fuchsia-700">{item.note}</div>}
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>;
             })}

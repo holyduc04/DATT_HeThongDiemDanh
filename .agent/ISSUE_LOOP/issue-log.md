@@ -1,5 +1,133 @@
 # Issue Log
 
+## IL-137 — Thiếu cổng chốt chặn đầu vào tập trung cho nhánh Đọc khiến truy vấn lương tháng tương lai (`01/2027`) bị báo "đang trong chu kỳ tính công" và `AttendanceQueryTool` âm thầm ép ngày tương lai về hôm nay
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot / knowledge-graph / gate
+- Tags: `chatbot`, `hexagonal`, `pre-query-gate`, `temporal-boundary`, `future-date`, `payroll`, `attendance`
+- First seen: 2026-12-26
+- Last seen: 2026-12-26
+- Recurrence: 0
+
+### Symptom
+- Hôm nay `26/12/2026`, khi hỏi *"lương tháng sau của tôi như nào nhỉ"* (`01/2027`), Chatbot vẫn chạy `PayrollQueryTool` + `Blackboard` và trả lời *"Lương tháng 1/2027 đã được tính theo hợp đồng... Phiếu lương tháng này đang trong chu kỳ tính công, chưa chốt"*.
+- Khi hỏi chấm công hoàn toàn trong tương lai (`2027-01-01..2027-01-31`), `AttendanceQueryTool` cắt `end = today` rồi ép `start = end = today`, âm thầm trả dữ liệu ngày hôm nay thay vì chặn.
+
+### Root cause
+- Verified: nhánh Ghi (`ActionValidationPipeline`) đã có cổng chốt chặn tập trung ở biên Lõi Hexagon, nhưng nhánh Đọc (`DomainGraphQueryService`) thiếu đối xứng `GraphPreQueryGatePipeline`; logic kiểm tra ngày tháng bị phân tán vào từng adapter và bỏ sót hoàn toàn nhánh `requestedYm.isAfter(currentYm)` / `start.isAfter(today)`.
+
+### Resolution / workaround
+- Xây dựng gói `engine/kg/gate` (`PreQueryGate`, `GraphPreQueryGatePipeline`, `SessionPreQueryGate`, `InputIntegrityPreQueryGate`, `TemporalBoundaryPreQueryGate`) gắn ngay Giai đoạn 0 trong `DomainGraphQueryService` (tái sử dụng chung ở `PayrollQueryTool` và `AttendanceQueryTool`) và bổ sung grounding trong `UnifiedAgentOrchestrator`.
+
+### Prevention
+- Giữ bộ unit test `GraphPreQueryGatePipelineTest.java` kiểm chứng chặn `PAYROLL`/`ATTENDANCE`/`OVERVIEW` tương lai với 0 truy vấn DB, cắt đuôi khoảng vắt qua hôm nay, cho phép `SCHEDULE`/`LEAVE`/`POLICY` tương lai và giữ nguyên hành vi khi hỏi kết hợp `[SCHEDULE, PAYROLL]`.
+
+### Verification
+- Maven unit tests (`GraphPreQueryGatePipelineTest`, `FkDrivenKnowledgeGraphAndGlobalFactsTest`, `KnowledgeGraphEngineTest`, `DomainGraphQueryServiceTest`, `ChatbotPayrollAndWithdrawalTest`, `ChatbotMultiTurnActionFlowTest`, `PolicyVectorMemoryCacheTest`) & rebuild `attendance-core-backend`.
+
+### History
+- 2026-12-26: phát hiện từ câu hỏi thực tế lúc 15:12 (*"lương tháng sau của tôi như nào nhỉ"*), thiết kế lại cổng chốt chặn tập trung đối xứng theo kiến trúc Hexagonal.
+
+## IL-136 — Chatbot báo nhầm phiếu lương `APPROVED` (lệnh chi `DRAFT`) là "đã chi trả" và tự đoán "8% lương cơ sở" khi hỏi bảo hiểm do thiếu tầng `GlobalFactsRegistry` và liên kết FK trong Knowledge Graph
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot / knowledge-graph / payroll
+- Tags: `chatbot`, `knowledge-graph`, `payroll`, `insurance`, `disbursement`, `foreign-key`, `sql-ordering`, `global-facts`
+- First seen: 2026-12-26
+- Last seen: 2026-12-26
+- Recurrence: 0
+
+### Symptom
+- Khi xem phiếu lương tháng 11/2026 của Nguyễn Minh Anh (`revision.state = APPROVED`, lệnh chi `DISB-1-1798266186914` đang ở trạng thái `DRAFT`), Chatbot khẳng định *"lương tháng này đã được ghi nhận ở trạng thái đã chi trả"*.
+- Khi hỏi *"phần trăm bảo hiểm xã hội là bao nhiêu"*, *"có những loại bảo hiểm nào tôi đc hưởng"* và *"`% như nào`"*, Chatbot bỏ qua tool hoặc tìm nhầm sang PDF `POLICY` → `NO_POLICY_MATCH`, rồi tự đoán *"8% lương cơ sở"* thay vì trích từ `statutory_insurance_rules` + `employee_insurance_enrollments` (tính trên mức lương đóng BH `48.000.000 đ`).
+
+### Root cause
+- Verified (`PayrollQueryTool.java`): nhánh phiếu lương cá nhân chỉ xuất `issued=true, revisionState=APPROVED` mà không liên kết `bank_disbursement_orders` / `disbursement_items` và không có cờ `isPaid`.
+- Verified (`GraphOntologyRegistry.java`, `CompensationFacetLoader.java`, `PolicySearchTool.java`): Ontology chưa đọc cạnh khóa ngoại từ `information_schema.KEY_COLUMN_USAGE`; `buildLiveParametersHeader()` nằm cục bộ trong `PolicySearchTool`, thiếu `statutory_insurance_rules` / `branch_wage_rules` / `overtime_rate_policies`, và không trả về khi PDF rỗng (`NO_POLICY_MATCH`); Blackboard còn chạy thừa `SCHEDULE`/`LEAVE` tuần tự khi hỏi `PAYROLL` đã chốt.
+
+### Resolution / workaround
+- Tạo `GlobalFactsRegistry.java` làm tầng Facts dùng chung toàn hệ thống (cache RAM, tự invalidate qua `GraphMutationListener`).
+- Nâng cấp `GraphOntologyRegistry` (tự quét `information_schema.KEY_COLUMN_USAGE`) và `SchemaDrivenFacetLoader` (tự sinh 1 câu `LEFT JOIN` đúng thứ tự Driving Table + `eq` trước `IN` cho cạnh `N->1`, và `bank_disbursement_orders LEFT JOIN disbursement_items` đặt lọc bảng phải trong mệnh đề `ON`).
+- Gắn tách quỹ BH + tỷ lệ thật (`CompensationFacetLoader`), trạng thái chi trả thật `isPaid` + `disbursementOrder` (`PayrollQueryTool`), Query Planner cắt tỉa Blackboard (`DomainGraphQueryService`, `DomainContextCoordinator`), fallback `GlobalFactsRegistry` trong `PolicySearchTool` và siết grounding prompt trong `UnifiedAgentOrchestrator`.
+
+### Prevention
+- Giữ bộ 6 unit test trong `FkDrivenKnowledgeGraphAndGlobalFactsTest.java` kiểm chứng thứ tự SQL `LEFT JOIN`/`ON`/`WHERE`, tách quỹ bảo hiểm, cờ `isPaid=false` khi lệnh chi `DRAFT`, fallback `GlobalFactsRegistry` và Query Planner pruning.
+
+### Verification
+- Maven unit tests (`FkDrivenKnowledgeGraphAndGlobalFactsTest`, `KnowledgeGraphEngineTest`, `DomainGraphQueryServiceTest`, `ChatbotPayrollAndWithdrawalTest`, `PolicyVectorMemoryCacheTest`).
+
+### History
+- 2026-12-26: phát hiện từ ảnh chụp Lệnh chi tháng 11/2026 và log chat `13:24–13:27`, đối chiếu DB và triển khai nâng cấp kiến trúc FK-Driven KG + `GlobalFactsRegistry` + Query Planner.
+
+## IL-135 — Chatbot trộn lẫn mức phạt cũ (`50.000đ` từ phút thứ 6) với quy chế hiện hành (`15 phút`, `150.000đ`) do `PolicySearchTool` nhồi nguyên văn nội dung chunk `ARCHIVED` vào context
+
+- Status: Resolved
+- Severity: Medium
+- Module: core-backend / chatbot / policy
+- Tags: `chatbot`, `policy`, `rag`, `supersession`, `context-pollution`
+- First seen: 2026-12-26
+- Last seen: 2026-12-26
+- Recurrence: 0
+
+### Symptom
+- Khi hỏi *"đi muộn 5 phút bị phạt bao nhiêu tiền vậy"*, Chatbot trả lời tự mâu thuẫn: *"áp dụng ân hạn 15 phút... Tuy nhiên đi muộn từ phút thứ 6 trở đi bị phạt 50.000 đồng"*.
+
+### Reproduction
+- Hỏi câu trên khi DB có Policy #5 (`05/11/2026`: 15 phút / 150.000đ) đã thay thế `DIEU_3` và `DIEU_4` của Policy #1 (`01/01/2026`: 5 phút / 50.000đ).
+
+### Root cause
+- Verified: DB và `PolicyVectorMemoryCache` đã liên kết đúng (`superseded_by_chunk_id = 67`), nhưng `PolicySearchTool` nối nguyên văn `oldClean` của chunk `ARCHIVED` (`DIEU_4`: *"từ phút thứ 6 trở đi... 50.000 VNĐ"*) ngay bên dưới điều khoản hiện hành, gây Context Pollution trên model nhỏ (`gemini-flash-lite-latest`).
+
+### Resolution / workaround
+- `PolicySearchTool.java`: chỉ xuất dòng metadata nguồn bị bãi bỏ (`Tên văn bản + Ngày hiệu lực + Điều khoản — HẾT HIỆU LỰC`), không nhồi nguyên văn mức phạt/số phút cũ vào ngữ cảnh tra cứu hiện hành; giữ nguyên phả hệ bắc cầu trong `PolicyVectorMemoryCache` và tra cứu văn bản hết hiệu lực qua `onlySuperseded=true`.
+
+### Prevention
+- Giữ unit test `shouldNotLeakSupersededPenaltyTextIntoActivePolicySearchOutput` trong `PolicyVectorMemoryCacheTest.java`.
+
+### Verification
+- Maven unit tests (`PolicyVectorMemoryCacheTest`, `PolicyEmbeddingServiceTest`, `KnowledgeGraphEngineTest`) & rebuild container `attendance-core-backend`.
+
+### History
+- 2026-12-26: phát hiện từ câu trả lời thực tế lúc 12:42, xác minh DB và xử lý tại `PolicySearchTool.java`.
+
+## IL-134 — Tìm kiếm quy chế trả `NO_POLICY_MATCH` giả khi `ai-service` timeout (`5000ms`) do ONNX fork-stall và fallback `MockEmbeddingClient` bị lệch chiều vector
+
+- Status: Resolved
+- Severity: High
+- Module: ai-service / core-backend / chatbot
+- Tags: `ai-service`, `onnx`, `gunicorn`, `preload`, `embedding`, `rag`, `roaringbitmap`, `fallback`
+- First seen: 2026-12-26
+- Last seen: 2026-12-26
+- Recurrence: 0
+
+### Symptom
+- Khi người dùng hỏi *"hủy lịch làm ngày 26/12/2026"* (dù DB có sẵn Policy #13 *"Hủy bỏ lịch làm việc ngày thứ 7 26/12/2026"*), log backend ghi:
+  `LocalHttpEmbeddingClient: Lỗi gọi http://ai-service:5000: request timed out` → `Falling back to Mock` → `NO_POLICY_MATCH`.
+
+### Reproduction
+- Gọi `POST http://127.0.0.1:5000/embed` trên `ai-service` chạy `gunicorn --preload -w 2`; lần gọi đầu trên mỗi worker bị stall ~2,5s–>5s (RAM container 374 MiB do nạp 2×4 model ONNX).
+
+### Root cause
+- Verified (`ai-service`): Gunicorn dùng `--preload -w 2` khởi tạo 4 model ONNX ở Master rồi `fork()` (ONNXRuntime không fork-safe, gây stall thread-pool) và không giới hạn `threads` / không tắt spin-wait; đồng thời warm sẵn cả 3 model Face dù điểm danh async đã chạy trên `ai-verify-worker`.
+- Verified (`core-backend`): `LOCAL_EMBEDDING_READ_TIMEOUT_MS` đặt quá ngắn (`5000ms`); khi `queryVector` rỗng thì `PolicyVectorMemoryCache` trả rỗng ngay lập tức, còn khi fallback `MockEmbeddingClient` (lệch chiều 768 vs 384) thì `0.80 * 0.0 + 0.20 * lexical <= 0.20 < 0.38` khiến mọi văn bản đều bị loại.
+
+### Resolution / workaround
+- `docker-compose.yml`, `ai-service/app.py`, `ai-service/text_embedder.py`: đổi sang `gunicorn -w 1 -k gthread --threads 4` (bỏ `--preload`), set `AI_EMBEDDING_THREADS=2`, `OMP_NUM_THREADS=2`, `OMP_WAIT_POLICY=PASSIVE`, chuyển 3 model Face trên HTTP `ai-service` sang lazy-load (`AI_WARMUP_FACE_MODELS=false`).
+- `core-backend/pom.xml`, `application.yml`, `PolicyVectorMemoryCache.java`, `PolicyEmbeddingService.java`: nới `read-timeout-ms: 15000`; nâng cấp `PolicyVectorMemoryCache` sang Append-Only + Tombstone `RoaringBitmap` + Inverted Index (IDF O(1)) + Pre-normalized L2 `float[]` + incremental `upsertPolicies` + degrade an toàn sang Lexical IDF khi vector rỗng/lệch chiều.
+
+### Prevention
+- Giữ unit test `PolicyVectorMemoryCacheTest` kiểm chứng degrade khi vector rỗng/lệch chiều và incremental upsert không full reload; không bao giờ dùng `--preload` với Gunicorn khi nạp ONNXRuntime.
+
+### Verification
+- Maven unit tests (`PolicyVectorMemoryCacheTest`, `PolicyEmbeddingServiceTest`, `PolicyChunkingServiceTest`, `DomainGraphQueryServiceTest`, `KnowledgeGraphEngineTest`): `40/40 PASS`.
+- Benchmark thực chứng trong container `ai-service` (`CPUS=2`): `threads=1` = `48,5 ms` avg (nhanh nhất, gấp 2,37× `threads=4` = `114,8 ms` và 1,98× `default` = `96,3 ms`).
+- Đo HTTP `/embed` trên Docker: lượt đầu khi đủ RAM giảm từ `2.560 ms` -> `164 ms` (`model=73,85 ms`); khi chạy full 7 container trên WSL2 2,29 GiB (`Swap=1054 MiB used`), lượt đầu chạm swap là `3.246 ms` (vẫn nằm gọn trong timeout mới `15.000 ms`), các lượt steady-state đạt `158–253 ms` (`model=112–209 ms`).
+
+### History
+- 2026-12-26: phát hiện từ log thực tế lúc 08:37, đo baseline (374 MiB RAM, run 1 = 2560ms), phân tích gốc ONNX fork-stall + lỗi degrade RAG và xử lý đồng bộ cả `ai-service` lẫn `core-backend`.
+
 ## IL-133 — Chatbot từ chối quyền xem chấm công toàn công ty/phòng ban dù user có `attendance:read_all` (`SCOPE_TENANT`) và không phân giải `departmentName`
 
 - Status: Resolved

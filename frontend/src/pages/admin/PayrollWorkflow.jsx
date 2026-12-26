@@ -6,6 +6,7 @@ import { payrollWorkflowApi } from '../../api/payrollWorkflowApi';
 import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { useAuth } from '../../context/AuthContext';
 import { getPayrollRevisionStatusLabel, getTimesheetStatusLabel } from '../../utils/displayLabels';
+import { PayrollPayslipDetailModal } from '../../components/payroll/PayrollPayslipDetailModal';
 
 const money = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
 const approvedStates = ['APPROVED', 'PAID'];
@@ -25,6 +26,7 @@ export const PayrollWorkflow = () => {
   const [busy, setBusy] = useState(false);
   const [rejectStage, setRejectStage] = useState(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [detailLineId, setDetailLineId] = useState(null);
   const [error, setError] = useState('');
   const canVerify = hasPermission('payroll:verify');
   const canConfirmHr = hasPermission('payroll:hr_confirm');
@@ -111,7 +113,23 @@ export const PayrollWorkflow = () => {
   const columns = [
     { title: 'Nhân viên', dataIndex: 'fullName', key: 'fullName', render: (value) => <span title={value}>{value || 'Chưa xác định'}</span> },
     { title: 'Lương hợp đồng', dataIndex: 'baseSalary', key: 'baseSalary', render: money },
-    { title: 'Phụ cấp', dataIndex: 'allowance', key: 'allowance', render: money },
+    {
+      title: 'Phụ cấp',
+      dataIndex: 'allowance',
+      key: 'allowance',
+      render: (value, record) => {
+        const note = record?.allowanceNote || (record?.allowanceRuleId == null && Number(value || 0) === 0 ? 'Không áp dụng' : null);
+        if (note) {
+          return (
+            <div className="flex flex-col">
+              <span>{money(value)}</span>
+              <span className="text-xs text-slate-400">{note}</span>
+            </div>
+          );
+        }
+        return money(value);
+      },
+    },
     { title: 'Làm thêm', dataIndex: 'otSalary', key: 'otSalary', render: money },
     { title: 'Khấu trừ', dataIndex: 'deductions', key: 'deductions', render: money },
     { title: 'Tạm ứng', dataIndex: 'advanceAmount', key: 'advanceAmount', render: money },
@@ -149,8 +167,26 @@ export const PayrollWorkflow = () => {
         {canConfirmHr && selectedRevision?.state === 'VERIFIED' && <Button danger loading={busy} onClick={() => setRejectStage('hr')}>Nhân sự trả lại</Button>}
         {canApprove && selectedRevision?.state === 'HR_CONFIRMED' && <Button danger loading={busy} onClick={() => setRejectStage('approver')}>Trả lại khi phê duyệt</Button>}
       </div>
-      <Table rowKey="id" loading={linesLoading} columns={columns} dataSource={lines} pagination={{ pageSize: 15 }} scroll={{ x: 1100 }} locale={{ emptyText: selectedRevision ? 'Chưa có dòng lương trong phạm vi được xem' : 'Chọn bản lương để xem' }} />
+      <Table
+        rowKey="id"
+        loading={linesLoading}
+        columns={columns}
+        dataSource={lines}
+        pagination={{ pageSize: 15 }}
+        scroll={{ x: 1100 }}
+        onRow={(record) => ({
+          onClick: () => setDetailLineId(record.id),
+          className: 'cursor-pointer',
+        })}
+        locale={{ emptyText: selectedRevision ? 'Chưa có dòng lương trong phạm vi được xem' : 'Chọn bản lương để xem' }}
+      />
     </section>
+    <PayrollPayslipDetailModal
+      open={Boolean(detailLineId)}
+      revisionId={selectedRevisionId}
+      lineId={detailLineId}
+      onClose={() => setDetailLineId(null)}
+    />
     <Modal title="Lý do trả lại bảng lương" open={Boolean(rejectStage)} onOk={reject} okText="Trả lại" okButtonProps={{ danger: true, loading: busy }} onCancel={() => { setRejectStage(null); setRejectReason(''); }}>
       <Input.TextArea rows={4} value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} placeholder="Nêu rõ nội dung cần kiểm tra hoặc tính lại" maxLength={1000} showCount />
     </Modal>

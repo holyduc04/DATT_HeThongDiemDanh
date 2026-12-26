@@ -1,4 +1,105 @@
 
+2026-12-26 ; Perf - Tối ưu tầng DB & truy vấn Set-Based cho luồng Khóa bảng công (`~5.500 SQL` → `~15 SQL`) và bật MySQL multi-row batch
+
+#### Mô tả:
+- `V128__add_timesheet_query_indexes.sql`: bổ sung 4 Composite Index đúng thứ tự cột truy vấn (`attendance_logs(attendance_id, event_time)` bỏ `filesort`, `calendar_exceptions(status, start_date, end_date)`, `user_shift_schedules(department_id, schedule_date)`, `contract_salary_versions(status, effective_date, user_id)`).
+- `application.yml`: bật `rewriteBatchedStatements=true&cachePrepStmts=true&prepStmtCacheSize=250&prepStmtCacheSqlLimit=2048` ở JDBC URL để MySQL Connector/J gộp `jdbc.batchUpdate` thành multi-row `INSERT INTO ... VALUES (...),(...)`, đồng thời cấu hình `hibernate.default_batch_fetch_size=50`, `hibernate.jdbc.batch_size=50`, `order_inserts=true`, `order_updates=true`.
+- `WorkingDayService.java`, `EffectiveDayRuleService.java`: bổ sung `isWorkingDayFromPreloaded(...)` và `preloadResolver()` nạp lô 1 lần bảng `calendar_exceptions` kèm cache nội bộ cho `resolve`, `isWorkingDay`, `countNominalWorkdaysInRange` (loại bỏ ~3.500–4.000 câu SQL lặp trong vòng lặp ngày × nhân viên).
+- `AttendanceService.java`: bổ sung `calculateActualWorkingMinutesPreloaded(...)` và `calculateApprovedOvertimeMinutesPreloaded(...)` chia sẻ chung logic nhưng không bắn 5 câu SQL lặp cho mỗi dòng chấm công khi đã nạp sẵn dữ liệu kỳ.
+- `DailyTimesheetSnapshotService.java`, `OvertimeSnapshotService.java`: nạp lô `attendance_logs` bằng 1 câu `WHERE attendance_id IN (...)`, chuyển toàn bộ thao tác ghi `timesheet_attendance_inputs`, `timesheet_daily_lines` và `timesheet_overtime_segments` sang `jdbc.batchUpdate(...)` (multi-row `INSERT`).
+- `TimesheetDraftService.java`, `TimesheetService.java`: bổ sung `findClosingBlockersForDepartments(...)` nạp 1 lần dữ liệu toàn công ty trong `enforceClosingGate` khi khóa công toàn công ty thay vì lặp lại truy vấn theo từng phòng ban, và dùng `PeriodRuleResolver` + cache rule cho từng ca trong `preview(...)`.
+
+---
+
+2026-12-26 ; Perf - Tối ưu tốc độ tính lương kỳ từ ~5.500 SQL (1–2 phút) xuống ~10 SQL (< 1 giây) bằng Batch Preload và `jdbc.batchUpdate`
+
+#### Mô tả:
+- `CompensationPolicyService.java`: bổ sung `preloadPeriod(userIds, periodStart, periodEnd)` và `PeriodResolver` nạp lô 1 lần duy nhất 6 bảng quy chuẩn (`contract_salary_versions`, `employment_assignment_versions`, `role_compensation_policies`, `statutory_insurance_rules`, `branch_wage_rules`, `employee_insurance_enrollments`) vào RAM + cache theo `(userId, workDate)`, giữ nguyên 100% logic kiểm lỗi, làm tròn VND và công thức bảo hiểm.
+- `PayrollWorkflowService.java`: nạp sẵn `users`, `employment_profiles`, `timesheet_overtime_segments`, `overtime_rate_policies` và `PeriodResolver` 1 lần trước vòng lặp nhân viên (cắt bỏ 3 lần gọi `resolveAt` lặp cho cùng một ngày trong tính công, `sameInsuranceSource` và `policyInputHash`), đồng thời thay hàng trăm lệnh `INSERT` đơn lẻ vào `payroll_line_segments` / `payroll_overtime_segments` bằng `jdbc.batchUpdate(...)`.
+
+---
+
+2026-12-26 ; Fix - Đồng bộ ca tăng ca (OT) đã phê duyệt vào `ScheduleQueryTool` của Chatbot
+
+#### Mô tả:
+- `ScheduleQueryTool.java`: truy vấn bổ sung các đơn `OVERTIME` trạng thái `APPROVED` từ `EmployeeRequestRepository` (đồng bộ hoàn toàn với `ScheduleController.myCalendar`), gắn `overtimeShifts`, `hasApprovedOvertime` và đánh dấu `isOvertime: true` trong `shifts` để Chatbot hiển thị chính xác ca tăng ca kể cả vào ngày nghỉ/ngày điều chỉnh (`SWAP_OFF`, `PUBLIC_HOLIDAY`, `WEEKLY_REST`).
+
+---
+
+2026-12-26 ; Feat - Xây dựng cổng chốt chặn đầu vào tập trung `GraphPreQueryGatePipeline` ở biên Lõi Hexagon cho nhánh Đọc (`IL-137`)
+
+#### Mô tả:
+- Tạo gói `com.attendance.module.chatbot.engine.kg.gate` gồm interface `PreQueryGate`, `PreQueryContext`, `GateDecision`, `GraphPreQueryGatePipeline` và 3 cổng chuẩn (đối xứng với `ActionValidationPipeline` ở nhánh Ghi):
+  - `SessionPreQueryGate` (order=10): kiểm tra phiên đăng nhập và trạng thái `ACTIVE`.
+  - `InputIntegrityPreQueryGate` (order=20): chặn ngày sai định dạng ISO, tháng ngoài `1..12`, năm ngoài `2000..2100`, chuẩn hóa khoảng ngày đảo ngược và giới hạn cửa sổ truy vấn tối đa `366 ngày` (`RANGE_TOO_LARGE`).
+  - `TemporalBoundaryPreQueryGate` (order=30): phân tách tập trung miền dữ liệu đã phát sinh (`REALIZED_ONLY`: `PAYROLL`, `ATTENDANCE`, `OVERVIEW`) khỏi miền kế hoạch (`PLANNING_ALLOWED`: `SCHEDULE`, `LEAVE`, `POLICY`, `ORG`, `PERMISSION`); chặn cứng kỳ lương tương lai (`FUTURE_PERIOD_BLOCKED`), ngày chấm công/tổng quan tương lai (`FUTURE_DATE_BLOCKED`) và tự cắt đuôi `endDate = today` cho khoảng vắt qua hôm nay.
+- `DomainGraphQueryService.java`: chạy `GraphPreQueryGatePipeline` ngay ở Giai đoạn 0 cho từng miền trong `focus` trước khi chạm Adapter/DB, bỏ qua Blackboard và không đính `systemFacts` nếu toàn bộ miền bị chặn.
+- `PayrollQueryTool.java`, `AttendanceQueryTool.java`: tái sử dụng trực tiếp `GraphPreQueryGatePipeline` khi bị gọi độc lập, xóa bỏ đoạn ép `start = end = today` gây trả nhầm dữ liệu hôm nay cho ngày tương lai trong `AttendanceQueryTool`.
+- `UnifiedAgentOrchestrator.java`: bổ sung quy tắc grounding khi gặp `FUTURE_PERIOD_BLOCKED` / `FUTURE_DATE_BLOCKED`, cấm nói "đang trong chu kỳ tính công" hoặc tự ước tính dữ liệu tương lai.
+- **Kiểm thử:** bổ sung `GraphPreQueryGatePipelineTest.java` (4 test case) và ghi nhận `IL-137`.
+
+---
+
+2026-12-26 ; Feat - Nâng cấp Knowledge Graph theo khóa ngoại (`FK-Driven LEFT JOIN`), tầng `GlobalFactsRegistry` dùng chung toàn hệ thống và `Query Planner` cắt tỉa truy vấn (`IL-136`)
+
+#### Mô tả:
+- `GlobalFactsRegistry.java`: tạo tầng tri thức quy chuẩn dùng chung toàn hệ thống (cache RAM, tự invalidate qua `GraphMutationListener`), nạp `statutory_insurance_rules`, `branch_wage_rules LEFT JOIN branches`, `overtime_rate_policies LEFT JOIN policies` và `PolicyService.getLiveParameters()`.
+- `GraphOntologyRegistry.java`: tự động đọc `information_schema.KEY_COLUMN_USAGE` để lập chỉ mục toàn bộ cạnh khóa ngoại (`ForeignKeyEdge` chiều xuôi `N->1` và chiều ngược `1->N`), tự loại bỏ các FK audit (`created_by`, `approved_by`, `maker_id`...) và bảng kỹ thuật nhạy cảm.
+- `SchemaDrivenFacetLoader.java`: bổ sung `queryWithManyToOneJoins(...)` tự sinh 1 câu `LEFT JOIN` đúng thứ tự SQL (Driving Table đứng đầu sau `FROM`, `LEFT JOIN` theo cạnh FK `N->1`, điều kiện `=` trước `IN` trong `WHERE`) và `queryDisbursementLinks(...)` (`bank_disbursement_orders LEFT JOIN disbursement_items` với điều kiện bảng phải đặt đúng trong mệnh đề `ON`).
+- `CompensationFacetLoader.java`: nối `GlobalFactsRegistry` vào khối `insuranceAndContract`, trả tường minh `enrolledTypes`/`exemptTypes`, tỷ lệ % NLĐ–DN thật, trần đóng BHXH/BHYT/BHTN và số tiền tách riêng từng quỹ (`BHXH`, `BHYT`, `BHTN`) tính bằng `BigDecimal`.
+- `PayrollQueryTool.java`: gắn trạng thái chi trả thật (`isPaid`, `paymentStatus`, `paymentStatusLabel`, `disbursementOrder` từ `bank_disbursement_orders LEFT JOIN disbursement_items`) và snapshot quy chuẩn FK (`linkedRuleSnapshot`) vào phiếu lương cá nhân, ngăn LLM suy diễn `APPROVED`/`DRAFT` thành "đã chi trả".
+- `DomainContextCoordinator.java`, `DomainGraphQueryService.java`: bổ sung Query Planner sắp xếp thứ tự thực thi các miền, cắt tỉa `SCHEDULE`/`LEAVE`/`POLICY` trên Blackboard trước khi chạm DB khi phiếu lương `PAYROLL` đã chốt (`ISSUED`), và đính kèm tầng `systemFacts` dùng chung cho mọi miền.
+- `PolicySearchTool.java`, `DomainGraphQueryTool.java`, `UnifiedAgentOrchestrator.java`: chuyển `PolicySearchTool` sang đọc `GlobalFactsRegistry` (và trả về thông số thực tế từ DB ngay cả khi PDF không khớp cho các chủ đề bảo hiểm/OT/lương vùng/tạm ứng), mở rộng mô tả `focus=[PAYROLL]` và siết prompt grounding chống bịa "8% lương cơ sở" / "đã chi trả".
+- **Kiểm thử:** bổ sung `FkDrivenKnowledgeGraphAndGlobalFactsTest.java` (6 test case) và ghi nhận `IL-136`.
+
+---
+
+2026-12-26 ; Feat - Thêm API xem chi tiết phiếu lương theo dòng lương (`GET /api/v1/payroll/workflow/revisions/{id}/lines/{lineId}/detail`)
+
+#### Mô tả:
+- Tạo `PayrollLineDetailResponseDTO.java` chứa đầy đủ thông tin nhân sự & kỳ lương, mức hợp đồng chuẩn tháng, tổng hợp ngày công/giờ công/đi muộn/về sớm (`timesheet_lines`), bảng thu nhập–khấu trừ–bảo hiểm (`payroll_lines`), chi tiết công & lương từng ngày kèm `checkInTime`/`checkOutTime` (`timesheet_daily_lines` + `timesheet_attendance_inputs` + `payroll_line_segments`) và chi tiết phân đoạn OT (`payroll_overtime_segments`).
+- `PayrollWorkflowService.java`: thêm `getPayrollLineDetail(revisionId, lineId)` (read-only).
+- `PayrollWorkflowController.java`: thêm endpoint `GET /api/v1/payroll/workflow/revisions/{id}/lines/{lineId}/detail` (quản lý theo `dataScopeService`) và 2 endpoint tự xem của nhân viên `GET /api/v1/payroll/workflow/my/payslips/{lineId}/detail`, `GET /api/v1/payroll/workflow/my/revisions/{revisionId}/detail` (`payroll:read_own`, kiểm tra đúng chủ sở hữu và bản lương `APPROVED`/`PAID`).
+
+---
+
+2026-12-26 ; Fix - Cho phép tính lương kỳ chưa có quy định phụ cấp (tính `0 đ`, ghi chú `Không áp dụng`) và chặn nhân sự mới của tháng sau lọt vào kỳ công/kỳ lương tháng trước
+
+#### Mô tả:
+- `V127__allow_nullable_allowance_rule_and_note.sql`: cho phép `payroll_line_segments.allowance_rule_id` nhận `NULL` và bổ sung cột `payroll_lines.allowance_note`.
+- `CompensationPolicyService.java`: khi truy vấn `role_compensation_policies` theo ngày làm việc của kỳ không có dòng hiệu lực (`effective_from <= workDate`), không báo lỗi mà trả phụ cấp `0 đ` (`allowanceRuleId = null`, không cộng vào căn cứ BH); vẫn chặn lỗi khi có > 1 quy định chồng chéo; đổi so sánh `allowanceRuleId` sang `Objects.equals`.
+- `PayrollLine.java`, `PayrollWorkflowService.java`, `PayrollLineResponseDTO.java`, `PayrollLineDetailResponseDTO.java`: lưu và trả `allowanceNote` (`"Không áp dụng"` / `"Áp dụng một phần kỳ"`), dùng `Objects.equals` trong `sameInsuranceSource(...)`, và bỏ qua nhân sự có `employment_profiles.start_date > hireCutoff` (`min(periodEnd, ngày cuối tháng của kỳ)`).
+- `DailyTimesheetSnapshotService.java`: áp dụng cùng mốc `hireCutoff = min(last, ngày cuối tháng của kỳ)` để loại bỏ tuyệt đối nhân sự mới của tháng sau (kể cả khi ngày chốt kỳ vắt sang tháng sau hoặc có lịch phân ca tự động).
+
+---
+
+2026-12-26 ; Fix - Chặn Context Pollution từ điều khoản đã hết hiệu lực trong `PolicySearchTool` (`IL-135`)
+
+#### Mô tả:
+- `PolicySearchTool.java`: khi trả kết quả điều khoản `ĐANG HIỆN HÀNH`, chỉ đính kèm metadata nguồn đã bị bãi bỏ (`[Tên quy chế cũ (Ngày hiệu lực) - Điều khoản — HẾT HIỆU LỰC]`) thay vì nhồi nguyên văn nội dung/mức phạt cũ (`oldClean`) vào context LLM (ngăn model nhỏ trộn lẫn quy định cũ 50.000đ/phút thứ 6 với quy định hiện hành 15 phút/150.000đ).
+- **Kiểm thử:** bổ sung test `shouldNotLeakSupersededPenaltyTextIntoActivePolicySearchOutput` trong `PolicyVectorMemoryCacheTest.java` và ghi nhận `IL-135`.
+
+---
+
+2026-12-26 ; Fix - Tách bạch 3 tầng số liệu trong thống kê lương tập thể (`PayrollQueryTool`): Định mức hợp đồng vs Bảng lương kỳ thực tế (Gross/Net/BH DN/Tổng chi phí DN) vs Lệnh chi ngân hàng
+
+#### Mô tả:
+- `PayrollQueryTool.java`: nâng cấp `executeUnitCompensationStats(...)` nối batch `PayrollRevision` + `PayrollLine` + `BankDisbursementOrder` (ưu tiên bản `APPROVED`/`PAID` mới nhất), trả tách bạch rõ `contractCompensation` (định mức hợp đồng 100% công chuẩn), `periodPayroll` (lương công thực tế, phụ cấp thực tế, OT, Gross, BH NLĐ, BH DN, `totalNetPayableVnd` khớp lệnh chi, và `totalEmployerCostVnd` = Gross + BH DN), `disbursementOrder` và `departmentBreakdown`.
+- **Kiểm thử:** bổ sung test `shouldDistinguishContractBasePeriodPayrollNetAndEmployerCostForCompanyQuery` trong `KnowledgeGraphEngineTest.java`.
+
+---
+
+2026-12-26 ; Perf - Nâng cấp `PolicyVectorMemoryCache` với `RoaringBitmap` Append-Only/Tombstone/Inverted Index (IDF O(1)), Pre-normalized L2 và Graceful Lexical Fallback (`IL-134`)
+
+#### Mô tả:
+- `pom.xml`: bổ sung `org.roaringbitmap:RoaringBitmap:1.3.0`.
+- `application.yml`: nới `attendance.chatbot.embedding.local.connect-timeout-ms` lên `3000` và `read-timeout-ms` lên `15000`.
+- `PolicyVectorMemoryCache.java`: tái kiến trúc theo mô hình Append-Only Slots + Tombstone `RoaringBitmap` + Inverted Index (`Map<String, RoaringBitmap>` kèm trọng số hiếm IDF O(1)) + Pre-normalized L2 `float[]` + Lazy Compaction; hỗ trợ `upsertPolicies(policyIds)` tăng dần không full rebuild; tự động degrade sang Lexical IDF khi `queryVector` rỗng hoặc lệch chiều (timeout / `MockEmbeddingClient`) thay vì trả `NO_POLICY_MATCH`.
+- `PolicyEmbeddingService.java`: gọi incremental `upsertPolicies(affectedPolicyIds)` khi lập chỉ mục quy chế và áp dụng degrade Lexical tương ứng ở nhánh fallback DB.
+- **Kiểm thử:** bổ sung `PolicyVectorMemoryCacheTest.java` và ghi nhận `IL-134`.
+
+---
+
 2026-12-26 ; Feat - Nâng cấp Knowledge Graph lên Hybrid Ontology-Driven Auto-Discovery (`@GraphFacetEntity`, `GraphOntologyRegistry`, `SchemaDrivenFacetLoader`, `CompensationFacetLoader`), Event-Driven Auto-Rebuild (`GraphMutationListener`) và Tối ưu Query nhanh
 
 #### Mô tả:
@@ -142,6 +243,15 @@
 - `PolicyChunkingService.java`: xóa `resolveDocumentPrefix` đoán loại văn bản từ chuỗi tiêu đề, chuyển sang lấy nhãn trực tiếp từ `PolicyDocumentType` (`POLICY`/`ANNOUNCEMENT`) của bản ghi `Policy`; bổ sung **recursive size splitting** (`MAX_CHUNK_CHARS=1800`, `OVERLAP_CHARS=200`) theo ranh giới đoạn → dòng → câu → khoảng trắng khi một điều khoản quá dài.
 - `UnifiedAgentOrchestrator.java`, `ToolExecutionContext.java`, `PolicySearchTool.java`: xóa nhánh speculative prefetch bằng regex từ khóa cứng trong `UnifiedAgentOrchestrator` và các trường/hàm prefetch đi kèm (`attachSpeculativePolicyPrefetch`, `tryConsumePrefetchedPolicy`), để Agent đọc trực tiếp RAM cache (`PolicyVectorMemoryCache`, `< 2ms`) qua `query_domain_graph`/`search_policy`.
 - **Kiểm thử:** cập nhật `PolicyChunkingServiceTest.java` (thêm test `PolicyDocumentType` và recursive split có overlap) và `PolicyEmbeddingServiceTest.java` (kiểm chứng cả nhánh LLM Batch Reconciliation nối phả hệ `#1 → #4 → #5` + Forward/Backward lineage lẫn nhánh Offline Semantic Fallback không regex) — xác minh **90/90** test PASS trên 10 bộ test chatbot & quy chế trong Docker Maven.
+
+---
+
+2026-12-26 ; Feat & Fix - Đánh `UNIQUE` cho `users.email` & `users.phone_number` (Flyway `V126`) và mặc định cấp phát email nội bộ đồng nhất `@company.local`
+
+#### Mô tả:
+- `V126__add_unique_constraints_users_email_and_phone.sql` & `User.java`: bổ sung ràng buộc `UNIQUE` ở tầng DB (`uk_users_email`, `uk_users_phone_number`), tự chuẩn hóa chuỗi rỗng/làm sạch SĐT trùng lặp cũ trước khi tạo index.
+- `MailProvisioningService.java`: thêm cờ `attendance.mailtm.enabled` (mặc định `false`) để mọi nhân sự tạo mới luôn được cấp email đồng nhất theo chuẩn `ten.ho@company.local` (trùng tên tự nối `.<ma_nhan_vien>@company.local`), không bị nhảy sang domain ngoài Mail.tm.
+- **Kiểm thử:** bổ sung `testProvisionDuplicateNameAppendsEmployeeCode` trong `MailProvisioningServiceTest.java`.
 
 ---
 

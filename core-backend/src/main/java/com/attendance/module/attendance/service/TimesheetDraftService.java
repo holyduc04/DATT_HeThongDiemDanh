@@ -114,18 +114,99 @@ public class TimesheetDraftService {
                         null, requestedCutoffDate, today);
         LocalDate first = window.startDate();
         LocalDate asOf = window.endDate();
-        List<UserShiftSchedule> allSchedules = asOf == null ? List.of() : scheduleRepository
-                .findByScheduleDateBetween(Date.valueOf(first), Date.valueOf(asOf)).stream()
+        List<UserShiftSchedule> periodSchedules = asOf == null
+                ? List.of()
+                : scheduleRepository.findByScheduleDateBetween(Date.valueOf(first), Date.valueOf(asOf));
+        List<User> allUsers = userRepository.findAll();
+        List<EmploymentProfile> allProfiles = employmentProfileRepository.findAll();
+        return buildDepartmentDraft(period, departmentId, first, asOf, today,
+                periodSchedules, allUsers, allProfiles, null, null, null);
+    }
+
+    /**
+     * Phiên bản nạp lô 1 lần toàn công ty cho cổng khóa bảng công ({@code lockCompany}):
+     * tránh lặp lại các câu SQL {@code schedules / users / profiles / attendances / requests / calendar_exceptions}
+     * theo từng phòng ban.
+     */
+    @Transactional(readOnly = true)
+    public List<ClosingBlocker> findClosingBlockersForDepartments(
+            TimesheetPeriod period,
+            java.util.Collection<Long> departmentIds,
+            LocalDate cutoffDate
+    ) {
+        if (departmentIds == null || departmentIds.isEmpty()) {
+            return List.of();
+        }
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        PeriodWindow window = periodWindowService != null
+                ? periodWindowService.resolveDraftWindow(period, cutoffDate)
+                : fallbackRangeResolver.resolveDraftWindow(
+                        period.getMonth(), period.getYear(), period.getStartDate(), period.getEndDate(),
+                        null, cutoffDate, today);
+        LocalDate first = window.startDate();
+        LocalDate asOf = window.endDate();
+        List<UserShiftSchedule> periodSchedules = asOf == null
+                ? List.of()
+                : scheduleRepository.findByScheduleDateBetween(Date.valueOf(first), Date.valueOf(asOf));
+        List<User> allUsers = userRepository.findAll();
+        List<EmploymentProfile> allProfiles = employmentProfileRepository.findAll();
+        Set<Long> allCompanyUserIds = new LinkedHashSet<>();
+        for (User u : allUsers) {
+            if (u != null && u.getId() != null) allCompanyUserIds.add(u.getId());
+        }
+        for (UserShiftSchedule s : periodSchedules) {
+            if (s != null && s.getUser() != null && s.getUser().getId() != null) {
+                allCompanyUserIds.add(s.getUser().getId());
+            }
+        }
+        List<Attendance> periodAttendances = (allCompanyUserIds.isEmpty() || asOf == null)
+                ? List.of()
+                : attendanceRepository.findByDateBetweenAndUserIdIn(
+                        Date.valueOf(first), Date.valueOf(asOf), allCompanyUserIds);
+        List<EmployeeRequest> periodRequests = (employeeRequestRepository == null || allCompanyUserIds.isEmpty() || asOf == null)
+                ? List.of()
+                : employeeRequestRepository.findOverlappingPeriod(
+                        EnumSet.allOf(EmployeeRequestType.class), Date.valueOf(first), Date.valueOf(asOf));
+        EffectiveDayRuleService.PeriodRuleResolver ruleResolver = effectiveDayRuleService != null
+                ? effectiveDayRuleService.preloadResolver()
+                : null;
+
+        List<ClosingBlocker> blockers = new ArrayList<>();
+        for (Long deptId : departmentIds) {
+            if (deptId == null) continue;
+            TimesheetDepartmentDraftDTO draft = buildDepartmentDraft(
+                    period, deptId, first, asOf, today,
+                    periodSchedules, allUsers, allProfiles,
+                    periodAttendances, periodRequests, ruleResolver);
+            collectClosingBlockers(draft, blockers);
+        }
+        return blockers;
+    }
+
+    private TimesheetDepartmentDraftDTO buildDepartmentDraft(
+            TimesheetPeriod period,
+            Long departmentId,
+            LocalDate first,
+            LocalDate asOf,
+            LocalDate today,
+            List<UserShiftSchedule> periodSchedules,
+            List<User> allUsers,
+            List<EmploymentProfile> allProfiles,
+            List<Attendance> preloadedAttendances,
+            List<EmployeeRequest> preloadedRequests,
+            EffectiveDayRuleService.PeriodRuleResolver preloadedRuleResolver
+    ) {
+        List<UserShiftSchedule> allSchedules = periodSchedules.stream()
                 .filter(schedule -> departmentId.equals(schedule.getDepartment() != null
                         ? schedule.getDepartment().getId() : schedule.getUser().getDepartmentId()))
                 .toList();
         Set<Long> userIds = new LinkedHashSet<>();
         allSchedules.forEach(schedule -> userIds.add(schedule.getUser().getId()));
-        var departmentUsers = userRepository.findAll().stream()
+        var departmentUsers = allUsers.stream()
                 .filter(user -> departmentId.equals(user.getDepartmentId()))
                 .toList();
         departmentUsers.forEach(user -> userIds.add(user.getId()));
-        Map<Long, EmploymentProfile> employmentProfiles = employmentProfileRepository.findAll().stream()
+        Map<Long, EmploymentProfile> employmentProfiles = allProfiles.stream()
                 .filter(profile -> userIds.contains(profile.getUserId()))
                 .collect(Collectors.toMap(EmploymentProfile::getUserId, Function.identity(),
                         (firstProfile, ignored) -> firstProfile));
@@ -154,15 +235,25 @@ public class TimesheetDraftService {
                 }
             }
         }
-        List<Attendance> attendanceRows = userIds.isEmpty() || asOf == null ? List.of() : attendanceRepository
-                .findByDateBetweenAndUserIdIn(Date.valueOf(first), Date.valueOf(asOf), userIds).stream()
+        List<Attendance> rawAttendances = preloadedAttendances != null
+                ? preloadedAttendances.stream()
+                        .filter(item -> item.getUser() != null && userIds.contains(item.getUser().getId()))
+                        .toList()
+                : (userIds.isEmpty() || asOf == null ? List.of() : attendanceRepository
+                        .findByDateBetweenAndUserIdIn(Date.valueOf(first), Date.valueOf(asOf), userIds));
+        List<Attendance> attendanceRows = rawAttendances.stream()
                 .filter(item -> item.getUser() != null && item.getDate() != null
                         && isWithinEmploymentPeriod(item.getUser().getId(), item.getDate().toLocalDate(), employmentProfiles))
                 .toList();
-        List<EmployeeRequest> requests = employeeRequestRepository == null || userIds.isEmpty() || asOf == null
-                ? List.of()
-                : employeeRequestRepository.findOverlappingPeriod(
-                        EnumSet.allOf(EmployeeRequestType.class), Date.valueOf(first), Date.valueOf(asOf));
+        List<EmployeeRequest> requests = preloadedRequests != null
+                ? preloadedRequests
+                : (employeeRequestRepository == null || userIds.isEmpty() || asOf == null
+                        ? List.of()
+                        : employeeRequestRepository.findOverlappingPeriod(
+                                EnumSet.allOf(EmployeeRequestType.class), Date.valueOf(first), Date.valueOf(asOf)));
+        EffectiveDayRuleService.PeriodRuleResolver ruleResolver = preloadedRuleResolver != null
+                ? preloadedRuleResolver
+                : (effectiveDayRuleService != null ? effectiveDayRuleService.preloadResolver() : null);
         Set<ShiftKey> approvedOtKeys = new LinkedHashSet<>();
         if (!requests.isEmpty()) {
             for (EmployeeRequest ot : requests) {
@@ -185,10 +276,13 @@ public class TimesheetDraftService {
                 .filter(item -> item.getUser() != null && item.getDate() != null)
                 .collect(Collectors.groupingBy(item -> new EmployeeDateKey(
                         item.getUser().getId(), item.getDate().toLocalDate())));
+        Map<UserShiftSchedule, EffectiveDayRuleService.EffectiveDayRule> scheduleRules = new java.util.IdentityHashMap<>();
         List<UserShiftSchedule> schedules = allSchedules.stream().filter(schedule -> {
             LocalDate date = schedule.getScheduleDate().toLocalDate();
-            EffectiveDayRuleService.EffectiveDayRule rule = effectiveDayRuleService.resolve(
-                    schedule.getUser(), date, schedule.getShift());
+            EffectiveDayRuleService.EffectiveDayRule rule = ruleResolver != null
+                    ? ruleResolver.resolve(schedule.getUser(), date, schedule.getShift())
+                    : effectiveDayRuleService.resolve(schedule.getUser(), date, schedule.getShift());
+            scheduleRules.put(schedule, rule);
             if (rule.isWorkingDay() || rule.countsInNominalWorkdays()) return true;
             EmployeeDateKey dayKey = new EmployeeDateKey(schedule.getUser().getId(), date);
             boolean hasAttendance = !attendancesByEmployeeDate.getOrDefault(dayKey, List.of()).isEmpty();
@@ -200,8 +294,12 @@ public class TimesheetDraftService {
         // không nằm trong scheduledKeys để vòng approvedOtKeys bên dưới ghi nhận đúng giờ OT đã duyệt.
         Set<ShiftKey> scheduledKeys = schedules.stream()
                 .filter(schedule -> {
-                    EffectiveDayRuleService.EffectiveDayRule rule = effectiveDayRuleService.resolve(
-                            schedule.getUser(), schedule.getScheduleDate().toLocalDate(), schedule.getShift());
+                    EffectiveDayRuleService.EffectiveDayRule rule = scheduleRules.get(schedule);
+                    if (rule == null) {
+                        rule = ruleResolver != null
+                                ? ruleResolver.resolve(schedule.getUser(), schedule.getScheduleDate().toLocalDate(), schedule.getShift())
+                                : effectiveDayRuleService.resolve(schedule.getUser(), schedule.getScheduleDate().toLocalDate(), schedule.getShift());
+                    }
                     return rule.isWorkingDay() || rule.countsInNominalWorkdays();
                 })
                 .map(schedule -> new ShiftKey(schedule.getUser().getId(),
@@ -262,7 +360,12 @@ public class TimesheetDraftService {
             Long shiftId = shift != null ? shift.getId() : null;
             String shiftName = shift != null && shift.getShiftName() != null && !shift.getShiftName().isBlank()
                     ? shift.getShiftName() : "Ca làm việc";
-            EffectiveDayRuleService.EffectiveDayRule rule = effectiveDayRuleService.resolve(user, date, shift);
+            EffectiveDayRuleService.EffectiveDayRule rule = scheduleRules.get(schedule);
+            if (rule == null) {
+                rule = ruleResolver != null
+                        ? ruleResolver.resolve(user, date, shift)
+                        : effectiveDayRuleService.resolve(user, date, shift);
+            }
             if (!rule.countsInNominalWorkdays()) {
                 // Ngày nghỉ lễ / nghỉ hoán đổi: không tính công chuẩn; OT (nếu có) được xử lý ở vòng approvedOtKeys
                 continue;
@@ -481,7 +584,9 @@ public class TimesheetDraftService {
                 }
             }
         }
-        List<CalendarException> calendarExceptions = calendarExceptionRepository.findAllByOrderByStartDateAsc();
+        List<CalendarException> calendarExceptions = ruleResolver != null
+                ? ruleResolver.allExceptions()
+                : calendarExceptionRepository.findAllByOrderByStartDateAsc();
 
         List<TimesheetDepartmentDraftDTO.DailyLine> dailyLines = new ArrayList<>();
         totalsByEmployeeDate.forEach((key, daily) -> {
@@ -516,10 +621,15 @@ public class TimesheetDraftService {
     @Transactional(readOnly = true)
     public List<ClosingBlocker> findClosingBlockers(TimesheetPeriod period, Long departmentId, LocalDate cutoffDate) {
         TimesheetDepartmentDraftDTO draft = preview(period, departmentId, cutoffDate);
-        if (draft == null || draft.dailyLines() == null) {
-            return List.of();
-        }
         List<ClosingBlocker> blockers = new ArrayList<>();
+        collectClosingBlockers(draft, blockers);
+        return blockers;
+    }
+
+    private void collectClosingBlockers(TimesheetDepartmentDraftDTO draft, List<ClosingBlocker> blockers) {
+        if (draft == null || draft.dailyLines() == null) {
+            return;
+        }
         for (TimesheetDepartmentDraftDTO.DailyLine line : draft.dailyLines()) {
             if (line.shifts() == null) continue;
             for (TimesheetDepartmentDraftDTO.ShiftDetail shift : line.shifts()) {
@@ -543,7 +653,6 @@ public class TimesheetDraftService {
                 }
             }
         }
-        return blockers;
     }
 
     private boolean isWithinEmploymentPeriod(Long userId, LocalDate date,

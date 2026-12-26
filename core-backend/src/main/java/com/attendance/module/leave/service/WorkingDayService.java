@@ -66,6 +66,34 @@ public class WorkingDayService {
     }
 
     /**
+     * Phiên bản không phát sinh SQL từ danh sách {@code calendar_exceptions} đã nạp sẵn theo lô.
+     * Trả {@link Boolean} (không bao giờ null trên bean thật) để tương thích fallback với Mockito mock.
+     */
+    public Boolean isWorkingDayFromPreloaded(LocalDate date, Collection<CalendarException> preloadedExceptions) {
+        if (date == null) {
+            return Boolean.FALSE;
+        }
+        if (preloadedExceptions != null && !preloadedExceptions.isEmpty()) {
+            CalendarException lastMatch = null;
+            for (CalendarException c : preloadedExceptions) {
+                if (c == null || c.getStatus() != AccountStatus.ACTIVE || c.getDayType() == null) continue;
+                if (!OVERRIDE_TYPES.contains(c.getDayType())) continue;
+                if (c.getStartDate() == null || c.getEndDate() == null) continue;
+                if (date.isBefore(c.getStartDate()) || date.isAfter(c.getEndDate())) continue;
+                if (lastMatch == null
+                        || (c.getId() != null && (lastMatch.getId() == null || c.getId() >= lastMatch.getId()))
+                        || (c.getId() == null && lastMatch.getId() == null)) {
+                    lastMatch = c;
+                }
+            }
+            if (lastMatch != null) {
+                return Boolean.valueOf(lastMatch.isCompensatoryWorkday());
+            }
+        }
+        return Boolean.valueOf(workingDays.contains(date.getDayOfWeek()));
+    }
+
+    /**
      * Kiểm tra một ngày có nằm trong kỳ nghỉ Lễ / Tết ({@code PUBLIC_HOLIDAY}) đang ACTIVE của bảng {@code calendar_exceptions} hay không
      * (hỗ trợ cả ngày lễ cố định theo năm lẫn ngày lễ lặp hàng năm {@code isRecurringYearly = true}).
      */

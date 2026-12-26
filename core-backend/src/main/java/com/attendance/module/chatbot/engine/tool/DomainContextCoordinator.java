@@ -89,7 +89,20 @@ public class DomainContextCoordinator {
             ToolExecutionContext executionContext,
             String callerDomain,
             Map<String, Object> currentTurnAttributes) {
-        return resolveCausalGraph(executionContext, callerDomain, currentTurnAttributes, false);
+        return resolveCausalGraph(executionContext, callerDomain, currentTurnAttributes, false, Set.of());
+    }
+
+    /**
+     * Phiên bản có cắt tỉa ({@code Query Planner Pruning}): loại bỏ trước các domain nặng không cần thiết
+     * ({@code excludedDomains}) trước khi thực thi truy vấn DB trên Turn Blackboard.
+     */
+    public Map<String, Object> resolveCausalPreconditions(
+            ToolExecutionContext executionContext,
+            String callerDomain,
+            Map<String, Object> currentTurnAttributes,
+            Set<String> excludedDomains) {
+        return resolveCausalGraph(executionContext, callerDomain, currentTurnAttributes, false,
+                excludedDomains != null ? excludedDomains : Set.of());
     }
 
     /**
@@ -101,14 +114,15 @@ public class DomainContextCoordinator {
             ToolExecutionContext executionContext,
             String targetDomain,
             Map<String, Object> currentTurnAttributes) {
-        return resolveCausalGraph(executionContext, targetDomain, currentTurnAttributes, true);
+        return resolveCausalGraph(executionContext, targetDomain, currentTurnAttributes, true, Set.of());
     }
 
     private Map<String, Object> resolveCausalGraph(
             ToolExecutionContext executionContext,
             String targetDomain,
             Map<String, Object> currentTurnAttributes,
-            boolean includeTargetSelf) {
+            boolean includeTargetSelf,
+            Set<String> excludedDomains) {
         if (executionContext == null || targetDomain == null || targetDomain.isBlank()) {
             return Map.of();
         }
@@ -137,6 +151,7 @@ public class DomainContextCoordinator {
         }
 
         List<String> orderedDomains = visited.stream()
+                .filter(d -> excludedDomains == null || !excludedDomains.contains(d))
                 .map(all::get)
                 .filter(Objects::nonNull)
                 .sorted(Comparator.comparingInt(DomainContextContributor::causalOrder))

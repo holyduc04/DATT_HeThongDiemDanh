@@ -637,9 +637,11 @@ public class TimesheetService {
             if (departmentId != null) {
                 shiftBlockers.addAll(timesheetDraftService.findClosingBlockers(period, departmentId, last));
             } else {
-                for (Department dept : requiredDepartments(period)) {
-                    shiftBlockers.addAll(timesheetDraftService.findClosingBlockers(period, dept.getId(), last));
-                }
+                List<Long> deptIds = requiredDepartments(period).stream()
+                        .map(Department::getId)
+                        .filter(Objects::nonNull)
+                        .toList();
+                shiftBlockers.addAll(timesheetDraftService.findClosingBlockersForDepartments(period, deptIds, last));
             }
         }
 

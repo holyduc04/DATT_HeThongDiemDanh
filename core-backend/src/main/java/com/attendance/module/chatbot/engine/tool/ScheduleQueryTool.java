@@ -1,7 +1,12 @@
 package com.attendance.module.chatbot.engine.tool;
 
+import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.service.client.ToolSpec;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.model.EmployeeRequestPayload;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.model.UserShiftSchedule;
 import com.attendance.module.schedule.repository.ShiftRepository;
@@ -39,6 +44,9 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
 
     @Autowired(required = false)
     private com.attendance.module.leave.service.workday.WorkdayResolutionCoordinator workdayResolutionCoordinator;
+
+    @Autowired(required = false)
+    private EmployeeRequestRepository employeeRequestRepository;
 
     @Override
     public String getName() {
@@ -126,18 +134,66 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
 
         log.info("[TOOL:query_schedule] targetUserId={} range={}..{}", target.getId(), start, end);
             LocalDate cappedEnd = end.isAfter(start.plusDays(61)) ? start.plusDays(61) : end;
+            // Đồng bộ luôn các đơn tăng ca (OVERTIME) đã duyệt trong khoảng ngày giống ScheduleController (/my-calendar)
+            Map<LocalDate, List<EmployeeRequest>> approvedOtByDate = new HashMap<>();
+            if (employeeRequestRepository != null) {
+                List<EmployeeRequest> approvedOts = employeeRequestRepository
+                        .findByRequestTypeAndUserIdAndStatusInAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                                EmployeeRequestType.OVERTIME,
+                                target.getId(),
+                                List.of(ApprovalStatus.APPROVED),
+                                Date.valueOf(cappedEnd),
+                                Date.valueOf(start));
+                if (approvedOts != null) {
+                    for (EmployeeRequest ot : approvedOts) {
+                        if (ot != null && ot.getStartDate() != null) {
+                            approvedOtByDate.computeIfAbsent(ot.getStartDate().toLocalDate(), k -> new ArrayList<>()).add(ot);
+                        }
+                    }
+                }
+            }
             var resolvedDays = workdayResolutionCoordinator.resolveRange(target, start, cappedEnd);
             List<Map<String, Object>> days = new ArrayList<>(resolvedDays.size());
             for (var resolved : resolvedDays) {
                 List<Map<String, Object>> shifts = new ArrayList<>();
+                Set<Long> includedShiftIds = new HashSet<>();
                 for (UserShiftSchedule s : resolved.assignedSchedules()) {
                     if (s.getShift() != null) {
+                        includedShiftIds.add(s.getShift().getId());
                         Map<String, Object> sh = new LinkedHashMap<>();
                         sh.put("name", s.getShift().getShiftName());
                         if (s.getShift().getStartTime() != null) sh.put("startTime", s.getShift().getStartTime().format(ChatbotQuerySupport.TIME_FMT));
                         if (s.getShift().getEndTime() != null) sh.put("endTime", s.getShift().getEndTime().format(ChatbotQuerySupport.TIME_FMT));
+                        sh.put("isOvertime", false);
                         shifts.add(sh);
                     }
+                }
+                List<Map<String, Object>> overtimeShifts = new ArrayList<>();
+                for (EmployeeRequest ot : approvedOtByDate.getOrDefault(resolved.date(), List.of())) {
+                    EmployeeRequestPayload.LeavePayload otPayload = EmployeeRequestPayload.parseLeave(ot.getPayloadJson());
+                    Long otShiftId = otPayload.otShiftId();
+                    if (otShiftId == null || includedShiftIds.contains(otShiftId)) continue;
+                    Shift otShift = shiftRepository != null ? shiftRepository.findById(otShiftId).orElse(null) : null;
+                    if (otShift == null) continue;
+                    includedShiftIds.add(otShiftId);
+                    Map<String, Object> sh = new LinkedHashMap<>();
+                    sh.put("name", otShift.getShiftName());
+                    sh.put("shiftCode", otShift.getShiftCode());
+                    String st = otPayload.otStartLocalDateTime() != null
+                            ? otPayload.otStartLocalDateTime().format(ChatbotQuerySupport.TIME_FMT)
+                            : (otShift.getStartTime() != null ? otShift.getStartTime().format(ChatbotQuerySupport.TIME_FMT) : "");
+                    String et = otPayload.otEndLocalDateTime() != null
+                            ? otPayload.otEndLocalDateTime().format(ChatbotQuerySupport.TIME_FMT)
+                            : (otShift.getEndTime() != null ? otShift.getEndTime().format(ChatbotQuerySupport.TIME_FMT) : "");
+                    sh.put("startTime", st);
+                    sh.put("endTime", et);
+                    if (otPayload.otStartAt() != null) sh.put("otStartAt", otPayload.otStartAt());
+                    if (otPayload.otEndAt() != null) sh.put("otEndAt", otPayload.otEndAt());
+                    sh.put("isOvertime", true);
+                    sh.put("otRequestId", ot.getId());
+                    sh.put("note", "Ca tăng ca (OT) đã được phê duyệt");
+                    shifts.add(sh);
+                    overtimeShifts.add(sh);
                 }
                 var rule = resolved.rule();
                 Map<String, Object> dayRow = new LinkedHashMap<>();
@@ -146,8 +202,12 @@ public class ScheduleQueryTool implements ChatbotTool, DomainContextContributor 
                 dayRow.put("dayStatus", resolved.apiStatus());
                 dayRow.put("dayState", resolved.dayState().name());
                 dayRow.put("isDayOff", resolved.isDayOff());
-                dayRow.put("hasShiftAssigned", resolved.hasAssignedShift());
+                dayRow.put("hasShiftAssigned", resolved.hasAssignedShift() || !overtimeShifts.isEmpty());
+                dayRow.put("hasApprovedOvertime", !overtimeShifts.isEmpty());
                 dayRow.put("dayType", resolved.displayLabel());
+                if (!overtimeShifts.isEmpty()) {
+                    dayRow.put("overtimeShifts", overtimeShifts);
+                }
                 if (resolved.isPublicHoliday()) {
                     dayRow.put("isPublicHoliday", true);
                     if (resolved.ruleTitle() != null) dayRow.put("holidayName", resolved.ruleTitle());

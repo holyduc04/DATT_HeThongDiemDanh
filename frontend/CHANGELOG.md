@@ -1,4 +1,29 @@
 
+2026-12-26 ; Fix - Hiển thị ca tăng ca (OT) đã duyệt trên Lịch làm việc nhân viên kể cả vào ngày nghỉ / ngày điều chỉnh (`EmployeeSchedule.jsx`)
+
+#### Mô tả:
+- `frontend/src/pages/employee/EmployeeSchedule.jsx`: tách `overtimeShifts` (`isOvertime: true`) khỏi `regularShifts` và luôn hiển thị thẻ ca tăng ca (`Tăng ca (OT)`) bên dưới trạng thái ngày ngay cả khi ngày đó ở trạng thái `SWAP_OFF`, `PUBLIC_HOLIDAY`, `STOP_WORK_EXCUSED` hay `WEEKLY_REST`.
+
+---
+
+2026-12-26 ; Feat - Thêm Modal xem chi tiết phiếu lương khi bấm vào dòng lương (`PayrollWorkflow.jsx`)
+
+#### Mô tả:
+- `frontend/src/api/payrollWorkflowApi.js`: thêm `getLineDetail(revisionId, lineId)`, `getMyPayslipDetail(lineId)` và `getMyRevisionPayslipDetail(revisionId)`.
+- `frontend/src/utils/displayLabels.js`: bổ sung `getTimesheetDailySourceLabel` (gồm cả `REST: 'Ngày nghỉ'`) để hiển thị nhãn tiếng Việt cho trạng thái công theo ngày.
+- `frontend/src/components/payroll/PayrollPayslipDetailModal.jsx`: thêm mới Modal phiếu lương đầy đủ (thông tin nhân sự & kỳ lương, tổng hợp ngày công/đi muộn/về sớm, bảng thu nhập–khấu trừ–bảo hiểm–thực nhận, chi tiết công & lương từng ngày có cột `Giờ vào → ra`, tách rõ nhãn `Đúng giờ` / `Đi muộn` / `Về sớm` / `Đi muộn & về sớm`, lọc bỏ ngày nghỉ `REST` không phát sinh công/OT và chi tiết OT), hỗ trợ prop `fetchDetail` để dùng chung cho quản lý và nhân viên.
+- `frontend/src/pages/admin/PayrollWorkflow.jsx` & `frontend/src/pages/employee/EmployeeCompensation.jsx`: giữ nguyên bố cục/cột/nút hiện tại, chỉ gắn `onRow` để bấm vào dòng lương mở Modal chi tiết phiếu lương.
+
+---
+
+2026-12-26 ; Feat - Hiển thị ghi chú `Không áp dụng` cho cột Phụ cấp trong Bảng lương theo kỳ (`PayrollWorkflow.jsx`) và Chi tiết phiếu lương (`PayrollPayslipDetailModal.jsx`)
+
+#### Mô tả:
+- `frontend/src/pages/admin/PayrollWorkflow.jsx`: tại cột `Phụ cấp`, hiển thị thêm nhãn ghi chú `allowanceNote` (vd `Không áp dụng`) khi kỳ lương không áp dụng quy định phụ cấp vai trò.
+- `frontend/src/components/payroll/PayrollPayslipDetailModal.jsx`: hiển thị ghi chú `Không áp dụng` tại dòng `Lương HĐ chuẩn tháng` và `Phụ cấp theo công`.
+
+---
+
 2026-12-25 ; Feat - Nâng cấp toàn diện Dashboard điều hành 4 tầng (`AdminDashboard.jsx`) dùng chung API `GET /api/v1/reports/dashboard/overview`
 
 #### Mô tả:

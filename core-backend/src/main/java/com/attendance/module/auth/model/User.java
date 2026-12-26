@@ -37,6 +37,7 @@ public class User {
     private String fullName;
 
     @SchemaField(label = "Email công vụ", aliases = {"email", "hòm thư"}, isPublic = true)
+    @Column(name = "email", unique = true, length = 255)
     private String email;
     @com.fasterxml.jackson.annotation.JsonIgnore
     private String password;
@@ -162,7 +163,7 @@ public class User {
     private String personalEmail;
 
     @SchemaField(label = "Số điện thoại cá nhân", aliases = {"sđt", "điện thoại", "số điện thoại"}, isPublic = false)
-    @Column(name = "phone_number", length = 15)
+    @Column(name = "phone_number", unique = true, length = 15)
     private String phoneNumber;
 
     @Column(name = "citizen_id", length = 20, unique = true)

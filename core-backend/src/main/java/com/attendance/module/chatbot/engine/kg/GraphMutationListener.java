@@ -69,6 +69,9 @@ public class GraphMutationListener implements
     @Autowired(required = false)
     private KnowledgeGraphEngine knowledgeGraphEngine;
 
+    @Autowired(required = false)
+    private GlobalFactsRegistry globalFactsRegistry;
+
     @PostConstruct
     public void registerHibernateListeners() {
         if (entityManagerFactory == null) return;
@@ -125,6 +128,9 @@ public class GraphMutationListener implements
         if (knowledgeGraphEngine != null) {
             knowledgeGraphEngine.invalidateCache();
         }
+        if (globalFactsRegistry != null) {
+            globalFactsRegistry.invalidate();
+        }
     }
 
     void handleMutation(Object entity) {
@@ -137,10 +143,18 @@ public class GraphMutationListener implements
             if (knowledgeGraphEngine != null) {
                 knowledgeGraphEngine.invalidateCache();
             }
+            if (globalFactsRegistry != null) {
+                globalFactsRegistry.invalidate();
+            }
             return;
         }
-        if (isDynamicFacet(cls) && knowledgeGraphEngine != null) {
-            knowledgeGraphEngine.invalidateCache();
+        if (isDynamicFacet(cls)) {
+            if (knowledgeGraphEngine != null) {
+                knowledgeGraphEngine.invalidateCache();
+            }
+            if (globalFactsRegistry != null && (Policy.class.isAssignableFrom(cls) || PayrollRevision.class.isAssignableFrom(cls))) {
+                globalFactsRegistry.invalidate();
+            }
         }
     }
 

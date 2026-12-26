@@ -59,6 +59,9 @@ public class PayrollLine {
     @Column(name = "allowance_rule_id")
     private Long allowanceRuleId;
 
+    @Column(name = "allowance_note", length = 255)
+    private String allowanceNote;
+
     @Column(name = "branch_wage_rule_id")
     private Long branchWageRuleId;
 

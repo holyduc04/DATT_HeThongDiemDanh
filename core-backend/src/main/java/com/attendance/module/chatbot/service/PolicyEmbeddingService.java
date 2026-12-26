@@ -275,19 +275,35 @@ public class PolicyEmbeddingService {
                     .toList();
         }
 
+        Set<Long> affectedPolicyIds = new LinkedHashSet<>();
+        affectedPolicyIds.add(policy.getId());
         if (!isFuture && !currentPolicyChunks.isEmpty()) {
             List<PolicyKnowledgeChunk> reconciled = reconcileCategoryClauses(policy, currentPolicyChunks, client);
             if (!reconciled.isEmpty()) {
                 chunkRepository.saveAll(reconciled);
+                for (PolicyKnowledgeChunk r : reconciled) {
+                    if (r != null && r.getPolicy() != null && r.getPolicy().getId() != null) {
+                        affectedPolicyIds.add(r.getPolicy().getId());
+                    }
+                }
             }
         } else if (isFuture) {
             log.info("Policy id={} có ngày hiệu lực tương lai ({}), các chunk được lưu ở STAGING và chưa ghi đè chunk hiện tại",
                     policy.getId(), policy.getEffectiveFrom());
         }
 
-        invalidateCaches();
+        upsertCachesForPolicies(affectedPolicyIds);
         log.info("Indexed {} chunks for policy id={} ({})", toSave.size(), policy.getId(), policy.getTitle());
         return toSave.size();
+    }
+
+    private void upsertCachesForPolicies(Collection<Long> policyIds) {
+        if (policyVectorMemoryCache != null) {
+            policyVectorMemoryCache.upsertPolicies(policyIds);
+        }
+        if (organizationGraphService != null) {
+            organizationGraphService.invalidate();
+        }
     }
 
     private void invalidateCaches() {
@@ -418,8 +434,17 @@ public class PolicyEmbeddingService {
 
         List<ScoredChunk> scoredList = new ArrayList<>();
         for (PolicyKnowledgeChunk chunk : candidateChunks) {
-            double cosineScore = computeCosineSimilarity(queryVector, chunk.getEmbeddingVector());
-            double score = computeHybridScore(query, cosineScore, chunk.getTitle(), chunk.getChunkContent());
+            float[] chunkVec = chunk.getEmbeddingVector();
+            boolean compatibleVec = queryVector != null && queryVector.length > 0
+                    && chunkVec != null && chunkVec.length == queryVector.length;
+            double score;
+            if (compatibleVec) {
+                double cosineScore = computeCosineSimilarity(queryVector, chunkVec);
+                score = computeHybridScore(query, cosineScore, chunk.getTitle(), chunk.getChunkContent());
+            } else {
+                // Graceful Degradation: khi Embedding timeout hoặc lệch chiều (Mock), dùng Lexical Overlap thuần
+                score = computeLexicalOverlap(query, chunk.getTitle(), chunk.getChunkContent());
+            }
             if (score >= minThreshold) {
                 scoredList.add(ScoredChunk.builder()
                         .chunkId(chunk.getId())
@@ -501,7 +526,7 @@ public class PolicyEmbeddingService {
         return (double) matched / queryTokens.size();
     }
 
-    static Set<String> extractMeaningfulTokens(String text) {
+    public static Set<String> extractMeaningfulTokens(String text) {
         if (text == null || text.isBlank()) {
             return Collections.emptySet();
         }

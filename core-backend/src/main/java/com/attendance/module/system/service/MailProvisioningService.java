@@ -36,6 +36,9 @@ public class MailProvisioningService {
     private final ObjectMapper objectMapper;
     private final Random random = new Random();
 
+    @Value("${attendance.mailtm.enabled:false}")
+    private boolean mailTmEnabled = false;
+
     @Value("${attendance.mailtm.api-url:https://api.mail.tm}")
     private String mailTmApiUrl = "https://api.mail.tm";
 
@@ -74,46 +77,50 @@ public class MailProvisioningService {
 
     public ProvisionResult provisionMailbox(String fullName, String employeeCode) {
         String baseUsername = generateBaseUsername(fullName);
-        String targetDomain = resolveAvailableDomain();
 
-        // Thử cấp phát trên Mail.tm (retry tối đa 3 lần nếu trùng tên tài khoản)
-        for (int attempt = 0; attempt < 3; attempt++) {
-            String candidateUsername = buildCandidateUsername(baseUsername, employeeCode, attempt);
-            String candidateEmail = candidateUsername + "@" + targetDomain;
+        // Mặc định cấp phát đồng nhất theo domain nội bộ (@company.local); chỉ gọi Mail.tm khi bật cờ cấu hình
+        if (mailTmEnabled) {
+            String targetDomain = resolveAvailableDomain();
 
-            // Kiểm tra trong hệ thống nội bộ đã có email này chưa
-            if (userRepository.findByEmailIgnoreCase(candidateEmail).isPresent()) {
-                log.info("Email {} đã tồn tại trong DB, thử tên khác...", candidateEmail);
-                continue;
-            }
+            // Thử cấp phát trên Mail.tm (retry tối đa 3 lần nếu trùng tên tài khoản)
+            for (int attempt = 0; attempt < 3; attempt++) {
+                String candidateUsername = buildCandidateUsername(baseUsername, employeeCode, attempt);
+                String candidateEmail = candidateUsername + "@" + targetDomain;
 
-            try {
-                boolean created = createMailTmAccount(candidateEmail, defaultMailPassword);
-                if (created) {
-                    log.info("Cấp phát thành công hòm thư Mail.tm: {}", candidateEmail);
-                    return ProvisionResult.builder()
-                            .assignedEmail(candidateEmail)
-                            .password(defaultMailPassword)
-                            .isExternalProvisioned(true)
-                            .build();
+                // Kiểm tra trong hệ thống nội bộ đã có email này chưa
+                if (userRepository.findByEmailIgnoreCase(candidateEmail).isPresent()) {
+                    log.info("Email {} đã tồn tại trong DB, thử tên khác...", candidateEmail);
+                    continue;
                 }
-            } catch (HttpStatusCodeException ex) {
-                if (ex.getStatusCode() == HttpStatus.UNPROCESSABLE_ENTITY) {
-                    // 422: Account already exists trên mail.tm
-                    log.warn("Tài khoản {} đã tồn tại trên Mail.tm (HTTP 422), đang thử lại với tên khác...", candidateEmail);
-                } else {
-                    log.error("Lỗi HTTP khi gọi Mail.tm: {} - {}", ex.getStatusCode(), ex.getResponseBodyAsString());
+
+                try {
+                    boolean created = createMailTmAccount(candidateEmail, defaultMailPassword);
+                    if (created) {
+                        log.info("Cấp phát thành công hòm thư Mail.tm: {}", candidateEmail);
+                        return ProvisionResult.builder()
+                                .assignedEmail(candidateEmail)
+                                .password(defaultMailPassword)
+                                .isExternalProvisioned(true)
+                                .build();
+                    }
+                } catch (HttpStatusCodeException ex) {
+                    if (ex.getStatusCode() == HttpStatus.UNPROCESSABLE_ENTITY) {
+                        // 422: Account already exists trên mail.tm
+                        log.warn("Tài khoản {} đã tồn tại trên Mail.tm (HTTP 422), đang thử lại với tên khác...", candidateEmail);
+                    } else {
+                        log.error("Lỗi HTTP khi gọi Mail.tm: {} - {}", ex.getStatusCode(), ex.getResponseBodyAsString());
+                        break;
+                    }
+                } catch (Exception ex) {
+                    log.warn("Không thể kết nối tới Mail.tm ({}): {}", ex.getClass().getSimpleName(), ex.getMessage());
                     break;
                 }
-            } catch (Exception ex) {
-                log.warn("Không thể kết nối tới Mail.tm ({}): {}", ex.getClass().getSimpleName(), ex.getMessage());
-                break;
             }
         }
 
-        // Fallback an toàn sang email nội bộ company.local
+        // Cấp phát hòm thư nội bộ đồng nhất (@company.local)
         String internalEmail = fallbackInternalEmail(baseUsername, employeeCode);
-        log.info("Fallback sử dụng hòm thư nội bộ an toàn: {}", internalEmail);
+        log.info("Cấp phát hòm thư nội bộ: {}", internalEmail);
         return ProvisionResult.builder()
                 .assignedEmail(internalEmail)
                 .password(defaultMailPassword)

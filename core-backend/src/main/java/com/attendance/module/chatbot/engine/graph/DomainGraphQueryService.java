@@ -3,7 +3,11 @@ package com.attendance.module.chatbot.engine.graph;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.graph.OrgGraphSnapshot.GraphNode;
+import com.attendance.module.chatbot.engine.kg.GlobalFactsRegistry;
 import com.attendance.module.chatbot.engine.kg.SubgraphAnchor;
+import com.attendance.module.chatbot.engine.kg.gate.GateDecision;
+import com.attendance.module.chatbot.engine.kg.gate.GraphPreQueryGatePipeline;
+import com.attendance.module.chatbot.engine.kg.gate.PreQueryContext;
 import com.attendance.module.chatbot.engine.tool.*;
 import com.attendance.module.system.dto.DashboardOverviewDTO;
 import com.attendance.module.system.service.DashboardOverviewService;
@@ -73,6 +77,24 @@ public class DomainGraphQueryService {
 
     @Autowired(required = false)
     private ConversationEntityMemory conversationEntityMemory;
+
+    @Autowired(required = false)
+    private GlobalFactsRegistry globalFactsRegistry;
+
+    @Autowired(required = false)
+    private GraphPreQueryGatePipeline preQueryGatePipeline;
+
+    /** Thứ tự thực thi ưu tiên của Query Planner (rẻ/RAM trước -> hẹp -> chi tiết). */
+    private static final Map<String, Integer> DOMAIN_EXECUTION_ORDER = Map.of(
+            "ORG", 1,
+            "PERMISSION", 2,
+            "POLICY", 3,
+            "SCHEDULE", 4,
+            "LEAVE", 5,
+            "ATTENDANCE", 6,
+            "PAYROLL", 7,
+            "OVERVIEW", 8
+    );
 
     @Transactional(readOnly = true)
     public Map<String, Object> query(ToolExecutionContext context, Map<String, Object> rawArgs) {
@@ -158,24 +180,45 @@ public class DomainGraphQueryService {
         Long anchorUserId = resolveAnchorUserId(currentUser, self, scope, name, nodeId, nodeType);
         Long anchorDeptId = resolveAnchorDepartmentId(currentUser, self, departmentName, name, nodeId, nodeType);
 
-        // Bước 2: Thực thi chi tiết cho từng miền trong focus
+        // Bước 2: Query Planner + Cổng Chốt Chặn Biên Lõi Hexagon (GraphPreQueryGatePipeline)
+        GraphPreQueryGatePipeline gatePipeline = preQueryGatePipeline != null
+                ? preQueryGatePipeline
+                : GraphPreQueryGatePipeline.defaultPipeline();
+        List<String> plannedFocus = focus.stream()
+                .sorted(Comparator.comparingInt(d -> DOMAIN_EXECUTION_ORDER.getOrDefault(d, 50)))
+                .toList();
         Map<String, Object> results = new LinkedHashMap<>();
+        Set<String> blockedDomains = new LinkedHashSet<>();
+        String firstBlockedStatus = null;
         boolean anyPermissionDenied = false;
 
         if (traceTo != null) {
             results.put("TRACE", executeTrace(context, self, name, nodeId, traceTo));
         }
 
-        for (String domain : focus) {
+        for (String domain : plannedFocus) {
+            GateDecision gateDecision = gatePipeline.evaluate(new PreQueryContext(
+                    domain, currentUser, today, args, startDate, endDate, month, year));
+            if (!gateDecision.allowed()) {
+                results.put(domain, gateDecision.toBlockedPayload(domain));
+                blockedDomains.add(domain);
+                if (firstBlockedStatus == null) {
+                    firstBlockedStatus = gateDecision.statusCode();
+                }
+                continue;
+            }
+            LocalDate effStart = gateDecision.adjustedStartDate() != null ? gateDecision.adjustedStartDate() : startDate;
+            LocalDate effEnd = gateDecision.adjustedEndDate() != null ? gateDecision.adjustedEndDate() : endDate;
+
             Object domainResult = switch (domain) {
                 case "ORG" -> executeOrg(context, nodeType, nodeId, name, self, branchName, departmentName, jobTitle);
-                case "PERMISSION" -> executePermission(context, anchorDeptId, permissionModule, queryText, focus);
+                case "PERMISSION" -> executePermission(context, anchorDeptId, permissionModule, queryText, plannedFocus);
                 case "POLICY" -> executePolicy(context, queryText, documentType, month, year, onlySuperseded);
-                case "SCHEDULE" -> executeSchedule(context, self, scope, name, departmentName, branchName, startDate, endDate, queryText);
-                case "ATTENDANCE" -> executeAttendance(context, self, scope, name, departmentName, branchName, startDate, endDate, detail);
-                case "LEAVE" -> executeLeave(context, self, scope, name, departmentName, branchName, startDate, endDate, year, detail);
+                case "SCHEDULE" -> executeSchedule(context, self, scope, name, departmentName, branchName, effStart, effEnd, queryText);
+                case "ATTENDANCE" -> executeAttendance(context, self, scope, name, departmentName, branchName, effStart, effEnd, detail);
+                case "LEAVE" -> executeLeave(context, self, scope, name, departmentName, branchName, effStart, effEnd, year, detail);
                 case "PAYROLL" -> executePayroll(context, self, scope, name, departmentName, branchName, month, year);
-                case "OVERVIEW" -> executeOverview(context, startDate != null ? startDate : today, departmentName);
+                case "OVERVIEW" -> executeOverview(context, effStart != null ? effStart : today, departmentName);
                 default -> null;
             };
             if (domainResult != null) {
@@ -186,19 +229,24 @@ public class DomainGraphQueryService {
             }
         }
 
-        // Bước 3: Kéo ngữ cảnh liên kết xuyên miền qua Overlay DAG (có Conditional DAG Pruning cắt rác token)
+        List<String> allowedDomains = plannedFocus.stream()
+                .filter(d -> !blockedDomains.contains(d))
+                .toList();
+
+        // Bước 3: Query Planner Pruning — Chỉ kéo ngữ cảnh phụ thuộc thực sự cần cho các miền KHÔNG bị chặn tại cổng
         Map<String, Object> linkedContext = new LinkedHashMap<>();
         boolean isCollectiveQuery = "COMPANY".equalsIgnoreCase(scope)
                 || "DEPARTMENT".equalsIgnoreCase(scope)
                 || "BRANCH".equalsIgnoreCase(scope)
-                || focus.contains("OVERVIEW");
-        boolean asksPermissionOrPolicy = focus.contains("PERMISSION")
-                || focus.contains("POLICY")
+                || allowedDomains.contains("OVERVIEW");
+        boolean asksPermissionOrPolicy = allowedDomains.contains("PERMISSION")
+                || allowedDomains.contains("POLICY")
                 || permissionModule != null
                 || queryText != null
                 || onlySuperseded;
-        boolean skipHeavyLinkedContext = isCollectiveQuery && !asksPermissionOrPolicy
-                && focus.stream().allMatch(d -> "ATTENDANCE".equals(d) || "OVERVIEW".equals(d) || "PAYROLL".equals(d));
+        boolean skipHeavyLinkedContext = allowedDomains.isEmpty()
+                || (isCollectiveQuery && !asksPermissionOrPolicy
+                && allowedDomains.stream().allMatch(d -> "ATTENDANCE".equals(d) || "OVERVIEW".equals(d) || "PAYROLL".equals(d)));
 
         if (domainContextCoordinator != null && !anyPermissionDenied && !skipHeavyLinkedContext) {
             Map<String, Object> boardAttrs = new LinkedHashMap<>();
@@ -212,34 +260,57 @@ public class DomainGraphQueryService {
             if (permissionModule != null) boardAttrs.put(DomainContextRequest.KEY_PERMISSION_MODULE, permissionModule);
             if (documentType != null) boardAttrs.put(DomainContextRequest.KEY_DOCUMENT_TYPE, documentType);
             if (onlySuperseded) boardAttrs.put(DomainContextRequest.KEY_ONLY_SUPERSEDED, true);
-            boardAttrs.put(DomainContextRequest.KEY_FOCUS_DOMAIN, focus.get(0));
+            boardAttrs.put(DomainContextRequest.KEY_FOCUS_DOMAIN, allowedDomains.get(0));
 
-            for (String domain : focus) {
-                Map<String, Object> preconditions = domainContextCoordinator.resolveCausalPreconditions(
-                        context, domain, boardAttrs);
-                for (Map.Entry<String, Object> e : preconditions.entrySet()) {
-                    // Không lặp lại những miền đã có kết quả chi tiết trong results
-                    if (results.containsKey(e.getKey()) || linkedContext.containsKey(e.getKey())) continue;
-                    // Khi hỏi PAYROLL cá nhân mà không hỏi chính sách -> không xả rác POLICY nặng
-                    if ("PAYROLL".equals(domain) && !asksPermissionOrPolicy && "POLICY".equals(e.getKey())) {
-                        continue;
+            boolean payslipAlreadyIssued = isPayslipOfficiallyIssued(results.get("PAYROLL"));
+            for (String domain : allowedDomains) {
+                // Cắt tỉa các domain nặng TRƯỚC khi chạy DB trên Turn Blackboard
+                Set<String> excluded = new HashSet<>(results.keySet());
+                if ("PAYROLL".equals(domain) && !asksPermissionOrPolicy) {
+                    excluded.add("POLICY");
+                    if (payslipAlreadyIssued) {
+                        // Phiếu lương đã chốt -> không cần chạy thêm truy vấn nặng SCHEDULE/LEAVE (tiết kiệm ~270ms)
+                        excluded.add("SCHEDULE");
+                        excluded.add("LEAVE");
                     }
+                }
+                Map<String, Object> preconditions = domainContextCoordinator.resolveCausalPreconditions(
+                        context, domain, boardAttrs, excluded);
+                for (Map.Entry<String, Object> e : preconditions.entrySet()) {
+                    if (results.containsKey(e.getKey()) || linkedContext.containsKey(e.getKey())) continue;
                     linkedContext.put(e.getKey(), e.getValue());
                 }
             }
         }
 
         // Lưu mốc SubgraphAnchor tập thể vào phiên hội thoại khi truy vấn thành công
-        if (!anyPermissionDenied && conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
-            recordCollectiveAnchorIfApplicable(currentUser.getId(), focus, scope, anchorDeptId, departmentName, branchName, startDate, endDate, today, results);
+        if (!anyPermissionDenied && !allowedDomains.isEmpty() && conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
+            recordCollectiveAnchorIfApplicable(currentUser.getId(), allowedDomains, scope, anchorDeptId, departmentName, branchName, startDate, endDate, today, results);
+        }
+
+        // Bước 4: Đính kèm Global System Facts dùng chung CHỈ cho các miền vượt qua cổng chặn
+        Map<String, Object> systemFacts = Map.of();
+        if (globalFactsRegistry != null && !anyPermissionDenied && !allowedDomains.isEmpty()) {
+            LocalDate factsDate = endDate != null ? endDate : (startDate != null ? startDate : today);
+            Long anchorBranchId = resolveAnchorBranchId(anchorUserId, currentUser);
+            systemFacts = globalFactsRegistry.toDomainFacts(factsDate, allowedDomains, anchorBranchId);
         }
 
         Map<String, Object> response = new LinkedHashMap<>();
-        response.put("status", anyPermissionDenied && results.size() == 1 ? "PERMISSION_DENIED" : "OK");
-        response.put("focus", focus);
+        String topStatus = "OK";
+        if (anyPermissionDenied && results.size() == 1) {
+            topStatus = "PERMISSION_DENIED";
+        } else if (allowedDomains.isEmpty() && traceTo == null && firstBlockedStatus != null) {
+            topStatus = firstBlockedStatus;
+        }
+        response.put("status", topStatus);
+        response.put("focus", plannedFocus);
         response.put("results", results);
         if (!linkedContext.isEmpty()) {
             response.put("linkedContext", linkedContext);
+        }
+        if (!systemFacts.isEmpty()) {
+            response.put("systemFacts", systemFacts);
         }
         return response;
     }
@@ -289,6 +360,28 @@ public class DomainGraphQueryService {
             }
         }
         return null;
+    }
+
+    private Long resolveAnchorBranchId(Long anchorUserId, User currentUser) {
+        if (anchorUserId != null && organizationGraphService != null) {
+            OrgGraphSnapshot snap = organizationGraphService.getSnapshot();
+            if (snap != null) {
+                for (OrgGraphSnapshot.GraphEdge edge : snap.getOutEdges(OrgGraphSnapshot.userNodeId(anchorUserId))) {
+                    if (OrgGraphSnapshot.REL_ASSIGNED_BRANCH.equals(edge.relation())) {
+                        GraphNode bNode = snap.getNode(edge.toId());
+                        if (bNode != null && bNode.entityId() != null) return bNode.entityId();
+                    }
+                }
+            }
+        }
+        return (currentUser != null && currentUser.getBranch() != null) ? currentUser.getBranch().getId() : null;
+    }
+
+    private boolean isPayslipOfficiallyIssued(Object payrollResult) {
+        if (!(payrollResult instanceof Map<?, ?> map)) return false;
+        Object payslipObj = map.get("payslip");
+        if (!(payslipObj instanceof Map<?, ?> pm)) return false;
+        return Boolean.TRUE.equals(pm.get("issued"));
     }
 
     private Long resolveAnchorDepartmentId(User currentUser, boolean self, String departmentName, String name, String nodeId, String nodeType) {

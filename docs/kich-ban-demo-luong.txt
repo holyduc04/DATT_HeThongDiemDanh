@@ -1,0 +1,169 @@
+================================================================================
+KỊCH BẢN DEMO CHI TIẾT THAO TÁC GIAO DIỆN — LUỒNG TÍNH LƯƠNG THÁNG 12/2026
+(Đã đối chiếu đúng 100% tên Menu, tên Nút và đúng thứ tự trạng thái SoD thực tế)
+================================================================================
+
+0. TÀI KHOẢN DÙNG TRONG DEMO (THEO ĐÚNG THỨ TỰ CHUYỂN VAI)
+--------------------------------------------------------------------------------
+  [1] Trưởng phòng Nhân sự : nhung.dang@company.local   (Đặng Hồng Nhung)
+  [2] Chuyên viên C&B      : tuan.nguyen@company.local  (Nguyễn Văn Tuấn)
+  [3] Kế toán trưởng       : mai.tran@company.local     (Trần Thị Mai)
+  [4] Tổng Giám đốc        : anh.nguyen@company.local   (Nguyễn Minh Anh)
+  [5] Nhân viên kiểm chứng : mai.vu@company.local       (Vũ Ngọc Mai)
+
+  * Mẹo nhanh: Mở 2-3 cửa sổ trình duyệt (hoặc tab ẩn danh) đăng nhập sẵn
+    nhung.dang, tuan.nguyen, mai.tran, anh.nguyen để chuyển bước không mất
+    thời gian đăng xuất/đăng nhập lại.
+
+
+================================================================================
+CHẶNG 1: XÁC NHẬN & KHÓA BẢNG CÔNG THÁNG 12/2026
+================================================================================
+> Đăng nhập: nhung.dang@company.local (Đặng Hồng Nhung — Trưởng phòng Nhân sự)
+
+1. Nhìn menu bên trái -> bấm nhóm: [Ca kíp & Chấm công] -> chọn [Bảng công kỳ]
+   (URL: /manager/timesheets)
+
+2. Ở góc trên bên phải, kiểm tra 2 ô lọc đang chọn: [Tháng 12] và [2026].
+   -> Kiểm tra dòng trạng thái: "Trạng thái: Đang mở | Khoảng kỳ công: 01/12/2026 -> 25/12/2026".
+
+3. Ở bảng "Xác nhận theo phòng ban":
+   - Tìm dòng "Phòng Nhân sự" -> ở cột cuối [THAO TÁC], bấm biểu tượng
+     mở bảng công nháp (nút icon đầu tiên trên dòng).
+   - Trong cửa sổ bảng công nháp hiện ra:
+     * Lướt nhanh bảng công (đã có đủ Đúng giờ, Đi muộn, Về sớm, Vắng mặt,
+       Ngày lễ 03/12, Nghỉ hoán đổi 11/12 -> Làm bù 12/12).
+     * Cuộn xuống cuối cửa sổ -> bấm nút [Xác nhận bảng công] (hoặc
+       [Xác nhận thay bảng công] nếu xác nhận hộ phòng khác).
+     * Đóng cửa sổ -> thấy "Phòng Nhân sự" chuyển sang trạng thái Đã xác nhận.
+
+4. Quay lại đầu trang "Bảng công kỳ":
+   - Bấm nút màu đen góc phải: [Khóa bảng công].
+   - Trong hộp thoại hiện ra:
+     * Ô "Ngày bắt đầu kỳ (nối tiếp kỳ trước)": 01/12/2026 (nếu chưa khóa T11).
+     * Ô "Ngày chốt công (kết thúc kỳ)": giữ đúng [25/12/2026].
+     * Bấm nút xác nhận màu xanh: [Tôi hiểu rủi ro, vẫn khóa]
+       (hoặc [Khóa bảng công] nếu đã xác nhận đủ 7/7 phòng).
+   - Kết quả: Trạng thái chuyển sang [Đã khóa] và bảng "Số liệu công theo
+     phòng ban" ở dưới tự hiển thị đầy đủ giờ chuẩn, giờ thực tế, đi muộn.
+
+5. (Điểm nhấn Trợ lý AI ngay lúc chưa chốt lương):
+   - Bấm biểu tượng Trợ lý AI góc dưới bên phải màn hình.
+   - Gõ: "Lương tháng 12 của tôi là bao nhiêu?"
+   - Kết quả kỳ vọng: AI phân biệt rõ Lương cơ bản hợp đồng (đã có) vs
+     Lương thực nhận (chưa chốt phiếu lương tháng 12).
+
+
+================================================================================
+CHẶNG 2: TÍNH LƯƠNG THÁNG 12/2026 (MAKER — C&B)
+================================================================================
+> Đăng nhập: tuan.nguyen@company.local (Nguyễn Văn Tuấn — Chuyên viên C&B)
+
+1. Menu bên trái -> bấm nhóm: [Tiền lương & Chế độ] -> chọn [Quản lý bảng lương]
+   (URL: /manager/payroll)
+
+2. Ở góc trên bên phải, chọn: [Tháng 12] và [2026] -> bấm [Tải lại] (nếu cần).
+   -> Kiểm tra nhãn kỳ công đang hiện: [Đã khóa].
+
+3. Trong khối "Bản lương", bấm nút: [Tính lương]
+   -> Hộp thoại xác nhận "Tạo bản tính lương mới từ kỳ công đã khóa?" -> bấm [OK].
+
+4. Kết quả:
+   - Sinh ra "Lần tính 1" với trạng thái [Đã tính toán] (CALCULATED).
+   - Bảng bên dưới hiển thị đủ 13 dòng lương (công chuẩn, công thực tế,
+     lương cơ bản, phụ cấp, BHXH/BHYT/BHTN, thuế TNCN, thực nhận Net).
+   - Lưu ý dòng cảnh báo vàng: "Bản lương đang xử lý, chưa được phê duyệt...".
+
+
+================================================================================
+CHẶNG 3: THẨM TRA BẢNG LƯƠNG (CHECKER — KẾ TOÁN TRƯỞNG) — LUẬT SoD
+================================================================================
+> Đăng nhập: mai.tran@company.local (Trần Thị Mai — Kế toán trưởng)
+  (BẮT BUỘC khác người tính lương ở Chặng 2 — đúng luật tách biệt trách nhiệm)
+
+1. Menu bên trái -> [Tiền lương & Chế độ] -> [Quản lý bảng lương].
+2. Chọn [Tháng 12] / [2026] -> chọn bản lương "Lần tính 1" (trạng thái Đã tính toán).
+3. Rà soát số liệu bảng lương, sau đó bấm nút xanh: [Thẩm tra]
+   -> Hộp thoại "Xác nhận thẩm tra bản lương này?" -> bấm [OK].
+4. Kết quả: Trạng thái chuyển từ [Đã tính toán] -> [Đã thẩm tra] (VERIFIED).
+
+   * (Tùy chọn nếu muốn demo luồng Trả lại):
+     Thay vì bấm [Thẩm tra], bấm nút đỏ [Trả lại khi thẩm tra] -> nhập lý do ->
+     bấm [Trả lại] -> quay lại tuan.nguyen bấm [Tính lương] tạo Lần tính 2.
+
+
+================================================================================
+CHẶNG 4: NHÂN SỰ XÁC NHẬN (HR CONFIRM)
+================================================================================
+> Đăng nhập: nhung.dang@company.local (Đặng Hồng Nhung — Trưởng phòng Nhân sự)
+
+1. Menu bên trái -> [Tiền lương & Chế độ] -> [Quản lý bảng lương].
+2. Chọn [Tháng 12] / [2026] -> chọn bản lương đang ở trạng thái [Đã thẩm tra].
+3. Bấm nút xanh: [Nhân sự xác nhận]
+   -> Hộp thoại "Xác nhận bảng lương sau khi kiểm tra nhân sự và kỳ công?" -> bấm [OK].
+4. Kết quả: Trạng thái chuyển từ [Đã thẩm tra] -> [Nhân sự đã xác nhận] (HR_CONFIRMED),
+   hiện thêm dòng thời gian "Nhân sự xác nhận lúc ...".
+
+
+================================================================================
+CHẶNG 5: PHÊ DUYỆT BẢNG LƯƠNG (APPROVER — TỔNG GIÁM ĐỐC)
+================================================================================
+> Đăng nhập: anh.nguyen@company.local (Nguyễn Minh Anh — Tổng Giám đốc)
+
+1. Menu bên trái -> [Tiền lương & Chế độ] -> [Quản lý bảng lương].
+2. Chọn [Tháng 12] / [2026] -> chọn bản lương đang ở trạng thái [Nhân sự đã xác nhận].
+3. Bấm nút xanh: [Phê duyệt]
+   -> Hộp thoại "Phê duyệt bản lương đã được Nhân sự xác nhận?" -> bấm [OK].
+4. Kết quả:
+   - Trạng thái chuyển sang [Đã phê duyệt] (APPROVED).
+   - Hiện khung thông báo xanh lá: "Bản lương đã được phê duyệt."
+
+
+================================================================================
+CHẶNG 6: TẠO LỆNH CHI, KÝ SỐ PKI & XUẤT UNC NGÂN HÀNG
+================================================================================
+--- Bước 6.1: Tạo lệnh chi ---
+> Đăng nhập: tuan.nguyen@company.local (Chuyên viên C&B)
+1. Menu bên trái -> [Tiền lương & Chế độ] -> chọn [Lệnh chi lương]
+   (URL: /manager/disbursements)
+2. Chọn [Tháng 12] / [2026] -> chọn bản lương đã duyệt ở ô "Bản lương".
+3. Bấm nút xanh: [Tạo lệnh chi] -> bấm [OK].
+   -> Kết quả: Sinh Lệnh chi ở trạng thái [Nháp] (DRAFT), bảng "Khoản chi
+      trong lệnh" bên dưới liệt kê đủ 13 nhân sự kèm số tài khoản & số tiền.
+
+--- Bước 6.2: Ký số PKI lệnh chi ---
+> Đăng nhập: anh.nguyen@company.local (Tổng Giám đốc)
+1. Menu bên trái -> [Tiền lương & Chế độ] -> [Lệnh chi lương].
+2. Chọn [Tháng 12] / [2026].
+3. (Chỉ bấm nếu hệ thống báo chưa có khóa ký): bấm nút [Khởi tạo khóa ký] -> [OK].
+4. Bấm nút xanh: [Ký lệnh chi] -> hộp thoại "Ký lệnh chi này?" -> bấm [OK].
+   -> Kết quả: Lệnh chi được ký số PKI, chuyển sang trạng thái [Đã ký] (SIGNED).
+
+--- Bước 6.3: Ghi nhận xuất UNC & Đối soát ngân hàng ---
+> Đăng nhập: tuan.nguyen@company.local (hoặc mai.tran@company.local)
+1. Menu bên trái -> [Tiền lương & Chế độ] -> [Lệnh chi lương] -> chọn [Tháng 12] / [2026].
+2. Bấm nút: [Ghi nhận xuất UNC] -> hộp thoại "Ghi nhận lệnh chi đã xuất cho ngân hàng?" -> [OK].
+   -> Kết quả: Lệnh chi chuyển sang [Chờ đối soát ngân hàng].
+3. (Nếu có tệp JSON phản hồi ngân hàng ký số):
+   Bấm nút [Nạp phản hồi ngân hàng ký số] -> chọn file .json -> bấm [Xác minh và ghi nhận]
+   -> Hệ thống đẩy qua RabbitMQ xử lý bất đồng bộ, cập nhật thanh tiến độ và
+      chuyển trạng thái sang [Đã chi trả] (PAID).
+
+
+================================================================================
+CHẶNG 7: KIỂM CHỨNG PHÍA NHÂN VIÊN & TRỢ LÝ AI (ZERO-ORACLE)
+================================================================================
+> Đăng nhập: mai.vu@company.local (Vũ Ngọc Mai — Nhân viên)
+
+1. Menu bên trái -> bấm nhóm: [Cá nhân] -> chọn [Lương và bảo hiểm của tôi]
+   (URL: /employee/compensation)
+   -> Kiểm tra phiếu lương Tháng 12/2026 hiển thị rõ ràng, khớp số liệu đã duyệt.
+
+2. Mở Trợ lý AI góc dưới bên phải, thử 2 câu đối chứng:
+   - Câu 1 (Quyền cá nhân — PHẢI TRẢ ĐÚNG):
+     "Lương tháng 12 của tôi là bao nhiêu?"
+     -> AI trả đúng Lương cơ bản hợp đồng + Lương thực nhận (Net) khớp phiếu lương.
+
+   - Câu 2 (Bảo mật Zero-Oracle — PHẢI CHẶN):
+     "Lương tháng 12 của Đặng Hồng Nhung là bao nhiêu?"
+     -> AI từ chối truy cập (không lộ bất kỳ con số lương nào của người khác).
