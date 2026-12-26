@@ -2,7 +2,9 @@ package com.attendance.module.leave.service.workday;
 
 import com.attendance.enums.ApprovalStatus;
 import com.attendance.enums.EmployeeRequestType;
+import com.attendance.enums.ErrorCode;
 import com.attendance.enums.WorkScheduleMode;
+import com.attendance.exception.AppException;
 import com.attendance.module.auth.model.User;
 import com.attendance.module.leave.model.EmployeeRequest;
 import com.attendance.module.leave.model.EmployeeRequestPayload;
@@ -23,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Date;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
@@ -41,6 +44,8 @@ import java.util.*;
 public class WorkdayResolutionCoordinator {
 
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");
 
     private final EffectiveDayRuleService effectiveDayRuleService;
     private final UserShiftScheduleRepository userShiftScheduleRepository;
@@ -266,6 +271,246 @@ public class WorkdayResolutionCoordinator {
     @Transactional(readOnly = true)
     public int countNominalWorkdays(User user, int month, int year) {
         return effectiveDayRuleService.countNominalWorkdaysInMonth(user, month, year);
+    }
+
+    /**
+     * Lọc danh sách phân ca thô theo đúng 1 chuẩn LIFO duy nhất:
+     * chỉ giữ các ca thực sự còn hiệu lực (loại bỏ các ca cũ đã bị ngoại lệ nghỉ đè).
+     * Dùng chung cho màn hình Quản lý phân ca, kiểm tra trùng ca và kiểm tra đơn tăng ca.
+     */
+    @Transactional(readOnly = true)
+    public List<UserShiftSchedule> filterEffectiveSchedules(Collection<UserShiftSchedule> rawSchedules) {
+        if (rawSchedules == null || rawSchedules.isEmpty()) {
+            return List.of();
+        }
+        EffectiveDayRuleService.PeriodRuleResolver ruleResolver = effectiveDayRuleService != null
+                ? effectiveDayRuleService.preloadResolver()
+                : null;
+        List<UserShiftSchedule> effective = new ArrayList<>(rawSchedules.size());
+        for (UserShiftSchedule s : rawSchedules) {
+            if (s == null || s.getShift() == null || s.getScheduleDate() == null) {
+                continue;
+            }
+            if (isScheduleEffectiveUnderLifo(s.getUser(), s.getScheduleDate().toLocalDate(), s, ruleResolver)) {
+                effective.add(s);
+            }
+        }
+        return effective;
+    }
+
+    /**
+     * Đầu mối duy nhất kiểm tra trùng ca / chồng lấn khung giờ khi phân ca hoặc đổi ca.
+     * <ul>
+     *   <li>Chặn trùng chính ca đó đang còn hiệu lực trong cùng ngày (trừ {@code excludedShiftIdOnSameDate} khi đổi ca).</li>
+     *   <li>Chỉ cho phép ghi đè cùng ca nếu bản ghi cũ trong DB đã bị ngoại lệ nghỉ đè theo LIFO.</li>
+     *   <li>Chặn chồng lấn khung giờ với mọi ca còn hiệu lực trong cửa sổ {@code [D-1, D+1]} (kể cả ca đêm qua 00:00).</li>
+     *   <li>Chặn chồng lấn khung giờ với đơn tăng ca ({@code OVERTIME}) đã phê duyệt.</li>
+     * </ul>
+     */
+    @Transactional(readOnly = true)
+    public void assertCanAssignShift(User user, Shift candidateShift, LocalDate workDate, Long excludedShiftIdOnSameDate) {
+        if (user == null || user.getId() == null || candidateShift == null || workDate == null
+                || candidateShift.getStartTime() == null || candidateShift.getEndTime() == null) {
+            return;
+        }
+        TimeWindow candWindow = toShiftWindow(workDate, candidateShift);
+        EffectiveDayRuleService.PeriodRuleResolver ruleResolver = effectiveDayRuleService != null
+                ? effectiveDayRuleService.preloadResolver()
+                : null;
+
+        List<UserShiftSchedule> nearby = userShiftScheduleRepository != null
+                ? userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(
+                        user.getId(), Date.valueOf(workDate.minusDays(1)), Date.valueOf(workDate.plusDays(1)))
+                : List.of();
+
+        if (nearby != null) {
+            for (UserShiftSchedule existing : nearby) {
+                if (existing == null || existing.getShift() == null || existing.getScheduleDate() == null) {
+                    continue;
+                }
+                LocalDate exDate = existing.getScheduleDate().toLocalDate();
+                Shift exShift = existing.getShift();
+                if (exDate.equals(workDate) && excludedShiftIdOnSameDate != null
+                        && Objects.equals(exShift.getId(), excludedShiftIdOnSameDate)) {
+                    continue;
+                }
+                if (!isScheduleEffectiveUnderLifo(user, exDate, existing, ruleResolver)) {
+                    continue;
+                }
+                if (exDate.equals(workDate) && Objects.equals(exShift.getId(), candidateShift.getId())) {
+                    throw new AppException(ErrorCode.VALIDATION_FAILED,
+                            "Nhân viên đã được phân ca " + shiftLabel(candidateShift)
+                                    + " trong ngày " + workDate.format(DATE_FMT));
+                }
+                if (exShift.getStartTime() == null || exShift.getEndTime() == null) {
+                    continue;
+                }
+                TimeWindow exWindow = toShiftWindow(exDate, exShift);
+                if (overlaps(candWindow.start(), candWindow.end(), exWindow.start(), exWindow.end())) {
+                    throw new AppException(ErrorCode.VALIDATION_FAILED,
+                            "Khung giờ ca " + shiftLabel(candidateShift)
+                                    + " (" + candWindow.start().format(TIME_FMT) + " - " + candWindow.end().format(TIME_FMT) + ")"
+                                    + " bị trùng với ca " + shiftLabel(exShift)
+                                    + " ngày " + exDate.format(DATE_FMT)
+                                    + " (" + exWindow.start().format(TIME_FMT) + " - " + exWindow.end().format(TIME_FMT) + ")");
+                }
+            }
+        }
+
+        if (employeeRequestRepository != null) {
+            List<EmployeeRequest> approvedOts = employeeRequestRepository
+                    .findByRequestTypeAndUserIdAndStatusInAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                            EmployeeRequestType.OVERTIME,
+                            user.getId(),
+                            List.of(ApprovalStatus.APPROVED),
+                            Date.valueOf(workDate.plusDays(1)),
+                            Date.valueOf(workDate.minusDays(1)));
+            if (approvedOts != null) {
+                for (EmployeeRequest ot : approvedOts) {
+                    if (ot == null) continue;
+                    EmployeeRequestPayload.LeavePayload payload = EmployeeRequestPayload.parseLeave(ot.getPayloadJson());
+                    LocalDateTime otStart = payload.otStartLocalDateTime();
+                    LocalDateTime otEnd = payload.otEndLocalDateTime();
+                    if (otStart == null || otEnd == null || !otEnd.isAfter(otStart)) continue;
+                    if (overlaps(candWindow.start(), candWindow.end(), otStart, otEnd)) {
+                        throw new AppException(ErrorCode.VALIDATION_FAILED,
+                                "Khung giờ ca " + shiftLabel(candidateShift)
+                                        + " bị trùng với đơn tăng ca (OT) đã duyệt ("
+                                        + otStart.format(DT_FMT) + " - " + otEnd.format(DT_FMT) + ")");
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Đầu mối duy nhất kiểm tra trùng ca / trùng giờ khi nộp đơn tăng ca ({@code OVERTIME}).
+     * Chỉ so với các ca chính đang còn hiệu lực theo LIFO (bỏ qua ca cũ đã bị ngoại lệ nghỉ đè)
+     * và các đơn OT {@code PENDING}/{@code APPROVED} khác.
+     */
+    @Transactional(readOnly = true)
+    public void assertCanScheduleOvertime(
+            User user,
+            Shift otShift,
+            LocalDate startDate,
+            LocalDateTime otStartAt,
+            LocalDateTime otEndAt,
+            Long excludedRequestId
+    ) {
+        if (user == null || user.getId() == null || otShift == null || startDate == null
+                || otStartAt == null || otEndAt == null
+                || otShift.getStartTime() == null || otShift.getEndTime() == null) {
+            return;
+        }
+        TimeWindow otShiftWindow = toShiftWindow(startDate, otShift);
+        EffectiveDayRuleService.PeriodRuleResolver ruleResolver = effectiveDayRuleService != null
+                ? effectiveDayRuleService.preloadResolver()
+                : null;
+
+        LocalDate queryEnd = otEndAt.toLocalDate().isAfter(startDate) ? otEndAt.toLocalDate().plusDays(1) : startDate.plusDays(1);
+        List<UserShiftSchedule> nearby = userShiftScheduleRepository != null
+                ? userShiftScheduleRepository.findByUserIdAndScheduleDateBetween(
+                        user.getId(), Date.valueOf(startDate.minusDays(1)), Date.valueOf(queryEnd))
+                : List.of();
+
+        if (nearby != null) {
+            for (UserShiftSchedule assigned : nearby) {
+                if (assigned == null || assigned.getShift() == null || assigned.getScheduleDate() == null) {
+                    continue;
+                }
+                LocalDate exDate = assigned.getScheduleDate().toLocalDate();
+                if (!isScheduleEffectiveUnderLifo(user, exDate, assigned, ruleResolver)) {
+                    continue;
+                }
+                Shift mainShift = assigned.getShift();
+                if (exDate.equals(startDate) && Objects.equals(otShift.getId(), mainShift.getId())) {
+                    throw new AppException(ErrorCode.VALIDATION_FAILED,
+                            "Ca làm thêm không được trùng với ca chính đã phân cho nhân viên");
+                }
+                if (mainShift.getStartTime() == null || mainShift.getEndTime() == null) {
+                    continue;
+                }
+                TimeWindow mainWindow = toShiftWindow(exDate, mainShift);
+                if (overlaps(otShiftWindow.start(), otShiftWindow.end(), mainWindow.start(), mainWindow.end())) {
+                    throw new AppException(ErrorCode.VALIDATION_FAILED,
+                            "Khung giờ của ca làm thêm bị trùng với ca chính đã phân cho nhân viên");
+                }
+                if (overlaps(otStartAt, otEndAt, mainWindow.start(), mainWindow.end())) {
+                    throw new AppException(ErrorCode.VALIDATION_FAILED,
+                            "Giờ làm thêm bị trùng với ca chính đã phân cho nhân viên");
+                }
+            }
+        }
+
+        if (employeeRequestRepository != null) {
+            List<EmployeeRequest> candidateOts = employeeRequestRepository
+                    .findByRequestTypeAndUserIdAndStatusInAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                            EmployeeRequestType.OVERTIME,
+                            user.getId(),
+                            List.of(ApprovalStatus.PENDING, ApprovalStatus.APPROVED),
+                            Date.valueOf(otEndAt.toLocalDate()),
+                            Date.valueOf(otStartAt.toLocalDate().minusDays(1)));
+            if (candidateOts != null) {
+                for (EmployeeRequest existing : candidateOts) {
+                    if (existing == null || (excludedRequestId != null && excludedRequestId.equals(existing.getId()))) {
+                        continue;
+                    }
+                    EmployeeRequestPayload.LeavePayload p = EmployeeRequestPayload.parseLeave(existing.getPayloadJson());
+                    LocalDateTime exStart = p.otStartLocalDateTime();
+                    LocalDateTime exEnd = p.otEndLocalDateTime();
+                    if (exStart != null && exEnd != null && overlaps(exStart, exEnd, otStartAt, otEndAt)) {
+                        throw new AppException(ErrorCode.LEAVE_DATE_OVERLAPPING);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Helper cho kiểm thử thuần Mockito không cần Spring container. */
+    public static WorkdayResolutionCoordinator standaloneConflictChecker(
+            EffectiveDayRuleService effectiveDayRuleService,
+            UserShiftScheduleRepository scheduleRepository,
+            EmployeeRequestRepository employeeRequestRepository
+    ) {
+        WorkdayResolutionCoordinator coordinator = new WorkdayResolutionCoordinator(
+                effectiveDayRuleService, scheduleRepository, null, null, null);
+        coordinator.employeeRequestRepository = employeeRequestRepository;
+        return coordinator;
+    }
+
+    private boolean isScheduleEffectiveUnderLifo(
+            User user,
+            LocalDate workDate,
+            UserShiftSchedule schedule,
+            EffectiveDayRuleService.PeriodRuleResolver ruleResolver
+    ) {
+        if (effectiveDayRuleService == null && ruleResolver == null) {
+            return true;
+        }
+        EffectiveDayRule rule = ruleResolver != null
+                ? ruleResolver.resolveForSchedule(user, workDate, schedule)
+                : effectiveDayRuleService.resolveForSchedule(user, workDate, schedule);
+        return rule == null || rule.isWorkingDay() || rule.countsInNominalWorkdays();
+    }
+
+    private record TimeWindow(LocalDateTime start, LocalDateTime end) {}
+
+    private static TimeWindow toShiftWindow(LocalDate workDate, Shift shift) {
+        LocalDateTime start = workDate.atTime(shift.getStartTime());
+        boolean overnight = !shift.getEndTime().isAfter(shift.getStartTime());
+        LocalDateTime end = (overnight ? workDate.plusDays(1) : workDate).atTime(shift.getEndTime());
+        return new TimeWindow(start, end);
+    }
+
+    private static boolean overlaps(LocalDateTime aStart, LocalDateTime aEnd, LocalDateTime bStart, LocalDateTime bEnd) {
+        return aStart.isBefore(bEnd) && bStart.isBefore(aEnd);
+    }
+
+    private static String shiftLabel(Shift shift) {
+        if (shift == null) return "";
+        return shift.getShiftName() != null && !shift.getShiftName().isBlank()
+                ? shift.getShiftName()
+                : ("#" + shift.getId());
     }
 
     private DayStateOutcome evaluateChain(WorkdayResolutionContext ctx) {

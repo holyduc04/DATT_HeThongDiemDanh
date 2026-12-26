@@ -166,8 +166,11 @@ public class ScheduleController {
         if (dataScopeService.canAccessUser(currentUserId, "schedule:read_own")) {
             visibleUserIds.add(currentUserId);
         }
-        List<UserShiftSchedule> schedules = scheduleRepository.findByUserIdInAndScheduleDateBetween(
+        List<UserShiftSchedule> rawSchedules = scheduleRepository.findByUserIdInAndScheduleDateBetween(
                 visibleUserIds, Date.valueOf(startDate), Date.valueOf(endDate));
+        List<UserShiftSchedule> schedules = workdayResolutionCoordinator != null
+                ? workdayResolutionCoordinator.filterEffectiveSchedules(rawSchedules)
+                : rawSchedules;
         
         List<ScheduleResponseDTO> response = schedules.stream().map(s -> ScheduleResponseDTO.builder()
                 .id(s.getId())

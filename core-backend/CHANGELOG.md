@@ -1,4 +1,13 @@
 
+2026-12-27 ; Refactor/Fix - Gom toàn bộ kiểm tra trùng ca & lọc ca LIFO về 1 đầu mối duy nhất (`WorkdayResolutionCoordinator`) và chặn phân trùng cùng ca đang hiệu lực
+
+#### Mô tả:
+- `WorkdayResolutionCoordinator.java`: bổ sung 3 điểm vào tập trung duy nhất cho toàn miền lịch/ca: `filterEffectiveSchedules(...)`, `assertCanAssignShift(...)` và `assertCanScheduleOvertime(...)`, bảo đảm chặn cả phân trùng **chính ca đang còn hiệu lực trong cùng ngày**, chồng lấn khung giờ `[D-1, D+1]` (kể cả ca đêm qua 00:00) và đơn OT, đồng thời chỉ cho ghi đè cùng ca nếu bản ghi cũ đã bị ngoại lệ nghỉ đè theo LIFO.
+- `DepartmentScheduleService.java`, `LeaveController.java`, `ScheduleController.java`: xóa toàn bộ logic kiểm tra trùng ca rời rạc, ủy quyền thống nhất về `WorkdayResolutionCoordinator` và lọc `GET /api/v1/schedules` theo LIFO để màn Quản lý phân ca không hiển thị nhầm ca cũ đã bị ngoại lệ nghỉ đè.
+- **Kiểm thử:** cập nhật `DepartmentScheduleServiceTest.java` (18 test) và mở rộng `UnifiedLifoWorkdayAndScheduleTest.java` (18 test) bao phủ đủ kịch bản chặn phân trùng cùng ca, ghi đè sau ngoại lệ nghỉ LIFO, lọc danh sách ca hiệu lực và kiểm tra đơn OT.
+
+---
+
 2026-12-26 ; Feat - Hệ thống thông báo luồng nghiệp vụ Realtime + Lưu bền DB (`V130`) và Chatbot nhắc việc chủ động (`query_pending_reminders`)
 
 #### Mô tả:

@@ -159,25 +159,58 @@ class DepartmentScheduleServiceTest {
     }
 
     @Test
-    void duplicateAssignmentUpdatesExistingUniqueScheduleInsteadOfCreatingAnother() {
+    void assignRejectsDuplicateActiveSameShiftOnSameDay() {
         Department department = department(11L);
         User user = user(23L, department);
-        Shift shift = shift(5L);
-        Date date = Date.valueOf("2026-11-03");
-        UserShiftSchedule existing = UserShiftSchedule.builder().id(70L).user(user).shift(shift).scheduleDate(date).build();
+        Shift shift = timedShift(5L, "Ca hành chính", LocalTime.of(8, 0), LocalTime.of(17, 0));
+        Date date = Date.valueOf("2026-12-27");
+        UserShiftSchedule existing = UserShiftSchedule.builder().id(4638L).user(user).shift(shift).scheduleDate(date).build();
         givenAccessibleUser(user);
         when(shiftRepository.findById(5L)).thenReturn(Optional.of(shift));
-        when(departmentRepository.lockById(11L)).thenReturn(Optional.of(department));
-        when(capacityRepository.lockByDepartmentAndShift(11L, 5L)).thenReturn(Optional.of(capacity(department, shift, 1)));
-        when(scheduleRepository.countDepartmentAssignedSlots(11L, 5L, date, List.of(23L))).thenReturn(0L);
-        when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(23L, date, 5L)).thenReturn(Optional.of(existing));
-        when(scheduleRepository.saveAndFlush(existing)).thenReturn(existing);
+        when(scheduleRepository.findByUserIdAndScheduleDateBetween(23L, Date.valueOf("2026-12-26"), Date.valueOf("2026-12-28")))
+                .thenReturn(List.of(existing));
 
-        UserShiftSchedule saved = service.assign(23L, 5L, date, "updated", User.builder().id(99L).build());
+        assertThatThrownBy(() -> service.assign(23L, 5L, date, "phân lại", User.builder().id(99L).build()))
+                .isInstanceOf(AppException.class)
+                .hasMessageContaining("Nhân viên đã được phân ca Ca hành chính trong ngày 27/12/2026");
+        verify(scheduleRepository, never()).saveAndFlush(any());
+    }
 
-        assertThat(saved).isSameAs(existing);
-        assertThat(saved.getNote()).isEqualTo("updated");
-        verify(scheduleRepository).saveAndFlush(existing);
+    @Test
+    void assignAllowsReassigningSameShiftWhenOldRowSuppressedByLifoDayOff() {
+        EffectiveDayRuleService ruleService = mock(EffectiveDayRuleService.class);
+        ReflectionTestUtils.setField(service, "effectiveDayRuleService", ruleService);
+        try {
+            Department department = department(11L);
+            User user = user(23L, department);
+            Shift shift = timedShift(5L, "Ca hành chính", LocalTime.of(8, 0), LocalTime.of(17, 0));
+            Date date = Date.valueOf("2026-12-26");
+            UserShiftSchedule suppressedOld = UserShiftSchedule.builder()
+                    .id(4385L).user(user).shift(shift).scheduleDate(date).updatedAt(null).build();
+
+            givenAccessibleUser(user);
+            when(shiftRepository.findById(5L)).thenReturn(Optional.of(shift));
+            when(scheduleRepository.findByUserIdAndScheduleDateBetween(23L, Date.valueOf("2026-12-25"), Date.valueOf("2026-12-27")))
+                    .thenReturn(List.of(suppressedOld));
+            when(ruleService.resolveForSchedule(user, LocalDate.of(2026, 12, 26), suppressedOld))
+                    .thenReturn(new EffectiveDayRuleService.EffectiveDayRule(
+                            11L, "Hủy thứ 7", false, false, null, null, 480, 0, 480,
+                            new BigDecimal("1.00"), false, "REST_DAY", false, false, false));
+            when(departmentRepository.lockById(11L)).thenReturn(Optional.of(department));
+            when(capacityRepository.lockByDepartmentAndShift(11L, 5L)).thenReturn(Optional.of(capacity(department, shift, 1)));
+            when(scheduleRepository.countDepartmentAssignedSlots(11L, 5L, date, List.of(23L))).thenReturn(0L);
+            when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(23L, date, 5L)).thenReturn(Optional.of(suppressedOld));
+            when(scheduleRepository.saveAndFlush(suppressedOld)).thenReturn(suppressedOld);
+
+            UserShiftSchedule saved = service.assign(23L, 5L, date, "trực bổ sung", User.builder().id(99L).build());
+
+            assertThat(saved).isSameAs(suppressedOld);
+            assertThat(saved.getNote()).isEqualTo("trực bổ sung");
+            assertThat(saved.getUpdatedAt()).isNotNull();
+            verify(scheduleRepository).saveAndFlush(suppressedOld);
+        } finally {
+            ReflectionTestUtils.setField(service, "effectiveDayRuleService", null);
+        }
     }
 
     @Test

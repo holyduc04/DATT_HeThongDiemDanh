@@ -27,6 +27,7 @@ import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.service.AnnualLeaveService;
 import com.attendance.module.leave.service.LeaveAttendanceEffectService;
 import com.attendance.module.leave.service.OvertimePolicyService;
+import com.attendance.module.leave.service.workday.WorkdayResolutionCoordinator;
 import com.attendance.module.schedule.dto.ShiftCatalogItem;
 import com.attendance.module.schedule.model.Shift;
 import com.attendance.module.schedule.repository.ShiftRepository;
@@ -85,6 +86,9 @@ public class LeaveController {
     private final LateRequestIntakeService lateRequestIntakeService;
     private final AttendanceService attendanceService;
     private final EntityManager entityManager;
+
+    @Autowired(required = false)
+    private WorkdayResolutionCoordinator workdayResolutionCoordinator;
 
     public ResponseEntity<ApiResponse<LeaveRequestDTO>> submitLeaveRequest(
             Long userId,
@@ -237,25 +241,7 @@ public class LeaveController {
                 .orElseThrow(() -> new AppException(ErrorCode.USER_NOT_FOUND));
 
         if (overtime) {
-            validateOvertime(user.getId(), sqlStartDate, sqlEndDate, otShiftId, effectiveOtStartAt, effectiveOtEndAt);
-            List<EmployeeRequest> candidateOts = employeeRequestRepository
-                    .findByRequestTypeAndUserIdAndStatusInAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
-                            EmployeeRequestType.OVERTIME,
-                            user.getId(),
-                            List.of(ApprovalStatus.PENDING, ApprovalStatus.APPROVED),
-                            Date.valueOf(effectiveOtEndAt.toLocalDate()),
-                            Date.valueOf(effectiveOtStartAt.toLocalDate().minusDays(1)));
-            final LocalDateTime submittedStart = effectiveOtStartAt;
-            final LocalDateTime submittedEnd = effectiveOtEndAt;
-            boolean overlapsOt = candidateOts.stream().anyMatch(existing -> {
-                EmployeeRequestPayload.LeavePayload p = EmployeeRequestPayload.parseLeave(existing.getPayloadJson());
-                LocalDateTime exStart = p.otStartLocalDateTime();
-                LocalDateTime exEnd = p.otEndLocalDateTime();
-                return exStart != null && exEnd != null && exStart.isBefore(submittedEnd) && exEnd.isAfter(submittedStart);
-            });
-            if (overlapsOt) {
-                throw new AppException(ErrorCode.LEAVE_DATE_OVERLAPPING);
-            }
+            validateOvertime(user, sqlStartDate, sqlEndDate, otShiftId, effectiveOtStartAt, effectiveOtEndAt, null);
         }
         long overlappingCount = overtime
                 ? employeeRequestRepository.countOverlappingRequests(
@@ -615,8 +601,8 @@ public class LeaveController {
         return ResponseEntity.ok(ApiResponse.success(available));
     }
 
-    private void validateOvertime(Long userId, Date startDate, Date endDate, Long shiftId,
-                                  LocalDateTime startAt, LocalDateTime endAt) {
+    private void validateOvertime(User user, Date startDate, Date endDate, Long shiftId,
+                                  LocalDateTime startAt, LocalDateTime endAt, Long excludedRequestId) {
         if (shiftId == null || startAt == null || endAt == null || !endAt.isAfter(startAt)
                 || startAt.getSecond() != 0 || startAt.getNano() != 0
                 || endAt.getSecond() != 0 || endAt.getNano() != 0
@@ -642,31 +628,10 @@ public class LeaveController {
             throw new AppException(ErrorCode.VALIDATION_FAILED,
                     "Giờ làm thêm đăng ký phải nằm trong khung giờ của ca làm thêm đã chọn");
         }
-        for (var assigned : scheduleRepository.findByUserIdAndScheduleDateBetween(userId,
-                Date.valueOf(startDate.toLocalDate().minusDays(1)),
-                Date.valueOf(startDate.toLocalDate().plusDays(1)))) {
-            Shift mainShift = assigned.getShift();
-            if (mainShift == null || assigned.getScheduleDate() == null) {
-                continue;
-            }
-            if (assigned.getScheduleDate().toLocalDate().equals(startDate.toLocalDate())
-                    && shiftId.equals(mainShift.getId())) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED,
-                        "Ca làm thêm không được trùng với ca chính đã phân cho nhân viên");
-            }
-            if (mainShift.getStartTime() == null || mainShift.getEndTime() == null) {
-                continue;
-            }
-            ShiftWindow mainWindow = toShiftWindow(assigned.getScheduleDate().toLocalDate(), mainShift);
-            if (overlaps(otShiftWindow.start(), otShiftWindow.end(), mainWindow.start(), mainWindow.end())) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED,
-                        "Khung giờ của ca làm thêm bị trùng với ca chính đã phân cho nhân viên");
-            }
-            if (overlaps(startAt, endAt, mainWindow.start(), mainWindow.end())) {
-                throw new AppException(ErrorCode.VALIDATION_FAILED,
-                        "Giờ làm thêm bị trùng với ca chính đã phân cho nhân viên");
-            }
-        }
+        WorkdayResolutionCoordinator coordinator = workdayResolutionCoordinator != null
+                ? workdayResolutionCoordinator
+                : WorkdayResolutionCoordinator.standaloneConflictChecker(null, scheduleRepository, employeeRequestRepository);
+        coordinator.assertCanScheduleOvertime(user, shift, startDate.toLocalDate(), startAt, endAt, excludedRequestId);
         overtimePolicyService.requireRates(startAt, endAt);
     }
 
@@ -877,8 +842,8 @@ public class LeaveController {
 
         EmployeeRequestPayload.LeavePayload leavePayload = EmployeeRequestPayload.parseLeave(leave.getPayloadJson());
         if (newStatus == ApprovalStatus.APPROVED && isOvertime(leave)) {
-            validateOvertime(leave.getUser().getId(), leave.getStartDate(), leave.getEndDate(),
-                    leavePayload.otShiftId(), leavePayload.otStartLocalDateTime(), leavePayload.otEndLocalDateTime());
+            validateOvertime(employee, leave.getStartDate(), leave.getEndDate(),
+                    leavePayload.otShiftId(), leavePayload.otStartLocalDateTime(), leavePayload.otEndLocalDateTime(), leave.getId());
         }
         if (newStatus == ApprovalStatus.APPROVED && !isOvertime(leave)) {
             if (leavePayload.payPolicy() == null) {

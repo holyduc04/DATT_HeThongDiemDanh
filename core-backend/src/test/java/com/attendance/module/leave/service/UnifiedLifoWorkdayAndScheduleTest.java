@@ -63,7 +63,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -605,6 +607,85 @@ class UnifiedLifoWorkdayAndScheduleTest {
 
         AppException ex = assertThrows(AppException.class, () -> snapshotService.snapshot(3L, 6, fri, sat));
         assertThat(ex.getMessage()).contains("cần đơn tăng ca được duyệt");
+    }
+
+    @Test
+    @DisplayName("16. filterEffectiveSchedules (1 đầu mối LIFO): loại ca tự động bị ngoại lệ nghỉ đè, giữ ca thủ công bổ sung")
+    void filterEffectiveSchedulesDropsSuppressedAndKeepsManualOverride() {
+        LocalDate sat = LocalDate.of(2026, 12, 26);
+        CalendarException cancelSat = compOff(11L, sat, "Hủy thứ 7", LocalDateTime.of(2026, 12, 22, 23, 0));
+        UserShiftSchedule oldAuto = schedule(4385L, userNhung, officeShift, sat, "Tự động", null);
+        UserShiftSchedule manualOt = schedule(4639L, userNhung, nightOtShift, sat, "Bổ sung",
+                LocalDateTime.of(2026, 12, 26, 22, 8));
+
+        when(calendarExceptionRepository.findAllByOrderByStartDateAsc()).thenReturn(List.of(cancelSat));
+
+        List<UserShiftSchedule> filtered = coordinator.filterEffectiveSchedules(List.of(oldAuto, manualOt));
+        assertThat(filtered).hasSize(1);
+        assertThat(filtered.get(0).getId()).isEqualTo(4639L);
+    }
+
+    @Test
+    @DisplayName("17. assertCanAssignShift (1 đầu mối): chặn phân trùng chính ca đang hiệu lực trong cùng ngày")
+    void assertCanAssignShiftRejectsDuplicateActiveSameShift() {
+        LocalDate sun = LocalDate.of(2026, 12, 27);
+        UserShiftSchedule existingManual = schedule(4638L, userDung, officeShift, sun, "",
+                LocalDateTime.of(2026, 12, 26, 23, 53, 21));
+
+        when(scheduleRepository.findByUserIdAndScheduleDateBetween(1308L, Date.valueOf(sun.minusDays(1)), Date.valueOf(sun.plusDays(1))))
+                .thenReturn(List.of(existingManual));
+
+        AppException ex = assertThrows(AppException.class,
+                () -> coordinator.assertCanAssignShift(userDung, officeShift, sun, null));
+        assertThat(ex.getMessage()).contains("Nhân viên đã được phân ca Ca hành chính trong ngày 27/12/2026");
+    }
+
+    @Test
+    @DisplayName("18. assertCanScheduleOvertime (1 đầu mối): bỏ qua ca cũ bị ngoại lệ nghỉ đè theo LIFO, chặn ca hiệu lực và đơn OT trùng giờ")
+    void assertCanScheduleOvertimeRespectsLifoAndBlocksActiveOverlap() {
+        LocalDate sat = LocalDate.of(2026, 12, 26);
+        CalendarException cancelSat = compOff(11L, sat, "Hủy thứ 7", LocalDateTime.of(2026, 12, 22, 23, 0));
+        UserShiftSchedule oldAutoOffice = schedule(4390L, userDung, officeShift, sat, "Tự động", null);
+
+        when(calendarExceptionRepository.findAllByOrderByStartDateAsc()).thenReturn(List.of(cancelSat));
+        when(scheduleRepository.findByUserIdAndScheduleDateBetween(eq(1308L), any(Date.class), any(Date.class)))
+                .thenReturn(List.of(oldAutoOffice));
+        when(employeeRequestRepository.findByRequestTypeAndUserIdAndStatusInAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                eq(EmployeeRequestType.OVERTIME), eq(1308L), anyList(), any(Date.class), any(Date.class)))
+                .thenReturn(List.of());
+
+        // Ca cũ bị hủy bởi COMPENSATORY_OFF -> đăng ký OT ban ngày trên ngày nghỉ KHÔNG bị chặn oan
+        coordinator.assertCanScheduleOvertime(
+                userDung, officeShift, sat,
+                LocalDateTime.of(2026, 12, 26, 8, 0),
+                LocalDateTime.of(2026, 12, 26, 12, 0),
+                null
+        );
+
+        // Nếu có đơn OT PENDING trùng giờ (khác excludedRequestId) -> CHẶN NGAY
+        EmployeeRequest existingPending = EmployeeRequest.builder()
+                .id(500L).user(userDung).requestType(EmployeeRequestType.OVERTIME).status(ApprovalStatus.PENDING)
+                .startDate(Date.valueOf(sat)).endDate(Date.valueOf(sat))
+                .payloadJson("{\"otShiftId\":12,\"otStartAt\":\"2026-12-26 20:00:00\",\"otEndAt\":\"2026-12-27 06:00:00\"}")
+                .build();
+        when(employeeRequestRepository.findByRequestTypeAndUserIdAndStatusInAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                eq(EmployeeRequestType.OVERTIME), eq(1308L), anyList(), any(Date.class), any(Date.class)))
+                .thenReturn(List.of(existingPending));
+
+        assertThrows(AppException.class, () -> coordinator.assertCanScheduleOvertime(
+                userDung, nightOtShift, sat,
+                LocalDateTime.of(2026, 12, 26, 21, 0),
+                LocalDateTime.of(2026, 12, 27, 2, 0),
+                null
+        ));
+
+        // Khi tái thẩm định lúc duyệt chính đơn #500 (excludedRequestId = 500L) -> KHÔNG tự đụng chính mình
+        coordinator.assertCanScheduleOvertime(
+                userDung, nightOtShift, sat,
+                LocalDateTime.of(2026, 12, 26, 20, 0),
+                LocalDateTime.of(2026, 12, 27, 6, 0),
+                500L
+        );
     }
 
     private Shift eqShift(Shift target) {

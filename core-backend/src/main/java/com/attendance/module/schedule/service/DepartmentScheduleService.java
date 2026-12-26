@@ -16,16 +16,13 @@ import com.attendance.module.schedule.repository.UserShiftScheduleRepository;
 
 import com.attendance.security.ResourceContext;
 
-import com.attendance.enums.ApprovalStatus;
-import com.attendance.enums.EmployeeRequestType;
 import com.attendance.enums.EmploymentStatus;
 import com.attendance.enums.ErrorCode;
 import com.attendance.enums.UserRole;
 import com.attendance.exception.AppException;
-import com.attendance.module.leave.model.EmployeeRequest;
-import com.attendance.module.leave.model.EmployeeRequestPayload;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.leave.service.EffectiveDayRuleService;
+import com.attendance.module.leave.service.workday.WorkdayResolutionCoordinator;
 import com.attendance.module.system.service.WorkflowNotificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,7 +31,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Date;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
@@ -57,10 +53,10 @@ public class DepartmentScheduleService {
     private EmployeeRequestRepository employeeRequestRepository;
 
     @Autowired(required = false)
-    private WorkflowNotificationService workflowNotificationService;
+    private WorkdayResolutionCoordinator workdayResolutionCoordinator;
 
-    private static final DateTimeFormatter HM_FMT = DateTimeFormatter.ofPattern("HH:mm");
-    private static final DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");
+    @Autowired(required = false)
+    private WorkflowNotificationService workflowNotificationService;
 
     public record CapacityView(Long departmentId, Long shiftId, int maxSlots) {}
     public record AssignableDepartment(Long id, String name) {}
@@ -292,72 +288,14 @@ public class DepartmentScheduleService {
     }
 
     private void assertNoShiftOverlap(User user, Shift newShift, Date date, Long excludedShiftIdOnSameDate) {
-        if (user == null || user.getId() == null || newShift == null || date == null
-                || newShift.getStartTime() == null || newShift.getEndTime() == null) {
+        if (date == null) {
             return;
         }
-        LocalDate workDate = date.toLocalDate();
-        LocalDateTime newStart = workDate.atTime(newShift.getStartTime());
-        boolean newOvernight = !newShift.getEndTime().isAfter(newShift.getStartTime());
-        LocalDateTime newEnd = (newOvernight ? workDate.plusDays(1) : workDate).atTime(newShift.getEndTime());
-
-        List<UserShiftSchedule> nearby = scheduleRepository.findByUserIdAndScheduleDateBetween(
-                user.getId(), Date.valueOf(workDate.minusDays(1)), Date.valueOf(workDate.plusDays(1)));
-        if (nearby != null) {
-            for (UserShiftSchedule existing : nearby) {
-                if (existing == null || existing.getShift() == null || existing.getScheduleDate() == null) continue;
-                LocalDate exDate = existing.getScheduleDate().toLocalDate();
-                Shift exShift = existing.getShift();
-                if (exShift.getStartTime() == null || exShift.getEndTime() == null) continue;
-                if (exDate.equals(workDate)) {
-                    if (Objects.equals(exShift.getId(), newShift.getId())) continue;
-                    if (excludedShiftIdOnSameDate != null && Objects.equals(exShift.getId(), excludedShiftIdOnSameDate)) continue;
-                }
-                // Theo luật LIFO: bỏ qua ca cũ đã bị ngoại lệ nghỉ đè (không còn hiệu lực)
-                if (effectiveDayRuleService != null) {
-                    EffectiveDayRuleService.EffectiveDayRule exRule =
-                            effectiveDayRuleService.resolveForSchedule(user, exDate, existing);
-                    if (exRule != null && !exRule.isWorkingDay() && !exRule.countsInNominalWorkdays()) {
-                        continue;
-                    }
-                }
-                LocalDateTime exStart = exDate.atTime(exShift.getStartTime());
-                boolean exOvernight = !exShift.getEndTime().isAfter(exShift.getStartTime());
-                LocalDateTime exEnd = (exOvernight ? exDate.plusDays(1) : exDate).atTime(exShift.getEndTime());
-                if (newStart.isBefore(exEnd) && exStart.isBefore(newEnd)) {
-                    throw new AppException(ErrorCode.VALIDATION_FAILED,
-                            "Khung giờ ca " + (newShift.getShiftName() != null ? newShift.getShiftName() : "#" + newShift.getId())
-                                    + " (" + newStart.format(HM_FMT) + " - " + newEnd.format(HM_FMT) + ")"
-                                    + " bị trùng với ca " + (exShift.getShiftName() != null ? exShift.getShiftName() : "#" + exShift.getId())
-                                    + " ngày " + exDate + " (" + exStart.format(HM_FMT) + " - " + exEnd.format(HM_FMT) + ")");
-                }
-            }
-        }
-
-        if (employeeRequestRepository != null) {
-            List<EmployeeRequest> approvedOts = employeeRequestRepository
-                    .findByRequestTypeAndUserIdAndStatusInAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
-                            EmployeeRequestType.OVERTIME,
-                            user.getId(),
-                            List.of(ApprovalStatus.APPROVED),
-                            Date.valueOf(workDate.plusDays(1)),
-                            Date.valueOf(workDate.minusDays(1)));
-            if (approvedOts != null) {
-                for (EmployeeRequest ot : approvedOts) {
-                    if (ot == null) continue;
-                    EmployeeRequestPayload.LeavePayload payload = EmployeeRequestPayload.parseLeave(ot.getPayloadJson());
-                    LocalDateTime otStart = payload.otStartLocalDateTime();
-                    LocalDateTime otEnd = payload.otEndLocalDateTime();
-                    if (otStart == null || otEnd == null || !otEnd.isAfter(otStart)) continue;
-                    if (newStart.isBefore(otEnd) && otStart.isBefore(newEnd)) {
-                        throw new AppException(ErrorCode.VALIDATION_FAILED,
-                                "Khung giờ ca " + (newShift.getShiftName() != null ? newShift.getShiftName() : "#" + newShift.getId())
-                                        + " bị trùng với đơn tăng ca (OT) đã duyệt ("
-                                        + otStart.format(DT_FMT) + " - " + otEnd.format(DT_FMT) + ")");
-                    }
-                }
-            }
-        }
+        WorkdayResolutionCoordinator coordinator = workdayResolutionCoordinator != null
+                ? workdayResolutionCoordinator
+                : WorkdayResolutionCoordinator.standaloneConflictChecker(
+                        effectiveDayRuleService, scheduleRepository, employeeRequestRepository);
+        coordinator.assertCanAssignShift(user, newShift, date.toLocalDate(), excludedShiftIdOnSameDate);
     }
 
     private void assertWithinEmploymentPeriod(Long userId, Date date) {
