@@ -1,6 +1,7 @@
 import axiosClient from './axiosClient';
 
 export const reportApi = {
+  getDashboardOverview: (params) => axiosClient.get('/reports/dashboard/overview', { params }),
   getDailyRecords: (params) => axiosClient.get('/reports/daily-records', { params }),
   getMonthlyStats: () => axiosClient.get('/reports/monthly-stats'),
   getMyStats: () => axiosClient.get('/reports/my-stats'),

@@ -1,5 +1,6 @@
 package com.attendance.module.chatbot.engine.context;
 
+import com.attendance.module.chatbot.engine.kg.SubgraphAnchor;
 import com.attendance.module.chatbot.engine.subject.EntityRef;
 import com.attendance.module.chatbot.engine.subject.EntityType;
 import com.fasterxml.jackson.annotation.JsonCreator;
@@ -58,7 +59,8 @@ public class ConversationEntityMemory {
             @JsonProperty("resolvedEntities") java.util.Map<EntityType, List<EntityRef>> resolvedEntities,
             @JsonProperty("contextGraph") ConversationContextGraph contextGraph,
             @JsonProperty("completedReadTools") java.util.Set<String> completedReadTools,
-            @JsonProperty("precheckTargetDate") String precheckTargetDate
+            @JsonProperty("precheckTargetDate") String precheckTargetDate,
+            @JsonProperty("lastQueryAnchor") SubgraphAnchor lastQueryAnchor
     ) {
         public TurnSnapshot(
                 List<EntityRef> resolvedUsers,
@@ -67,7 +69,7 @@ public class ConversationEntityMemory {
                 List<String> projections,
                 Instant updatedAt) {
             this(resolvedUsers, resolvedDepartment, resolvedBranch, projections, updatedAt,
-                    Collections.emptyMap(), null, Collections.emptySet(), null);
+                    Collections.emptyMap(), null, Collections.emptySet(), null, null);
         }
 
         public TurnSnapshot(
@@ -78,7 +80,7 @@ public class ConversationEntityMemory {
                 Instant updatedAt,
                 java.util.Map<EntityType, List<EntityRef>> resolvedEntities) {
             this(resolvedUsers, resolvedDepartment, resolvedBranch, projections, updatedAt,
-                    resolvedEntities, null, Collections.emptySet(), null);
+                    resolvedEntities, null, Collections.emptySet(), null, null);
         }
 
         public TurnSnapshot(
@@ -90,7 +92,21 @@ public class ConversationEntityMemory {
                 java.util.Map<EntityType, List<EntityRef>> resolvedEntities,
                 ConversationContextGraph contextGraph) {
             this(resolvedUsers, resolvedDepartment, resolvedBranch, projections, updatedAt,
-                    resolvedEntities, contextGraph, Collections.emptySet(), null);
+                    resolvedEntities, contextGraph, Collections.emptySet(), null, null);
+        }
+
+        public TurnSnapshot(
+                List<EntityRef> resolvedUsers,
+                EntityRef resolvedDepartment,
+                EntityRef resolvedBranch,
+                List<String> projections,
+                Instant updatedAt,
+                java.util.Map<EntityType, List<EntityRef>> resolvedEntities,
+                ConversationContextGraph contextGraph,
+                java.util.Set<String> completedReadTools,
+                String precheckTargetDate) {
+            this(resolvedUsers, resolvedDepartment, resolvedBranch, projections, updatedAt,
+                    resolvedEntities, contextGraph, completedReadTools, precheckTargetDate, null);
         }
 
         @JsonCreator
@@ -183,8 +199,34 @@ public class ConversationEntityMemory {
                 ? existing.contextGraph()
                 : new ConversationContextGraph();
         java.util.Set<String> tools = completedReadTools != null ? java.util.Set.copyOf(completedReadTools) : Collections.emptySet();
+        SubgraphAnchor prevAnchor = existing != null ? existing.lastQueryAnchor() : null;
         memoryStore.put(key(requesterUserId), new TurnSnapshot(
-                users, dept, branch, projections, now, entities, graph, tools, targetDate));
+                users, dept, branch, projections, now, entities, graph, tools, targetDate, prevAnchor));
+    }
+
+    /** Lưu mốc phạm vi & thời gian của truy vấn Knowledge Graph gần nhất trong phiên hội thoại. */
+    public void recordQueryAnchor(Long requesterUserId, SubgraphAnchor anchor) {
+        if (requesterUserId == null || anchor == null) {
+            return;
+        }
+        Instant now = clock.instant();
+        TurnSnapshot existing = getSnapshot(requesterUserId).orElse(null);
+        List<EntityRef> users = existing != null ? existing.resolvedUsers() : Collections.emptyList();
+        EntityRef dept = existing != null ? existing.resolvedDepartment() : null;
+        EntityRef branch = existing != null ? existing.resolvedBranch() : null;
+        List<String> projections = existing != null ? existing.projections() : Collections.emptyList();
+        java.util.Map<EntityType, List<EntityRef>> entities = existing != null ? existing.resolvedEntities() : Collections.emptyMap();
+        ConversationContextGraph graph = (existing != null && existing.contextGraph() != null)
+                ? existing.contextGraph()
+                : new ConversationContextGraph();
+        java.util.Set<String> prevTools = existing != null ? existing.completedReadTools() : Collections.emptySet();
+        String prevDate = existing != null ? existing.precheckTargetDate() : null;
+        memoryStore.put(key(requesterUserId), new TurnSnapshot(
+                users, dept, branch, projections, now, entities, graph, prevTools, prevDate, anchor));
+    }
+
+    public Optional<SubgraphAnchor> getLastQueryAnchor(Long requesterUserId) {
+        return getSnapshot(requesterUserId).map(TurnSnapshot::lastQueryAnchor);
     }
 
     /**

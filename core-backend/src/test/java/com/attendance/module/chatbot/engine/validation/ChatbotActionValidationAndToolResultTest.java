@@ -447,12 +447,12 @@ class ChatbotActionValidationAndToolResultTest {
         assertNull(missingTarget.singleUser());
 
         // 2. Nhân viên thường hỏi scope=COMPANY -> PERMISSION_DENIED
-        when(scopeSvc.authorize(eq("attendance:read"), any())).thenReturn(false);
+        when(scopeSvc.authorize(anyString(), any())).thenReturn(false);
         var deniedCompany = realSupport.resolveTarget(Map.of("scope", "COMPANY"), activeEmployee, "attendance:read");
         assertEquals("PERMISSION_DENIED", deniedCompany.status());
 
         // 3. Có quyền scope=COMPANY -> OK và trả danh sách nhân sự ACTIVE
-        when(scopeSvc.authorize(eq("attendance:read"), any())).thenReturn(true);
+        when(scopeSvc.authorize(anyString(), any())).thenAnswer(inv -> "attendance:read".equals(inv.getArgument(0)));
         when(userRepository.findAll()).thenReturn(List.of(activeEmployee));
         var allowedCompany = realSupport.resolveTarget(Map.of("scope", "COMPANY"), activeEmployee, "attendance:read");
         assertTrue(allowedCompany.isOk());

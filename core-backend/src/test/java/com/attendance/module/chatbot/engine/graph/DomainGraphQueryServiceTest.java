@@ -785,4 +785,68 @@ class DomainGraphQueryServiceTest {
         assertFalse(permNode.toString().contains("LEAVE"));
         verify(permissionGrantRepository, never()).findActiveGrantsForSubject(eq(19L), any());
     }
+
+    @Test
+    @DisplayName("Miền OVERVIEW trong query_domain_graph: quản lý nhận đúng số liệu DashboardOverviewService, nhân viên thường bị chặn Zero-Oracle PERMISSION_DENIED")
+    void shouldRouteOverviewDomainAndEnforcePermissionBoundary() throws Exception {
+        com.attendance.module.system.service.DashboardOverviewService mockOverview =
+                mock(com.attendance.module.system.service.DashboardOverviewService.class);
+        ReflectionTestUtils.setField(domainGraphQueryService, "dashboardOverviewService", mockOverview);
+
+        when(mockOverview.canAccessOverview(hrManager)).thenReturn(true);
+        when(mockOverview.canAccessOverview(staff)).thenReturn(false);
+        when(mockOverview.getOverview(eq(hrManager), eq(LocalDate.of(2026, 12, 25)), isNull()))
+                .thenReturn(com.attendance.module.system.dto.DashboardOverviewDTO.builder()
+                        .date("2026-12-25")
+                        .scopeLabel("Toàn công ty")
+                        .totalPendingActions(3)
+                        .kpis(com.attendance.module.system.dto.DashboardOverviewDTO.KpiSummary.builder()
+                                .totalEmployees(12).checkedInCount(10).lateCount(2).attendanceRate(83.3).build())
+                        .build());
+
+        ToolExecutionContext mgrCtx = new ToolExecutionContext(hrManager, LocalDate.of(2026, 12, 25), Set.of(1L), null);
+        String mgrJson = domainGraphQueryTool.execute(mgrCtx, Map.of("focus", List.of("OVERVIEW")));
+        var mgrRoot = objectMapper.readTree(mgrJson);
+        assertEquals("OK", mgrRoot.get("status").asText());
+        assertEquals(12, mgrRoot.get("results").get("OVERVIEW").get("kpis").get("totalEmployees").asInt());
+        assertEquals(3, mgrRoot.get("results").get("OVERVIEW").get("totalPendingActions").asInt());
+
+        ToolExecutionContext staffCtx = new ToolExecutionContext(staff, LocalDate.of(2026, 12, 25), Set.of(1L), null);
+        String staffJson = domainGraphQueryTool.execute(staffCtx, Map.of("focus", List.of("OVERVIEW")));
+        var staffRoot = objectMapper.readTree(staffJson);
+        assertEquals("PERMISSION_DENIED", staffRoot.get("status").asText());
+        assertTrue(staffCtx.isHardPermissionDeniedOnly());
+        verify(mockOverview, never()).getOverview(eq(staff), any(), any());
+    }
+
+    @Test
+    @DisplayName("ChatbotQuerySupport.resolveTarget: mở rộng quyền attendance:read -> attendance:read_all cho scope=COMPANY và tự phân giải departmentName -> departmentId")
+    void shouldResolveCompanyAttendanceViaReadAllAndDepartmentByName() {
+        com.attendance.module.auth.service.DataScopeService mockScope =
+                mock(com.attendance.module.auth.service.DataScopeService.class);
+        ReflectionTestUtils.setField(support, "dataScopeService", mockScope);
+
+        // User có attendance:read_all (SCOPE_TENANT), không có mã literal "attendance:read"
+        when(mockScope.authorize(anyString(), any())).thenAnswer(inv -> "attendance:read_all".equals(inv.getArgument(0)));
+        when(mockScope.canAccessDepartment(eq(hrDept.getId()), anyString()))
+                .thenAnswer(inv -> "attendance:read_all".equals(inv.getArgument(1)));
+
+        // 1. scope=COMPANY -> OK nhờ attendance:read_all
+        var companyRes = support.resolveTarget(Map.of("scope", "COMPANY"), hrManager, "attendance:read");
+        assertTrue(companyRes.isOk(), "Người có attendance:read_all toàn công ty phải xem được scope=COMPANY");
+        assertEquals("COMPANY", companyRes.unitScope());
+
+        // 2. scope=DEPARTMENT kèm departmentName (và kể cả self=true) -> tự phân giải departmentId -> OK
+        var deptRes = support.resolveTarget(
+                Map.of("scope", "DEPARTMENT", "departmentName", "Phòng Nhân sự", "self", true),
+                hrManager,
+                "attendance:read");
+        assertTrue(deptRes.isOk(), "Phải phân giải được departmentName thành departmentId khi gọi scope=DEPARTMENT");
+        assertEquals(hrDept.getId(), deptRes.departmentId());
+
+        // 3. Nhân viên không có quyền nào trong nhóm attendance:read* -> vẫn bị chặn PERMISSION_DENIED
+        when(mockScope.authorize(anyString(), any())).thenReturn(false);
+        var deniedRes = support.resolveTarget(Map.of("scope", "COMPANY"), staff, "attendance:read");
+        assertTrue(deniedRes.isPermissionDenied());
+    }
 }

@@ -1,8 +1,12 @@
 package com.attendance.module.chatbot.engine.graph;
 
 import com.attendance.module.auth.model.User;
+import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
 import com.attendance.module.chatbot.engine.graph.OrgGraphSnapshot.GraphNode;
+import com.attendance.module.chatbot.engine.kg.SubgraphAnchor;
 import com.attendance.module.chatbot.engine.tool.*;
+import com.attendance.module.system.dto.DashboardOverviewDTO;
+import com.attendance.module.system.service.DashboardOverviewService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -30,7 +34,7 @@ import java.util.*;
 public class DomainGraphQueryService {
 
     public static final Set<String> SUPPORTED_DOMAINS = Set.of(
-            "ORG", "PERMISSION", "POLICY", "SCHEDULE", "ATTENDANCE", "LEAVE", "PAYROLL"
+            "ORG", "PERMISSION", "POLICY", "SCHEDULE", "ATTENDANCE", "LEAVE", "PAYROLL", "OVERVIEW"
     );
 
     private final OrganizationGraphService organizationGraphService;
@@ -64,6 +68,12 @@ public class DomainGraphQueryService {
     @Autowired(required = false)
     private PayrollQueryTool payrollQueryTool;
 
+    @Autowired(required = false)
+    private DashboardOverviewService dashboardOverviewService;
+
+    @Autowired(required = false)
+    private ConversationEntityMemory conversationEntityMemory;
+
     @Transactional(readOnly = true)
     public Map<String, Object> query(ToolExecutionContext context, Map<String, Object> rawArgs) {
         Map<String, Object> args = rawArgs != null ? rawArgs : Map.of();
@@ -78,7 +88,7 @@ public class DomainGraphQueryService {
         if (focus.isEmpty()) {
             return Map.of(
                     "status", "EMPTY",
-                    "message", "Cần chỉ rõ ít nhất một miền trong 'focus' (ORG, PERMISSION, POLICY, SCHEDULE, ATTENDANCE, LEAVE, PAYROLL)."
+                    "message", "Cần chỉ rõ ít nhất một miền trong 'focus' (ORG, PERMISSION, POLICY, SCHEDULE, ATTENDANCE, LEAVE, PAYROLL, OVERVIEW)."
             );
         }
 
@@ -113,6 +123,37 @@ public class DomainGraphQueryService {
             year = startDate.getYear();
         }
 
+        // Kế thừa SubgraphAnchor tập thể gần nhất trong cùng phiên hội thoại cho câu hỏi nối tiếp
+        // (vd: sau khi hỏi "toàn công ty có ai đi muộn", user hỏi tiếp "thông tin những người vắng mặt như nào")
+        boolean noExplicitTarget = !self
+                && scope == null
+                && name == null
+                && nodeId == null
+                && departmentName == null
+                && branchName == null;
+        boolean needsOperationalTarget = focus.stream().anyMatch(d ->
+                "ATTENDANCE".equals(d) || "LEAVE".equals(d) || "SCHEDULE".equals(d) || "PAYROLL".equals(d));
+        if (noExplicitTarget && needsOperationalTarget
+                && conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
+            Optional<SubgraphAnchor> lastAnchorOpt = conversationEntityMemory.getLastQueryAnchor(currentUser.getId());
+            if (lastAnchorOpt.isPresent() && lastAnchorOpt.get().isCollective()) {
+                SubgraphAnchor last = lastAnchorOpt.get();
+                scope = last.scope();
+                departmentName = last.departmentName();
+                branchName = last.branchName();
+                if (startDate == null && last.startDate() != null) {
+                    startDate = last.parsedStartDate(null);
+                    endDate = last.parsedEndDate(startDate);
+                    if (month == null && startDate != null) {
+                        month = startDate.getMonthValue();
+                        year = startDate.getYear();
+                    }
+                }
+                log.info("[KG_SESSION] Kế thừa SubgraphAnchor phiên trước: scope={}, dept={}, branch={}, range={}..{}",
+                        scope, departmentName, branchName, startDate, endDate);
+            }
+        }
+
         // Neo thực thể (Anchor) trên Base Graph để chia sẻ cho cả focus lẫn DAG liên kết
         Long anchorUserId = resolveAnchorUserId(currentUser, self, scope, name, nodeId, nodeType);
         Long anchorDeptId = resolveAnchorDepartmentId(currentUser, self, departmentName, name, nodeId, nodeType);
@@ -134,6 +175,7 @@ public class DomainGraphQueryService {
                 case "ATTENDANCE" -> executeAttendance(context, self, scope, name, departmentName, branchName, startDate, endDate, detail);
                 case "LEAVE" -> executeLeave(context, self, scope, name, departmentName, branchName, startDate, endDate, year, detail);
                 case "PAYROLL" -> executePayroll(context, self, scope, name, departmentName, branchName, month, year);
+                case "OVERVIEW" -> executeOverview(context, startDate != null ? startDate : today, departmentName);
                 default -> null;
             };
             if (domainResult != null) {
@@ -144,9 +186,21 @@ public class DomainGraphQueryService {
             }
         }
 
-        // Bước 3: Kéo ngữ cảnh liên kết xuyên miền qua Overlay DAG (DomainContextCoordinator)
+        // Bước 3: Kéo ngữ cảnh liên kết xuyên miền qua Overlay DAG (có Conditional DAG Pruning cắt rác token)
         Map<String, Object> linkedContext = new LinkedHashMap<>();
-        if (domainContextCoordinator != null && !anyPermissionDenied) {
+        boolean isCollectiveQuery = "COMPANY".equalsIgnoreCase(scope)
+                || "DEPARTMENT".equalsIgnoreCase(scope)
+                || "BRANCH".equalsIgnoreCase(scope)
+                || focus.contains("OVERVIEW");
+        boolean asksPermissionOrPolicy = focus.contains("PERMISSION")
+                || focus.contains("POLICY")
+                || permissionModule != null
+                || queryText != null
+                || onlySuperseded;
+        boolean skipHeavyLinkedContext = isCollectiveQuery && !asksPermissionOrPolicy
+                && focus.stream().allMatch(d -> "ATTENDANCE".equals(d) || "OVERVIEW".equals(d) || "PAYROLL".equals(d));
+
+        if (domainContextCoordinator != null && !anyPermissionDenied && !skipHeavyLinkedContext) {
             Map<String, Object> boardAttrs = new LinkedHashMap<>();
             if (anchorUserId != null) boardAttrs.put(DomainContextRequest.KEY_USER_ID, anchorUserId);
             if (anchorDeptId != null) boardAttrs.put(DomainContextRequest.KEY_DEPARTMENT_ID, anchorDeptId);
@@ -165,11 +219,19 @@ public class DomainGraphQueryService {
                         context, domain, boardAttrs);
                 for (Map.Entry<String, Object> e : preconditions.entrySet()) {
                     // Không lặp lại những miền đã có kết quả chi tiết trong results
-                    if (!results.containsKey(e.getKey()) && !linkedContext.containsKey(e.getKey())) {
-                        linkedContext.put(e.getKey(), e.getValue());
+                    if (results.containsKey(e.getKey()) || linkedContext.containsKey(e.getKey())) continue;
+                    // Khi hỏi PAYROLL cá nhân mà không hỏi chính sách -> không xả rác POLICY nặng
+                    if ("PAYROLL".equals(domain) && !asksPermissionOrPolicy && "POLICY".equals(e.getKey())) {
+                        continue;
                     }
+                    linkedContext.put(e.getKey(), e.getValue());
                 }
             }
+        }
+
+        // Lưu mốc SubgraphAnchor tập thể vào phiên hội thoại khi truy vấn thành công
+        if (!anyPermissionDenied && conversationEntityMemory != null && currentUser != null && currentUser.getId() != null) {
+            recordCollectiveAnchorIfApplicable(currentUser.getId(), focus, scope, anchorDeptId, departmentName, branchName, startDate, endDate, today, results);
         }
 
         Map<String, Object> response = new LinkedHashMap<>();
@@ -363,6 +425,29 @@ public class DomainGraphQueryService {
         return parseJsonOrWrap(payrollQueryTool.execute(ctx, a));
     }
 
+    private Object executeOverview(ToolExecutionContext ctx, LocalDate targetDate, String departmentName) {
+        if (dashboardOverviewService == null) {
+            return Map.of("status", "UNAVAILABLE");
+        }
+        User currentUser = ctx != null ? ctx.getCurrentUser() : null;
+        if (!dashboardOverviewService.canAccessOverview(currentUser)) {
+            String msg = "Bạn chưa được cấp quyền xem báo cáo tổng quan điều hành (chức năng này dành cho cấp quản lý, nhân sự hoặc Ban Giám đốc).";
+            if (ctx != null) {
+                ctx.markPermissionDenied(msg);
+            }
+            return Map.of("status", "PERMISSION_DENIED", "message", msg);
+        }
+        DashboardOverviewDTO dto = dashboardOverviewService.getOverview(currentUser, targetDate, departmentName);
+        Map<String, Object> out = objectMapper.convertValue(dto, new TypeReference<>() {});
+        out.put("status", "OK");
+        if (ctx != null) {
+            try {
+                ctx.addDatabaseFact(objectMapper.writeValueAsString(out));
+            } catch (Exception ignored) { }
+        }
+        return out;
+    }
+
     private Map<String, Object> buildTargetArgs(boolean self, String scope, String name, String departmentName, String branchName) {
         Map<String, Object> a = new LinkedHashMap<>();
         if (self) a.put("self", true);
@@ -387,6 +472,44 @@ public class DomainGraphQueryService {
             } catch (Exception ignored) { }
         }
         return Map.of("text", raw);
+    }
+
+    private void recordCollectiveAnchorIfApplicable(
+            Long requesterId,
+            List<String> focus,
+            String scope,
+            Long deptId,
+            String deptName,
+            String branchName,
+            LocalDate startDate,
+            LocalDate endDate,
+            LocalDate today,
+            Map<String, Object> results) {
+        String effectiveScope = scope;
+        if (effectiveScope == null && focus.contains("OVERVIEW")) {
+            effectiveScope = (deptName != null && !deptName.isBlank()) ? "DEPARTMENT" : "COMPANY";
+        }
+        if (effectiveScope == null) return;
+        String normScope = effectiveScope.trim().toUpperCase(Locale.ROOT);
+        if (!"COMPANY".equals(normScope) && !"DEPARTMENT".equals(normScope) && !"BRANCH".equals(normScope)) {
+            return;
+        }
+        // Chỉ lưu khi ít nhất 1 kết quả miền thực sự trả status=OK
+        boolean hasOk = results.values().stream().anyMatch(v ->
+                v instanceof Map<?, ?> m && "OK".equalsIgnoreCase(String.valueOf(m.get("status"))));
+        if (!hasOk) return;
+        LocalDate effStart = startDate != null ? startDate : today;
+        LocalDate effEnd = endDate != null ? endDate : effStart;
+        conversationEntityMemory.recordQueryAnchor(requesterId, new SubgraphAnchor(
+                normScope,
+                null,
+                deptId,
+                deptName,
+                null,
+                branchName,
+                effStart.toString(),
+                effEnd.toString()
+        ));
     }
 
     private boolean isPermissionDenied(Object domainResult) {

@@ -1,6 +1,7 @@
 package com.attendance.module.payroll.model;
 
 import com.attendance.enums.ContractSalaryVersionStatus;
+import com.attendance.module.chatbot.engine.kg.GraphFacetEntity;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -10,6 +11,14 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
+@GraphFacetEntity(
+        domain = "PAYROLL",
+        facetKey = "contractSalaryRecord",
+        requiredPermission = "payroll:read",
+        effectiveFromColumn = "effective_date",
+        orderByColumn = "effective_date",
+        latestOnly = true
+)
 @Table(name = "contract_salary_versions", uniqueConstraints = {
         @UniqueConstraint(name = "uq_salary_ver_tenant_user_ver", columnNames = {"user_id", "version_number"})
 }, indexes = {

@@ -1,4 +1,16 @@
 
+2026-12-25 ; Feat - Nâng cấp toàn diện Dashboard điều hành 4 tầng (`AdminDashboard.jsx`) dùng chung API `GET /api/v1/reports/dashboard/overview`
+
+#### Mô tả:
+- `frontend/src/api/reportApi.js`: bổ sung `getDashboardOverview(params)`.
+- `frontend/src/pages/admin/AdminDashboard.jsx`: nâng cấp từ màn hình 4 số đơn lẻ sang Dashboard vận hành 4 tầng chuẩn MDO-RBAC:
+  - **Tầng 1:** 5 thẻ KPI có ngữ cảnh (Nhân sự hoạt động/có ca hôm nay, Có mặt + %, Đi muộn/Về sớm + tỷ lệ đúng giờ, Nghỉ phép duyệt tách riêng Chưa check-in, Tổng việc cần bạn xử lý).
+  - **Tầng 2:** Biểu đồ cột chồng **Xu hướng chuyên cần 7 ngày gần nhất** + biểu đồ Doughnut có hiển thị % ở tâm kèm số liệu từng trạng thái.
+  - **Tầng 3:** **Trung tâm hành động ("Cần bạn xử lý ngay")** điều hướng 1-click theo quyền + Cảnh báo bất thường trong ngày + Card tiến độ **Kỳ công & Kỳ lương tháng** + Bảng tình hình chuyên cần & xác nhận công kỳ theo từng phòng ban.
+  - **Tầng 4:** Bảng chi tiết chấm công trong ngày kèm tab lọc nhanh (`Tất cả`, `Đi muộn`, `Chưa tan ca`, `Từ xa`), tìm kiếm nhân viên, xem ảnh đối soát Face Snapshot và chốt ca thủ công.
+
+---
+
 2026-12-25 ; Fix - Lọc chặt ứng viên bổ nhiệm Trưởng phòng theo đúng phòng ban & bổ sung thao tác Miễn nhiệm (`ManageDepartments.jsx`)
 
 #### Mô tả:

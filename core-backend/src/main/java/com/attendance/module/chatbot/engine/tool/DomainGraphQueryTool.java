@@ -36,7 +36,7 @@ public class DomainGraphQueryTool implements ChatbotTool {
                 "type", "array",
                 "items", Map.of(
                         "type", "string",
-                        "enum", List.of("ORG", "PERMISSION", "POLICY", "SCHEDULE", "ATTENDANCE", "LEAVE", "PAYROLL")
+                        "enum", List.of("ORG", "PERMISSION", "POLICY", "SCHEDULE", "ATTENDANCE", "LEAVE", "PAYROLL", "OVERVIEW")
                 ),
                 "description", "BẮT BUỘC. Chọn 1 hoặc nhiều miền trọng tâm cần tra cứu trên đồ thị liên kết: "
                         + "ORG (cơ cấu chi nhánh/phòng ban/nhân sự/chức danh), "
@@ -45,8 +45,9 @@ public class DomainGraphQueryTool implements ChatbotTool {
                         + "SCHEDULE (ca làm việc, ngày lễ, làm bù/hoán đổi), "
                         + "ATTENDANCE (chấm công, thống kê công), "
                         + "LEAVE (quỹ phép năm, đơn nghỉ/OT/đổi ca/giải trình), "
-                        + "PAYROLL (lương cơ bản hợp đồng, phiếu lương, kỳ lương). "
-                        + "Ví dụ: hỏi quyền thêm ca OT -> ['ORG','PERMISSION','SCHEDULE']; hỏi tạo đơn nghỉ -> ['SCHEDULE','LEAVE']."
+                        + "PAYROLL (lương cơ bản hợp đồng, phiếu lương, kỳ lương), "
+                        + "OVERVIEW (tổng quan điều hành, KPI điểm danh hôm nay, xu hướng chuyên cần 7 ngày, tiến độ xác nhận bảng công phòng ban, trạng thái kỳ lương và danh sách đầu việc đang chờ duyệt — dành cho quản lý/HR/Giám đốc). "
+                        + "Ví dụ: hỏi quyền thêm ca OT -> ['ORG','PERMISSION','SCHEDULE']; hỏi tạo đơn nghỉ -> ['SCHEDULE','LEAVE']; hỏi tổng quan hôm nay / việc chờ duyệt -> ['OVERVIEW']."
         ));
         props.put("self", Map.of(
                 "type", "boolean",

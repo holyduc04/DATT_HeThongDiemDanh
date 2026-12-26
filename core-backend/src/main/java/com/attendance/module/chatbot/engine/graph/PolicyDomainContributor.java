@@ -38,7 +38,7 @@ public class PolicyDomainContributor implements DomainContextContributor {
 
     @Override
     public Set<String> enrichesDomains() {
-        return Set.of("SCHEDULE", "LEAVE", "PAYROLL");
+        return Set.of("SCHEDULE", "LEAVE", "PAYROLL", "OVERVIEW");
     }
 
     @Override
@@ -83,6 +83,28 @@ public class PolicyDomainContributor implements DomainContextContributor {
                 Object count = parsed.get("matchedCount");
                 if (count instanceof Number n && n.intValue() == 0 && parsed.get("supersededPolicies") == null) {
                     return Optional.empty();
+                }
+                // Rút gọn nội dung văn bản trong linkedContext để tránh nhồi hàng nghìn token full-text vào LLM
+                Object policiesObj = parsed.get("policies");
+                if (policiesObj instanceof List<?> list && !list.isEmpty()) {
+                    List<Map<String, Object>> compact = new ArrayList<>();
+                    for (Object item : list) {
+                        if (!(item instanceof Map<?, ?> m)) continue;
+                        Map<String, Object> row = new LinkedHashMap<>();
+                        if (m.get("policyId") != null) row.put("policyId", m.get("policyId"));
+                        if (m.get("title") != null) row.put("title", m.get("title"));
+                        if (m.get("documentType") != null) row.put("documentType", m.get("documentType"));
+                        if (m.get("category") != null) row.put("category", m.get("category"));
+                        if (m.get("effectiveFrom") != null) row.put("effectiveFrom", m.get("effectiveFrom"));
+                        if (m.get("currentlyEffective") != null) row.put("currentlyEffective", m.get("currentlyEffective"));
+                        Object contentObj = m.get("content");
+                        if (contentObj != null) {
+                            String c = String.valueOf(contentObj).trim();
+                            row.put("excerpt", c.length() > 260 ? c.substring(0, 260) + "..." : c);
+                        }
+                        compact.add(row);
+                    }
+                    parsed.put("policies", compact);
                 }
                 return Optional.of(parsed);
             }

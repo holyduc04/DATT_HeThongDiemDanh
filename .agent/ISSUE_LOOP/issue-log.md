@@ -1,5 +1,72 @@
 # Issue Log
 
+## IL-133 — Chatbot từ chối quyền xem chấm công toàn công ty/phòng ban dù user có `attendance:read_all` (`SCOPE_TENANT`) và không phân giải `departmentName`
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / chatbot
+- Tags: `chatbot`, `rbac`, `attendance:read_all`, `resolveTarget`, `departmentName`
+- First seen: 2026-12-25
+- Last seen: 2026-12-25
+- Recurrence: 0
+
+### Symptom
+- Tài khoản có `attendance:read_all` (`SCOPE_TENANT` Toàn công ty, vd Trưởng phòng Nhân sự `userId=19`) hỏi Chatbot *"trong phạm vi toàn công ty, có ai đi muộn"* bị trả lời *"Bạn không có quyền xem dữ liệu của toàn công ty."*
+- Khi hỏi theo tên phòng ban (`scope=DEPARTMENT, departmentName="Phòng Nhân sự"`), Chatbot trả *"Chưa xác định rõ mã phòng ban hoặc chi nhánh cần thống kê."*
+
+### Reproduction
+- Đăng nhập tài khoản có quyền `attendance:read_all` (`SCOPE_TENANT`), hỏi Chatbot về tình hình đi muộn của toàn công ty hoặc của *"Phòng Nhân sự"*.
+
+### Root cause
+- Verified: `AttendanceQueryTool` truyền duy nhất mã `"attendance:read"` vào `ChatbotQuerySupport.resolveTarget(...)`, trong khi `ChatbotQuerySupport` mới chỉ có bộ quyền tương đương cho `payroll:read`, chưa mở rộng sang `attendance:read_all`/`attendance:read_scope`/`attendance:read_dept` (và tương tự cho `leave:read`, `schedule:read`).
+- Verified: `ChatbotQuerySupport.resolveTarget(...)` chỉ đọc `departmentId`/`branchId` mà không phân giải `departmentName`/`branchName` do `DomainGraphQueryService` truyền sang, đồng thời bỏ qua `scope=DEPARTMENT` khi LLM truyền kèm `self=true`.
+
+### Resolution / workaround
+- `ChatbotQuerySupport.java`: bổ sung `expandReadPermissions(...)` cho cả 4 miền (`attendance:read`, `leave:read`, `schedule:read`, `payroll:read`) trên `canAccessPrivateUser`, `canAccessDepartment`, `canAccessBranch`, `canAccessCompany` (vẫn kiểm chặt phạm vi `DataScopeService`); tự phân giải `departmentName -> departmentId` và `branchName -> branchId` trong `resolveTarget(...)` (ưu tiên `scope=COMPANY/DEPARTMENT/BRANCH` tường minh kể cả khi có `self=true`).
+
+### Prevention
+- Giữ unit test `shouldResolveCompanyAttendanceViaReadAllAndDepartmentByName` trong `DomainGraphQueryServiceTest.java` kiểm chứng cả nhánh được phép (`attendance:read_all` + `departmentName`) lẫn nhánh từ chối (`PERMISSION_DENIED`).
+
+### Verification
+- Maven unit tests (`DomainGraphQueryServiceTest`, `ReActChatbotAgentTest`, `DashboardOverviewServiceTest`, `ChatbotActionValidationAndToolResultTest`): `51/51 PASS`.
+- Rebuild và khởi động lại container `attendance-core-backend` thành công (`Started AttendanceApplication`).
+
+### History
+- 2026-12-25: phát hiện từ log thực tế của người dùng, xác minh nguyên nhân gốc trong `ChatbotQuerySupport.java` và khắc phục.
+
+## IL-132 — Dashboard Tổng quan lỗi trắng (`upstream sent invalid chunked response`) do Jackson vòng lặp vô tận trên `GET /api/v1/admin/dashboard/summary`
+
+- Status: Resolved
+- Severity: High
+- Module: core-backend / auth / attendance
+- Tags: `dashboard`, `jackson`, `infinite-recursion`, `entity-serialization`, `nginx`
+- First seen: 2026-12-25
+- Last seen: 2026-12-25
+- Recurrence: 0
+
+### Symptom
+- Màn hình `Tổng quan` (`AdminDashboard.jsx`) hiển thị banner đỏ *"Không thể tải dữ liệu bảng điều khiển. Vui lòng kiểm tra kết nối và thử lại."* và toàn bộ KPI/biểu đồ về `0`.
+- Log Nginx container `attendance-frontend` ghi nhận `GET /api/v1/admin/dashboard/summary` trả `200` dài ~680 KB rồi báo lỗi `upstream sent invalid chunked response while reading upstream`.
+
+### Reproduction
+- Gán một nhân sự thuộc phòng ban làm trưởng phòng của chính phòng ban đó (ví dụ `khoi.le@demo.local` làm trưởng phòng `HN-OPS`) và có bản ghi `Attendance` trong ngày hôm nay, sau đó mở màn hình `/manager/dashboard`.
+
+### Root cause
+- Verified: `AdminController.getDashboardSummary()` đặt trực tiếp JPA Entity `List<Attendance>` vào `summary.put("logs", todayLogs)`. Khi Jackson serialize `Attendance -> User -> departmentEntity (Department) -> manager (User) -> departmentEntity ...` (và `User -> branch -> manager -> User`), xảy ra vòng lặp vô tận sau khi HTTP 200 chunked response đã committed khiến Tomcat ngắt luồng giữa chừng. Đồng thời `User.faceEncoding` chưa có `@JsonIgnore`.
+
+### Resolution / workaround
+- `AdminController.java`: map `todayLogs` sang danh sách bản ghi phẳng (`id`, `userId`, `fullName`, `department`, `date`, `checkInTime`, `checkOutTime`, `status`, `workedMinutes`) thay vì trả JPA Entity `Attendance` thô.
+- `User.java`: thêm `@JsonIgnore` cho `faceEncoding` và `@JsonProperty(access = WRITE_ONLY)` cho `departmentEntity`, `branch`, `jobTitleEntity`, `systemRoles` để vẫn nhận deserialization cho `@RequestBody User` nhưng chặn tuyệt đối serialize vòng lặp ra JSON.
+
+### Prevention
+- Tuân thủ quy ước `.agent/BE/README.md`: không trả trực tiếp JPA Entity (`Attendance`, `User`, `Department`, `Branch`) trong response của Controller; luôn chuyển sang DTO phẳng.
+
+### Verification
+- Build và khởi động lại container `attendance-core-backend`, xác minh backend khởi động thành công và endpoint `/api/v1/admin/dashboard/summary` không còn lỗi chunked response trên Nginx.
+
+### History
+- 2026-12-25: phát hiện qua ảnh màn hình người dùng và log Nginx `upstream sent invalid chunked response`; xác minh root cause tại `AdminController.getDashboardSummary()` + `User.java` và khắc phục.
+
 ## IL-128 — Chatbot ánh xạ sai slot đặt lịch/bịa trạng thái và lỗi SockJS streaming exception
 
 - Status: Resolved

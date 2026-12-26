@@ -42,7 +42,7 @@ public class PermissionDomainContributor implements DomainContextContributor {
 
     @Override
     public Set<String> enrichesDomains() {
-        return Set.of("ORG", "SCHEDULE", "LEAVE", "ATTENDANCE", "PAYROLL");
+        return Set.of("ORG", "SCHEDULE", "LEAVE", "ATTENDANCE", "PAYROLL", "OVERVIEW");
     }
 
     @Override

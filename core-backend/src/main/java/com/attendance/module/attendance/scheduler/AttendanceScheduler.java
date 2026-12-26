@@ -28,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.Date;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +44,7 @@ import java.util.List;
 public class AttendanceScheduler implements RecoveryTask {
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final LocalTime DAILY_CUTOFF_TIME = LocalTime.of(23, 0);
 
     private final UserRepository userRepository;
     private final AttendanceRepository attendanceRepository;
@@ -64,32 +66,43 @@ public class AttendanceScheduler implements RecoveryTask {
 
     /**
      * Phục hồi bù trên nền sau khi server khởi động lại:
-     * 1. Quét bù ABSENT từ đầu tháng hiện tại đến hôm qua (idempotent, bỏ qua kỳ đã khóa, không spam email).
-     * 2. Chốt mọi ca quên Check-out quá hạn từ các ngày trước.
+     * 1. Quét bù ABSENT từ đầu tháng (hoặc tháng trước nếu chưa khóa) đến hôm qua;
+     *    nếu khởi động lại SAU 23:00 (đã trượt mốc cron cuối ngày) thì quét luôn cả ngày hôm nay.
+     * 2. Chốt mọi ca quên Check-out quá hạn (gồm cả ca ngày hôm nay nếu đã sau 23:00), không spam email.
      */
     @Override
     @Transactional
     public void recover() {
-        LocalDate today = LocalDate.now();
+        recoverAt(LocalDateTime.now());
+    }
+
+    @Transactional
+    public void recoverAt(LocalDateTime now) {
+        LocalDateTime refNow = now != null ? now : LocalDateTime.now();
+        LocalDate today = refNow.toLocalDate();
+        boolean pastDailyCutoff = !refNow.toLocalTime().isBefore(DAILY_CUTOFF_TIME);
+        LocalDate end = pastDailyCutoff ? today : today.minusDays(1);
+
         LocalDate start = today.withDayOfMonth(1);
         LocalDate prevMonthStart = today.minusMonths(1).withDayOfMonth(1);
         if (!isTimesheetPeriodLocked(prevMonthStart)) {
             start = prevMonthStart;
         }
-        int absentsCreated = reconcileAbsencesInRange(start, today.minusDays(1), false);
-        int closedForgot = sweepOverdueForgotCheckouts(false);
-        log.info("[ATTENDANCE_RECOVERY] Đã bù {} bản ghi ABSENT (từ {} đến {}) và chốt {} ca quên Check-out.",
-                absentsCreated, start, today.minusDays(1), closedForgot);
+        int absentsCreated = reconcileAbsencesInRange(start, end, false);
+        int closedForgot = sweepOverdueForgotCheckouts(pastDailyCutoff, false);
+        log.info("[ATTENDANCE_RECOVERY] Đã bù {} bản ghi ABSENT (từ {} đến {}, pastCutoff={}) và chốt {} ca quên Check-out.",
+                absentsCreated, start, end, pastDailyCutoff, closedForgot);
     }
 
     @Scheduled(cron = "${attendance.scheduler.cron:0 0 23 * * *}")
     @Transactional
     public void autoCheckDailyAttendance() {
         LocalDate today = LocalDate.now();
+        int yesterdayBackfilled = reconcileAbsenceForDate(today.minusDays(1), false);
         int absentsCreated = reconcileAbsenceForDate(today, true);
-        int closedForgot = sweepOverdueForgotCheckouts(true);
-        log.info("[ATTENDANCE_CRON] Ngày {}: sinh {} bản ghi ABSENT và chốt {} ca quên Check-out.",
-                today, absentsCreated, closedForgot);
+        int closedForgot = sweepOverdueForgotCheckouts(true, true);
+        log.info("[ATTENDANCE_CRON] Ngày {}: bù hôm qua={} ABSENT, hôm nay={} ABSENT và chốt {} ca quên Check-out.",
+                today, yesterdayBackfilled, absentsCreated, closedForgot);
     }
 
     @Transactional
@@ -191,7 +204,11 @@ public class AttendanceScheduler implements RecoveryTask {
      */
     @Transactional
     public int sweepOverdueForgotCheckouts(boolean includeTodayDayShifts) {
-        LocalDate todayLocal = LocalDate.now();
+        return sweepOverdueForgotCheckouts(includeTodayDayShifts, includeTodayDayShifts);
+    }
+
+    @Transactional
+    public int sweepOverdueForgotCheckouts(boolean includeTodayDayShifts, boolean sendEmail) {
         LocalDateTime now = LocalDateTime.now();
 
         List<User> allUsers = userRepository.findAll();
@@ -220,7 +237,7 @@ public class AttendanceScheduler implements RecoveryTask {
                 active.setNote("Hệ thống tự động chốt ca do nhân viên quên Check-out cuối ca.");
                 toClose.add(active);
 
-                if (includeTodayDayShifts && emailService != null) {
+                if (sendEmail && emailService != null) {
                     try {
                         emailService.sendForgotCheckOutEmail(
                                 user.getEmail(), user.getFullName(), activeDate.format(DATE_FMT));

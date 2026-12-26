@@ -7,6 +7,11 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.engine.common.PeriodInfo;
 import com.attendance.module.chatbot.engine.common.PeriodLookup;
 import com.attendance.module.chatbot.engine.common.ToolResponse;
+import com.attendance.module.chatbot.engine.kg.KnowledgeGraphEngine;
+import com.attendance.module.chatbot.engine.kg.MaterializedSubgraph;
+import com.attendance.module.chatbot.engine.kg.SubgraphAnchor;
+import com.attendance.module.chatbot.engine.kg.loader.AttendanceFacetLoader;
+import com.attendance.module.chatbot.engine.kg.projector.UnitAttendanceProjector;
 import com.attendance.module.chatbot.service.client.ToolSpec;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,6 +45,12 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
 
     @Autowired(required = false)
     private DomainContextCoordinator domainContextCoordinator;
+
+    @Autowired(required = false)
+    private KnowledgeGraphEngine knowledgeGraphEngine;
+
+    @Autowired(required = false)
+    private UnitAttendanceProjector unitAttendanceProjector;
 
     @Override
     public String getName() {
@@ -251,73 +262,48 @@ public class AttendanceQueryTool implements ChatbotTool, DomainContextContributo
             return support.toJson(Map.of("status", "EMPTY", "totalEmployees", 0,
                     "message", "Không có nhân sự nào trong phạm vi được yêu cầu."));
         }
-        Long departmentId = resolved.departmentId();
-        Long branchId = resolved.branchId();
-        List<Long> userIds = unitUsers.stream().map(User::getId).toList();
-        List<Attendance> rows = attendanceRepository.findByDateBetweenAndUserIdIn(
-                Date.valueOf(start), Date.valueOf(end), userIds);
-        if (rows == null) rows = List.of();
+        String deptName = unitUsers.stream()
+                .filter(u -> resolved.departmentId() != null && u.getDepartmentEntity() != null
+                        && Objects.equals(u.getDepartmentEntity().getId(), resolved.departmentId()))
+                .map(u -> u.getDepartmentEntity().getDepartmentName())
+                .filter(Objects::nonNull)
+                .findFirst().orElse(null);
+        String branchName = unitUsers.stream()
+                .filter(u -> resolved.branchId() != null)
+                .map(support::resolveEffectiveBranch)
+                .filter(b -> b != null && Objects.equals(b.getId(), resolved.branchId()))
+                .map(b -> b.getBranchName())
+                .filter(Objects::nonNull)
+                .findFirst().orElse(null);
 
-        int totalWorkingRecords = 0;
-        int totalLate = 0;
-        int totalEarlyLeave = 0;
-        int totalAbsent = 0;
-        Map<Long, int[]> perUserCounts = new HashMap<>();
-        for (Attendance a : rows) {
-            if (a.getDate() == null || a.getUser() == null || a.getUser().getId() == null) continue;
-            Long uid = a.getUser().getId();
-            int[] c = perUserCounts.computeIfAbsent(uid, k -> new int[4]);
-            AttendanceStatus st = a.getStatus();
-            if (a.getCheckInTime() != null
-                    || st == AttendanceStatus.ON_TIME
-                    || st == AttendanceStatus.LATE
-                    || st == AttendanceStatus.EARLY_LEAVE
-                    || st == AttendanceStatus.LATE_AND_EARLY_LEAVE
-                    || st == AttendanceStatus.HALF_DAY
-                    || st == AttendanceStatus.REMOTE) {
-                c[0]++;
-                totalWorkingRecords++;
-            }
-            if (st == AttendanceStatus.LATE || st == AttendanceStatus.LATE_AND_EARLY_LEAVE) {
-                c[1]++;
-                totalLate++;
-            }
-            if (st == AttendanceStatus.EARLY_LEAVE || st == AttendanceStatus.LATE_AND_EARLY_LEAVE) {
-                c[2]++;
-                totalEarlyLeave++;
-            }
-            if (st == AttendanceStatus.ABSENT) {
-                c[3]++;
-                totalAbsent++;
-            }
-        }
+        SubgraphAnchor anchor = new SubgraphAnchor(
+                resolved.unitScope(),
+                null,
+                resolved.departmentId(),
+                deptName,
+                resolved.branchId(),
+                branchName,
+                start.toString(),
+                end.toString()
+        );
 
-        List<Map<String, Object>> breakdown = new ArrayList<>(unitUsers.size());
-        for (User u : unitUsers) {
-            int[] c = perUserCounts.getOrDefault(u.getId(), new int[4]);
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("userId", u.getId());
-            item.put("fullName", u.getFullName());
-            item.put("workingDays", c[0]);
-            item.put("lateCount", c[1]);
-            item.put("earlyLeaveCount", c[2]);
-            item.put("absentCount", c[3]);
-            breakdown.add(item);
-        }
+        KnowledgeGraphEngine engine = knowledgeGraphEngine != null
+                ? knowledgeGraphEngine
+                : new KnowledgeGraphEngine(null, List.of(new AttendanceFacetLoader(attendanceRepository)));
+        UnitAttendanceProjector projector = unitAttendanceProjector != null
+                ? unitAttendanceProjector
+                : new UnitAttendanceProjector();
 
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("status", "OK");
-        if (departmentId != null) out.put("departmentId", departmentId);
-        if (branchId != null) out.put("branchId", branchId);
-        out.put("period", Map.of("startDate", start.toString(), "endDate", end.toString()));
-        out.put("unitSummary", Map.of(
-                "totalEmployees", unitUsers.size(),
-                "totalWorkingDays", totalWorkingRecords,
-                "totalLateCount", totalLate,
-                "totalEarlyLeaveCount", totalEarlyLeave,
-                "totalAbsentCount", totalAbsent
-        ));
-        out.put("employees", breakdown);
+        MaterializedSubgraph subgraph = engine.materialize(
+                context.getCurrentUser(),
+                anchor,
+                unitUsers,
+                start,
+                end,
+                end,
+                Set.of(AttendanceFacetLoader.FACET));
+
+        Map<String, Object> out = projector.project(subgraph);
         String json = support.toJson(out);
         context.addDatabaseFact(json);
         return json;

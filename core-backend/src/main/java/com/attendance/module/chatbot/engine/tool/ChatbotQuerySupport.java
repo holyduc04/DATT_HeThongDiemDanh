@@ -13,6 +13,7 @@ import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.chatbot.engine.cache.QueryEmbeddingCache;
 import com.attendance.module.chatbot.engine.context.ConversationEntityMemory;
+import com.attendance.module.chatbot.engine.kg.GraphSecurityGate;
 import com.attendance.module.chatbot.engine.schema.EntitySchemaRegistry;
 import com.attendance.module.chatbot.engine.subject.EntityRef;
 import com.attendance.module.chatbot.engine.subject.EntityType;
@@ -151,72 +152,31 @@ public class ChatbotQuerySupport {
         };
     }
 
-    private static final Set<String> PAYROLL_READ_EQUIVALENTS = Set.of(
-            "payroll:read",
-            "payroll:read_all",
-            "payroll:calculate",
-            "payroll:verify",
-            "payroll:hr_confirm",
-            "payroll:approve",
-            "contract:salary_read",
-            "contract:salary_propose",
-            "salary:change_approve"
-    );
+    @Autowired(required = false)
+    private GraphSecurityGate graphSecurityGate;
+
+    private GraphSecurityGate securityGate() {
+        return graphSecurityGate != null ? graphSecurityGate : new GraphSecurityGate(dataScopeService, null);
+    }
 
     public boolean canAccessPrivateUser(Long targetUserId, User currentUser, String permission) {
-        if (currentUser == null || targetUserId == null) return false;
-        if (Objects.equals(targetUserId, currentUser.getId())) return true;
-        if ("payroll:read".equals(permission)) {
-            return canAccessPrivateUserAny(targetUserId, currentUser, PAYROLL_READ_EQUIVALENTS.toArray(String[]::new));
-        }
-        if (dataScopeService != null && permission != null && !permission.isBlank()) {
-            return dataScopeService.canAccessUser(targetUserId, permission);
-        }
-        return false;
+        return securityGate().canAccessPrivateUser(targetUserId, currentUser, permission);
     }
 
     public boolean canAccessPrivateUserAny(Long targetUserId, User currentUser, String... permissions) {
-        if (currentUser == null || targetUserId == null) return false;
-        if (Objects.equals(targetUserId, currentUser.getId())) return true;
-        if (dataScopeService == null || permissions == null) return false;
-        for (String permission : permissions) {
-            if (permission != null && !permission.isBlank() && dataScopeService.canAccessUser(targetUserId, permission)) {
-                return true;
-            }
-        }
-        return false;
+        return securityGate().canAccessPrivateUserAny(targetUserId, currentUser, permissions);
     }
 
     public boolean canAccessDepartment(Long departmentId, User currentUser, String permission) {
-        if (currentUser == null || departmentId == null) return false;
-        if (dataScopeService != null && permission != null && !permission.isBlank()) {
-            return dataScopeService.canAccessDepartment(departmentId, permission);
-        }
-        return false;
+        return securityGate().canAccessDepartment(departmentId, currentUser, permission);
     }
 
     public boolean canAccessBranch(Long branchId, User currentUser, String permission) {
-        if (currentUser == null || branchId == null) return false;
-        if (dataScopeService != null && permission != null && !permission.isBlank()) {
-            ResourceContext rc = ResourceContext.builder()
-                    .resourceKind("BRANCH")
-                    .resourceId(branchId)
-                    .branchId(branchId)
-                    .build();
-            return dataScopeService.authorize(permission, rc);
-        }
-        return false;
+        return securityGate().canAccessBranch(branchId, currentUser, permission);
     }
 
     public boolean canAccessCompany(User currentUser, String permission) {
-        if (currentUser == null) return false;
-        if (dataScopeService != null && permission != null && !permission.isBlank()) {
-            ResourceContext rc = ResourceContext.builder()
-                    .resourceKind("COMPANY")
-                    .build();
-            return dataScopeService.authorize(permission, rc);
-        }
-        return false;
+        return securityGate().canAccessCompany(currentUser, permission);
     }
 
     public List<User> resolveUsersInUnit(Long departmentId, Long branchId) {
@@ -276,12 +236,61 @@ public class ChatbotQuerySupport {
         String scope = asString(safeArgs.get("scope"));
         Long departmentId = parsePositiveLong(safeArgs.get("departmentId"));
         Long branchId = parsePositiveLong(safeArgs.get("branchId"));
+        String departmentName = asString(safeArgs.get("departmentName"));
+        String branchName = asString(safeArgs.get("branchName"));
+
+        boolean explicitUnitScope = scope != null && (
+                "COMPANY".equalsIgnoreCase(scope)
+                        || "DEPARTMENT".equalsIgnoreCase(scope)
+                        || "BRANCH".equalsIgnoreCase(scope));
 
         // 1. Phạm vi tập thể (COMPANY / DEPARTMENT / BRANCH)
-        if (!self && userId == null && userName == null
-                && (scope != null || departmentId != null || branchId != null)) {
-            String effectiveScope = scope != null ? scope.toUpperCase(Locale.ROOT)
-                    : (departmentId != null ? "DEPARTMENT" : "BRANCH");
+        if (explicitUnitScope
+                || (!self && userId == null && userName == null
+                && (departmentId != null || branchId != null || departmentName != null || branchName != null))) {
+            String effectiveScope = explicitUnitScope ? scope.toUpperCase(Locale.ROOT)
+                    : ((departmentId != null || departmentName != null) ? "DEPARTMENT" : "BRANCH");
+
+            if ("DEPARTMENT".equals(effectiveScope) && departmentId == null && departmentName != null && departmentRepository != null) {
+                List<Department> matchedDepts = departmentRepository.findAll().stream()
+                        .filter(d -> matchesDepartmentName(d, departmentName))
+                        .toList();
+                if (matchedDepts.size() == 1) {
+                    departmentId = matchedDepts.get(0).getId();
+                } else if (matchedDepts.size() > 1) {
+                    String candidates = matchedDepts.stream().limit(5)
+                            .map(Department::getDepartmentName)
+                            .collect(java.util.stream.Collectors.joining(", "));
+                    return new TargetResolution("EMPTY",
+                            "Tìm thấy nhiều phòng ban khớp '" + departmentName + "': " + candidates + ". Vui lòng chọn rõ phòng ban.",
+                            null, effectiveScope, null, null, null);
+                } else {
+                    return new TargetResolution("EMPTY",
+                            "Không tìm thấy phòng ban khớp với '" + departmentName + "'.",
+                            null, effectiveScope, null, null, null);
+                }
+            }
+
+            if ("BRANCH".equals(effectiveScope) && branchId == null && branchName != null && branchRepository != null) {
+                List<Branch> matchedBranches = branchRepository.findAll().stream()
+                        .filter(b -> matchesBranchName(b, branchName))
+                        .toList();
+                if (matchedBranches.size() == 1) {
+                    branchId = matchedBranches.get(0).getId();
+                } else if (matchedBranches.size() > 1) {
+                    String candidates = matchedBranches.stream().limit(5)
+                            .map(Branch::getBranchName)
+                            .collect(java.util.stream.Collectors.joining(", "));
+                    return new TargetResolution("EMPTY",
+                            "Tìm thấy nhiều chi nhánh khớp '" + branchName + "': " + candidates + ". Vui lòng chọn rõ chi nhánh.",
+                            null, effectiveScope, null, null, null);
+                } else {
+                    return new TargetResolution("EMPTY",
+                            "Không tìm thấy chi nhánh khớp với '" + branchName + "'.",
+                            null, effectiveScope, null, null, null);
+                }
+            }
+
             boolean authorized;
             if ("COMPANY".equals(effectiveScope)) {
                 authorized = canAccessCompany(currentUser, permission);

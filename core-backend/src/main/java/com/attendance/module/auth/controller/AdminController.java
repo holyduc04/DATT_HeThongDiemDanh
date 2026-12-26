@@ -53,6 +53,7 @@ import java.sql.Date;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -401,11 +402,27 @@ public class AdminController {
         long lateCount = todayLogs.stream().filter(a -> a.getStatus() == com.attendance.enums.AttendanceStatus.LATE
                 || a.getStatus() == com.attendance.enums.AttendanceStatus.LATE_AND_EARLY_LEAVE).count();
 
+        List<Map<String, Object>> safeLogs = todayLogs.stream().map(a -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", a.getId());
+            if (a.getUser() != null) {
+                item.put("userId", a.getUser().getId());
+                item.put("fullName", a.getUser().getFullName());
+                item.put("department", a.getUser().getDepartment());
+            }
+            item.put("date", a.getDate());
+            item.put("checkInTime", a.getCheckInTime());
+            item.put("checkOutTime", a.getCheckOutTime());
+            item.put("status", a.getStatus());
+            item.put("workedMinutes", a.getWorkedMinutes());
+            return item;
+        }).toList();
+
         Map<String, Object> summary = new HashMap<>();
         summary.put("totalEmployees", totalEmployees);
         summary.put("checkedIn", checkedInCount);
         summary.put("lateCount", lateCount);
-        summary.put("logs", todayLogs);
+        summary.put("logs", safeLogs);
         return ResponseEntity.ok(ApiResponse.success(summary));
     }
 

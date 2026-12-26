@@ -1,4 +1,55 @@
 
+2026-12-26 ; Feat - Nâng cấp Knowledge Graph lên Hybrid Ontology-Driven Auto-Discovery (`@GraphFacetEntity`, `GraphOntologyRegistry`, `SchemaDrivenFacetLoader`, `CompensationFacetLoader`), Event-Driven Auto-Rebuild (`GraphMutationListener`) và Tối ưu Query nhanh
+
+#### Mô tả:
+- **Schema Auto-Discovery (`@GraphFacetEntity`, `GraphOntologyRegistry`, `SchemaDrivenFacetLoader`):**
+  - Tự động quét JPA Entity có gắn `@GraphFacetEntity` (`ContractSalaryVersion`, `EmploymentProfile`, `SalaryAdvance`) cùng các bảng thuần SQL (`employee_insurance_enrollments`, `employment_assignment_versions`) và tự đọc toàn bộ cột hợp lệ từ `information_schema.COLUMNS` (lọc bỏ cột nhạy cảm/kỹ thuật). Thêm cột mới không cần sửa code Chatbot; thêm bảng mới chỉ cần gắn 1 annotation.
+- **Hybrid `CompensationFacetLoader` + Hợp nhất `PayrollQueryTool`:**
+  - Kết hợp Schema Edge (hợp đồng, hồ sơ lao động, bảo hiểm, tạm ứng) + Computed Edge (`CompensationPolicyService.resolveAt` & `role_compensation_policies`) để luôn trả đầy đủ lương cơ bản hợp đồng, phụ cấp cố định theo vai trò-miền, lương đóng BHXH/BHYT/BHTN và mức trích đóng NLĐ/DN (độc lập với việc đã chốt phiếu lương tháng hay chưa), đồng thời hỗ trợ thống kê đãi ngộ cấp đơn vị (`COMPANY`/`DEPARTMENT`/`BRANCH`).
+- **Event-Driven Auto-Rebuild (`GraphMutationListener`):**
+  - Gắn Hibernate `PostCommit*EventListener` tự động rebuild `OrganizationGraphService` khi thay đổi cơ cấu tổ chức và xóa `SubgraphCache` của `KnowledgeGraphEngine` khi thay đổi chấm công/ca/phép/lương/quyền/quy chế sau commit.
+- **Tối ưu tốc độ Query & Cắt Token Bloat:**
+  - `KnowledgeGraphEngine`: bổ sung Subgraph Cache ngắn hạn (TTL 20s, tự invalidate qua `GraphMutationListener`).
+  - `DomainGraphQueryService` & `PolicyDomainContributor`: Conditional DAG Pruning không nhồi `PERMISSION`/`POLICY` full-text thừa vào câu hỏi chấm công tập thể/`OVERVIEW`/`PAYROLL`, rút gọn trích yếu `excerpt` (<= 260 ký tự) trong `linkedContext`.
+  - `UnitAttendanceProjector`: bỏ nhân đôi mảng `employees` khi truy vấn 1 ngày đã có `groups` đầy đủ (giảm ~45% dung lượng JSON).
+- **Kiểm thử:** mở rộng `KnowledgeGraphEngineTest` kiểm chứng `CompensationFacetLoader`, Subgraph Cache HIT và `GraphMutationListener` auto-invalidate.
+
+---
+
+2026-12-26 ; Refactor - Hợp nhất kiến trúc Knowledge Graph 4 tầng (`KnowledgeGraphEngine`, `GraphSecurityGate`, Batch `GraphFacetLoader`, `UnitAttendanceProjector`, `SubgraphAnchor`) cho cả Chatbot lẫn Dashboard
+
+#### Mô tả:
+- **Lõi Knowledge Graph (`com.attendance.module.chatbot.engine.kg`):**
+  - Tạo `KnowledgeGraphEngine`, `MaterializedSubgraph`, `UserNodeState`, `SubgraphAnchor`, `GraphFacetLoader` và cổng bảo mật duy nhất `GraphSecurityGate`.
+  - Tạo 3 Batch FacetLoaders chạy theo thứ tự Topo (`SCHEDULE` → `LEAVE` → `ATTENDANCE`, 1 query mỗi miền, 0 N+1): `ScheduleFacetLoader`, `LeaveFacetLoader`, `AttendanceFacetLoader` gắn trực tiếp trạng thái động + thuộc tính `ORG` (phòng ban, chi nhánh, chức danh, quản lý trực tiếp) lên từng `UserNodeState`.
+  - Tạo `UnitAttendanceProjector` trả đồng thời `unitSummary`, `departmentBreakdown` và các nhóm thực thể giàu ngữ cảnh đồ thị (`lateEmployees`, `approvedLeaveEmployees`, `notCheckedInEmployees`, `onTimeEmployees`).
+- **Hợp nhất & Dọn bỏ code trùng lặp:**
+  - `ChatbotQuerySupport.java`: xóa toàn bộ bảng ánh xạ quyền trùng lặp, ủy quyền thống nhất sang `GraphSecurityGate`.
+  - `AttendanceQueryTool.java`: xóa vòng đếm tập thể cụt lủn cũ, chuyển sang `KnowledgeGraphEngine` + `UnitAttendanceProjector`.
+  - `DashboardOverviewService.java` & `DashboardOverviewDTO.java`: hợp nhất đọc KPI hôm nay, xu hướng 7 ngày, phân bổ phòng ban, cảnh báo và bổ sung `attendanceGroups` trực tiếp từ `KnowledgeGraphEngine`; xóa logic query và phân loại lặp lại.
+  - `DomainGraphQueryService.java`, `ConversationEntityMemory.java`, `PermissionDomainContributor.java`, `PolicyDomainContributor.java`: đưa `OVERVIEW` chính thức vào DAG (`PERMISSION` & `POLICY` enrich `OVERVIEW`), lưu & kế thừa `SubgraphAnchor` tập thể trong phiên hội thoại để câu hỏi nối tiếp (vd *"thông tin những người vắng mặt như nào"*) không mất phạm vi.
+- **Kiểm thử:** bổ sung `KnowledgeGraphEngineTest.java` và mở rộng kiểm chứng `attendanceGroups` trong `DashboardOverviewServiceTest.java`.
+
+---
+
+2026-12-25 ; Fix - Sửa kiểm quyền đọc tương đương (`attendance:read_all`, `leave:read_all`, `schedule:assign`) & phân giải `departmentName`/`branchName` trong `ChatbotQuerySupport.resolveTarget` (`IL-133`)
+
+#### Mô tả:
+- `ChatbotQuerySupport.java`: mở rộng `expandReadPermissions(...)` cho cả 4 miền (`attendance:read`, `leave:read`, `schedule:read`, `payroll:read`) trên `canAccessPrivateUser`, `canAccessDepartment`, `canAccessBranch`, `canAccessCompany` (giữ nguyên kiểm phạm vi `DataScopeService`); tự phân giải `departmentName -> departmentId` và `branchName -> branchId` trong `resolveTarget(...)`, ưu tiên `scope=COMPANY/DEPARTMENT/BRANCH` tường minh kể cả khi LLM truyền kèm `self=true`.
+- **Kiểm thử:** bổ sung test `shouldResolveCompanyAttendanceViaReadAllAndDepartmentByName` trong `DomainGraphQueryServiceTest.java` và ghi nhận `IL-133`.
+
+---
+
+2026-12-25 ; Feat - Xây dựng `DashboardOverviewService` làm Single Source of Truth cho cả Dashboard điều hành (`GET /api/v1/reports/dashboard/overview`) lẫn Chatbot (`query_domain_graph` miền `OVERVIEW`)
+
+#### Mô tả:
+- `DashboardOverviewDTO.java` & `DashboardOverviewService.java`: tổng hợp toàn diện theo đúng MDO-RBAC (`DataScopeService` + `RbacService`) gồm: 5 nhóm KPI hôm nay (tách bạch quân số có ca, đúng giờ, đi muộn/về sớm, nghỉ phép đã duyệt, chưa check-in), xu hướng chuyên cần 7 ngày gần nhất (tối ưu 3 query, không N+1), bảng tình hình chuyên cần theo phòng ban kèm trạng thái xác nhận công kỳ, tiến độ kỳ công & kỳ lương tháng hiện tại, danh sách cảnh báo điểm danh bất thường và hàng đợi **Cần xử lý ngay** lọc đúng quyền người đăng nhập (đơn nghỉ/OT, giải trình, đổi ca, chấm công từ xa, đơn muộn sau kỳ, tạm ứng lương, xác nhận công phòng, duyệt lương 4 vòng, ký số lệnh chi, phiếu hỗ trợ Chatbot).
+- `ReportController.java` & `SecurityConfig.java`: mở endpoint `GET /api/v1/reports/dashboard/overview` (bảo vệ bởi `report:executive` hoặc `report:department`) và bổ sung lọc `department` trên `GET /api/v1/reports/daily-records`.
+- `DomainGraphQueryService.java`, `DomainGraphQueryTool.java`, `UnifiedAgentOrchestrator.java`: cắm thêm miền thứ 8 `OVERVIEW` vào trục `query_domain_graph` gọi trực tiếp `DashboardOverviewService` (khớp 100% số liệu Dashboard Web; chặn `PERMISSION_DENIED` chuẩn Zero-Oracle với nhân sự không có quyền báo cáo quản lý).
+- **Kiểm thử:** tạo `DashboardOverviewServiceTest.java` (2 test) và bổ sung test #20 trong `DomainGraphQueryServiceTest.java`.
+
+---
+
 2026-12-25 ; Fix - Khắc phục lỗi Jackson infinite recursion trên `GET /api/v1/admin/dashboard/summary` làm gãy Dashboard (`IL-132`)
 
 #### Mô tả:
@@ -91,6 +142,14 @@
 - `PolicyChunkingService.java`: xóa `resolveDocumentPrefix` đoán loại văn bản từ chuỗi tiêu đề, chuyển sang lấy nhãn trực tiếp từ `PolicyDocumentType` (`POLICY`/`ANNOUNCEMENT`) của bản ghi `Policy`; bổ sung **recursive size splitting** (`MAX_CHUNK_CHARS=1800`, `OVERLAP_CHARS=200`) theo ranh giới đoạn → dòng → câu → khoảng trắng khi một điều khoản quá dài.
 - `UnifiedAgentOrchestrator.java`, `ToolExecutionContext.java`, `PolicySearchTool.java`: xóa nhánh speculative prefetch bằng regex từ khóa cứng trong `UnifiedAgentOrchestrator` và các trường/hàm prefetch đi kèm (`attachSpeculativePolicyPrefetch`, `tryConsumePrefetchedPolicy`), để Agent đọc trực tiếp RAM cache (`PolicyVectorMemoryCache`, `< 2ms`) qua `query_domain_graph`/`search_policy`.
 - **Kiểm thử:** cập nhật `PolicyChunkingServiceTest.java` (thêm test `PolicyDocumentType` và recursive split có overlap) và `PolicyEmbeddingServiceTest.java` (kiểm chứng cả nhánh LLM Batch Reconciliation nối phả hệ `#1 → #4 → #5` + Forward/Backward lineage lẫn nhánh Offline Semantic Fallback không regex) — xác minh **90/90** test PASS trên 10 bộ test chatbot & quy chế trong Docker Maven.
+
+---
+
+2026-12-25 ; Fix - Bù chốt công ngày hiện tại khi server khởi động lại sau 23:00 (trượt mốc cron cuối ngày)
+
+#### Mô tả:
+- `AttendanceScheduler.java`: tách `recoverAt(LocalDateTime now)` kiểm tra mốc `23:00` — khi server bật lại sau `23:00`, `recover()` tự động quét bù `ABSENT` và chốt `FORGOT_CHECKOUT` cho cả ngày hôm nay (`today`, `sendEmail=false`); bổ sung đối soát bồi ngày hôm qua (`today.minusDays(1)`, `sendEmail=false`) trong cron `autoCheckDailyAttendance()` để tuyệt đối không lọt ngày.
+- **Kiểm thử:** bổ sung 2 test `recoverAt_after2300_includesToday` và `recoverAt_before2300_stopsAtYesterday` trong `StartupRecoveryAndAttendanceReconciliationTest.java`.
 
 ---
 

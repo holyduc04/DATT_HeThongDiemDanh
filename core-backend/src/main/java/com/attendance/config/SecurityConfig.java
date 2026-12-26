@@ -118,6 +118,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/admin/dashboard/**").hasAnyAuthority(
                                 "user:read", "attendance:read", "schedule:read", "leave:read_scope", "payroll:read_all")
                         .requestMatchers("/api/v1/admin/**").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/reports/dashboard/overview")
+                        .hasAnyAuthority("report:executive", "report:department")
                         .requestMatchers(HttpMethod.GET, "/api/v1/reports/download")
                         .hasAnyAuthority("report:export", "attendance:export")
                         .requestMatchers(HttpMethod.GET, "/api/v1/reports/personal-history")

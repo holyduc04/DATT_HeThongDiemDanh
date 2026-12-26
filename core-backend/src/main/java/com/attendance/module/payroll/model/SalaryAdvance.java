@@ -3,6 +3,7 @@ package com.attendance.module.payroll.model;
 import com.attendance.module.auth.model.User;
 
 import com.attendance.enums.ApprovalStatus;
+import com.attendance.module.chatbot.engine.kg.GraphFacetEntity;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -13,6 +14,14 @@ import lombok.Setter;
 import java.sql.Timestamp;
 
 @Entity
+@GraphFacetEntity(
+        domain = "PAYROLL",
+        facetKey = "salaryAdvances",
+        requiredPermission = "payroll:read",
+        orderByColumn = "id",
+        latestOnly = false,
+        excludedColumns = {"recipient_account_hash", "disbursement_evidence"}
+)
 @Table(name = "salary_advances")
 @Getter
 @Setter

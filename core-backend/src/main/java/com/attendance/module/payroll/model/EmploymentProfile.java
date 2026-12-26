@@ -2,6 +2,7 @@ package com.attendance.module.payroll.model;
 
 import com.attendance.enums.EmploymentStatus;
 import com.attendance.enums.WorkScheduleMode;
+import com.attendance.module.chatbot.engine.kg.GraphFacetEntity;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -11,6 +12,13 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
+@GraphFacetEntity(
+        domain = "PAYROLL",
+        facetKey = "employmentProfile",
+        requiredPermission = "payroll:read",
+        orderByColumn = "id",
+        latestOnly = true
+)
 @Table(name = "employment_profiles", uniqueConstraints = {
         @UniqueConstraint(name = "uq_emp_profile_tenant_user", columnNames = {"user_id"})
 }, indexes = {

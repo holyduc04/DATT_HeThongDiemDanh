@@ -58,6 +58,7 @@ public class User {
     @Column(name = "reset_token_expiry")
     private Timestamp resetTokenExpiry;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @Column(columnDefinition = "TEXT")
     private String faceEncoding;
 
@@ -65,6 +66,7 @@ public class User {
     private String department;
 
     @SchemaField(label = "Phòng ban", aliases = {"phòng ban", "bộ phận", "thuộc phòng"}, isPublic = true)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "department_id")
     private Department departmentEntity;
@@ -90,6 +92,7 @@ public class User {
     @Column(name = "role")
     private String role;
 
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
             name = "user_roles",
@@ -103,6 +106,7 @@ public class User {
     @Column(name = "job_title")
     private String jobTitle;
 
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "job_title_id")
     private JobTitle jobTitleEntity;
@@ -137,6 +141,7 @@ public class User {
     private String avatarBase64;
 
     @SchemaField(label = "Chi nhánh", aliases = {"chi nhánh", "cơ sở làm việc", "thuộc chi nhánh"}, isPublic = true)
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "branch_id")
     private Branch branch;

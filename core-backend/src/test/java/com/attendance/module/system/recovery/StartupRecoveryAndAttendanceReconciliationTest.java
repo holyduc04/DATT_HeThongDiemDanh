@@ -34,6 +34,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.sql.Date;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -190,6 +191,63 @@ class StartupRecoveryAndAttendanceReconciliationTest {
         assertEquals(1, count);
         verifyNoMoreInteractions(embeddingClient);
         verifyNoInteractions(chunkingService);
+    }
+
+    @Test
+    @DisplayName("AttendanceScheduler.recoverAt: khởi động lại SAU 23:00 (trượt mốc cron 23:00) -> quét bù luôn cả ngày hôm nay")
+    void recoverAt_after2300_includesToday() {
+        LocalDate dec25 = LocalDate.of(2026, 12, 25);
+        when(timesheetPeriodRepository.findByMonthAndYear(11, 2026))
+                .thenReturn(Optional.of(TimesheetPeriod.builder().month(11).year(2026).status(TimesheetPeriodStatus.LOCKED).build()));
+        when(timesheetPeriodRepository.findByMonthAndYear(12, 2026))
+                .thenReturn(Optional.of(TimesheetPeriod.builder().month(12).year(2026).status(TimesheetPeriodStatus.OPEN).build()));
+        when(userRepository.findAll()).thenReturn(List.of(employee));
+        when(attendanceRepository.findByDate(any())).thenReturn(List.of());
+        when(attendanceRepository.findAllActiveCheckInsForCheckOut(19L)).thenReturn(List.of());
+        when(workdayResolutionCoordinator.resolveDay(eq(employee), any())).thenAnswer(inv -> {
+            LocalDate d = inv.getArgument(1);
+            return workday(d, DayState.WORKDAY_ASSIGNED, false, true);
+        });
+        when(scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(eq(19L), any())).thenReturn(List.of());
+
+        UserShiftSchedule sched25 = new UserShiftSchedule();
+        sched25.setUser(employee);
+        sched25.setShift(dayShift);
+        sched25.setScheduleDate(Date.valueOf(dec25));
+        when(scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(19L, Date.valueOf(dec25)))
+                .thenReturn(List.of(sched25));
+
+        attendanceScheduler.recoverAt(LocalDateTime.of(2026, 12, 25, 23, 30));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<Attendance>> captor = ArgumentCaptor.forClass(List.class);
+        verify(attendanceRepository, times(1)).saveAll(captor.capture());
+        assertEquals(Date.valueOf(dec25), captor.getValue().get(0).getDate());
+        assertEquals(AttendanceStatus.ABSENT, captor.getValue().get(0).getStatus());
+        verify(emailService, never()).sendAbsenceWarningEmail(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("AttendanceScheduler.recoverAt: khởi động lại TRƯỚC 23:00 (vd 22:30) -> chỉ quét tới hôm qua, không chốt sớm hôm nay")
+    void recoverAt_before2300_stopsAtYesterday() {
+        LocalDate dec25 = LocalDate.of(2026, 12, 25);
+        when(timesheetPeriodRepository.findByMonthAndYear(11, 2026))
+                .thenReturn(Optional.of(TimesheetPeriod.builder().month(11).year(2026).status(TimesheetPeriodStatus.LOCKED).build()));
+        when(timesheetPeriodRepository.findByMonthAndYear(12, 2026))
+                .thenReturn(Optional.of(TimesheetPeriod.builder().month(12).year(2026).status(TimesheetPeriodStatus.OPEN).build()));
+        when(userRepository.findAll()).thenReturn(List.of(employee));
+        when(attendanceRepository.findByDate(any())).thenReturn(List.of());
+        when(attendanceRepository.findAllActiveCheckInsForCheckOut(19L)).thenReturn(List.of());
+        when(workdayResolutionCoordinator.resolveDay(eq(employee), any())).thenAnswer(inv -> {
+            LocalDate d = inv.getArgument(1);
+            return workday(d, DayState.WORKDAY_ASSIGNED, false, true);
+        });
+        when(scheduleRepository.findByUserIdAndScheduleDateOrderByShiftStartTimeAsc(eq(19L), any())).thenReturn(List.of());
+
+        attendanceScheduler.recoverAt(LocalDateTime.of(2026, 12, 25, 22, 30));
+
+        verify(attendanceRepository, never()).findByDate(Date.valueOf(dec25));
+        verify(attendanceRepository, never()).saveAll(any());
     }
 
     private ResolvedWorkday workday(LocalDate d, DayState state, boolean dayOff, boolean working) {

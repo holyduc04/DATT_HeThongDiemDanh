@@ -6,6 +6,7 @@ import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.auth.service.RbacService;
 
 import com.attendance.module.system.dto.ApiResponse;
+import com.attendance.module.system.dto.DashboardOverviewDTO;
 import com.attendance.module.payroll.dto.PayrollResponseDTO;
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
@@ -22,6 +23,7 @@ import com.attendance.module.attendance.repository.AttendanceLogRepository;
 import com.attendance.module.attendance.repository.AttendanceRepository;
 import com.attendance.module.leave.repository.EmployeeRequestRepository;
 import com.attendance.module.auth.service.AuthenticatedUserService;
+import com.attendance.module.system.service.DashboardOverviewService;
 import com.attendance.module.system.service.ReportService;
 import com.attendance.module.leave.service.EffectiveDayRuleService;
 import com.attendance.module.leave.service.WorkingDayService;
@@ -50,6 +52,7 @@ import java.util.Map;
 public class ReportController {
 
     private final ReportService reportService;
+    private final DashboardOverviewService dashboardOverviewService;
     private final AuthenticatedUserService authenticatedUserService;
     private final AttendanceRepository attendanceRepository;
     private final AttendanceLogRepository attendanceLogRepository;
@@ -101,6 +104,15 @@ public class ReportController {
                 .body(new InputStreamResource(stream));
     }
 
+    @GetMapping("/dashboard/overview")
+    public ApiResponse<DashboardOverviewDTO> getDashboardOverview(
+            @RequestParam(required = false) String date,
+            @RequestParam(required = false) String department) {
+        LocalDate queryDate = (date != null && !date.isBlank()) ? LocalDate.parse(date.trim()) : LocalDate.now();
+        User currentUser = authenticatedUserService.getCurrentUser();
+        return ApiResponse.success(dashboardOverviewService.getOverview(currentUser, queryDate, department));
+    }
+
     @GetMapping("/daily-records")
     public ApiResponse<List<Map<String, Object>>> getDailyAttendances(
             @RequestParam(required = false) String date,
@@ -123,6 +135,16 @@ public class ReportController {
         List<Attendance> records = visibleUserIds.isEmpty()
                 ? java.util.List.of()
                 : attendanceRepository.findByDateAndUserIdIn(sqlDate, visibleUserIds);
+
+        if (department != null && !department.isBlank()
+                && !"ALL".equalsIgnoreCase(department.trim())
+                && !"Tất cả".equalsIgnoreCase(department.trim())
+                && !"undefined".equalsIgnoreCase(department.trim())) {
+            String targetDept = department.trim();
+            records = records.stream()
+                    .filter(a -> a.getUser() != null && targetDept.equalsIgnoreCase(a.getUser().getDepartment()))
+                    .toList();
+        }
 
         if (shiftIdParam != null && !shiftIdParam.trim().isEmpty() && !"undefined".equals(shiftIdParam)) {
             Long shiftId = Long.parseLong(shiftIdParam);

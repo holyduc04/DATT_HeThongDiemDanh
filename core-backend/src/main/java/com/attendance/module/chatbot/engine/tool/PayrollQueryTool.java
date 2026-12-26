@@ -6,6 +6,11 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.chatbot.engine.common.PeriodInfo;
 import com.attendance.module.chatbot.engine.common.PeriodLookup;
 import com.attendance.module.chatbot.engine.common.ToolResponse;
+import com.attendance.module.chatbot.engine.kg.KnowledgeGraphEngine;
+import com.attendance.module.chatbot.engine.kg.MaterializedSubgraph;
+import com.attendance.module.chatbot.engine.kg.SubgraphAnchor;
+import com.attendance.module.chatbot.engine.kg.UserNodeState;
+import com.attendance.module.chatbot.engine.kg.loader.CompensationFacetLoader;
 import com.attendance.module.chatbot.service.client.ToolSpec;
 import com.attendance.module.payroll.model.ContractSalaryVersion;
 import com.attendance.module.payroll.model.PayrollLine;
@@ -81,6 +86,9 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
     private DomainContextCoordinator domainContextCoordinator;
 
     @Autowired(required = false)
+    private KnowledgeGraphEngine knowledgeGraphEngine;
+
+    @Autowired(required = false)
     private com.attendance.module.leave.service.workday.WorkdayResolutionCoordinator workdayResolutionCoordinator;
 
     @Autowired(required = false)
@@ -141,11 +149,26 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
         int month = (monthArg != null && monthArg >= 1 && monthArg <= 12) ? monthArg : today.getMonthValue();
         int year = (yearArg != null && yearArg >= 2000 && yearArg <= 2100) ? yearArg : today.getYear();
 
-        ChatbotQuerySupport.TargetResolution targetRes = support.resolveTarget(args, currentUser, null);
-        if (!targetRes.isOk() || targetRes.singleUser() == null) {
+        String rawScope = support.asString(args.get("scope"));
+        boolean collectiveScope = "COMPANY".equalsIgnoreCase(rawScope)
+                || "DEPARTMENT".equalsIgnoreCase(rawScope)
+                || "BRANCH".equalsIgnoreCase(rawScope);
+        ChatbotQuerySupport.TargetResolution targetRes = support.resolveTarget(
+                args, currentUser, collectiveScope ? "payroll:read" : null);
+        if (!targetRes.isOk()) {
+            if (targetRes.isPermissionDenied()) {
+                context.markPermissionDenied(targetRes.message());
+            }
             return support.toJson(Map.of(
-                    "status", targetRes.isOk() ? "EMPTY" : targetRes.status(),
-                    "message", targetRes.message() != null ? targetRes.message() : "Vui lòng chỉ định rõ nhân sự cần tra cứu lương."));
+                    "status", targetRes.status(),
+                    "message", targetRes.message() != null ? targetRes.message() : "Vui lòng chỉ định rõ nhân sự hoặc đơn vị cần tra cứu lương/phụ cấp."));
+        }
+        YearMonth requestedYm = YearMonth.of(year, month);
+        YearMonth currentYm = YearMonth.from(today);
+        LocalDate refDate = requestedYm.equals(currentYm) ? today : requestedYm.atEndOfMonth();
+
+        if (targetRes.isUnit()) {
+            return executeUnitCompensationStats(context, targetRes, month, year, refDate);
         }
         User target = targetRes.singleUser();
 
@@ -159,10 +182,6 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
             context.markPermissionDenied(deniedMsg);
             return support.toJson(Map.of("status", "PERMISSION_DENIED", "message", deniedMsg));
         }
-
-        YearMonth requestedYm = YearMonth.of(year, month);
-        YearMonth currentYm = YearMonth.from(today);
-        LocalDate refDate = requestedYm.equals(currentYm) ? today : requestedYm.atEndOfMonth();
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("status", "OK");
@@ -186,24 +205,38 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
         }
 
         if (canReadContract) {
-            Optional<ContractSalaryVersion> contractOpt = resolveEffectiveContractVersion(target, refDate);
-            if (contractOpt.isPresent() && contractOpt.get().getBaseSalary() != null) {
-                ContractSalaryVersion contract = contractOpt.get();
-                BigDecimal contractBase = contract.getBaseSalary();
-                out.put("contractBaseSalaryVnd", contractBase);
-                Map<String, Object> contractInfo = new LinkedHashMap<>();
-                contractInfo.put("configured", true);
-                contractInfo.put("contractBaseSalaryVnd", contractBase);
-                if (contract.getEffectiveDate() != null) {
-                    contractInfo.put("effectiveDate", contract.getEffectiveDate().toString());
+            // Hydrate trọn vẹn đãi ngộ, phụ cấp (chính sách vai trò-miền + hợp đồng), hợp đồng LĐ, bảo hiểm & hồ sơ từ KnowledgeGraphEngine
+            KnowledgeGraphEngine engine = knowledgeGraphEngine != null
+                    ? knowledgeGraphEngine
+                    : new KnowledgeGraphEngine(null, List.of(
+                            new CompensationFacetLoader(null, null, contractSalaryVersionRepository, null)));
+            SubgraphAnchor anchor = new SubgraphAnchor(
+                    "USER", target.getId(), null, null, null, null,
+                    requestedYm.atDay(1).toString(), refDate.toString());
+            MaterializedSubgraph subgraph = engine.materialize(
+                    currentUser, anchor, List.of(target), requestedYm.atDay(1), refDate, refDate,
+                    Set.of(CompensationFacetLoader.FACET));
+            UserNodeState node = subgraph.getNode(target.getId());
+            if (node != null && node.getDynamicFacet("compensation") instanceof Map<?, ?> compMap) {
+                Object contractObj = compMap.get("contractSalary");
+                if (contractObj instanceof Map<?, ?> cMap) {
+                    out.put("contractSalary", cMap);
+                    if (cMap.get("contractBaseSalaryVnd") != null) {
+                        out.put("contractBaseSalaryVnd", cMap.get("contractBaseSalaryVnd"));
+                    }
                 }
-                contractInfo.put("meaning", "Mức lương cơ bản thỏa thuận theo hợp đồng lao động (cố định theo tháng, độc lập với việc kỳ lương đã chốt phiếu lương hay chưa).");
-                out.put("contractSalary", contractInfo);
-            } else {
-                Map<String, Object> contractInfo = new LinkedHashMap<>();
-                contractInfo.put("configured", false);
-                contractInfo.put("meaning", "Nhân sự chưa được thiết lập quyết định lương hợp đồng đã phê duyệt (contract_salary_versions) trên hệ thống. Đây là thiếu hồ sơ quyết định lương hợp đồng, KHÔNG PHẢI do chưa chốt phiếu lương tháng.");
-                out.put("contractSalary", contractInfo);
+                if (compMap.get("allowance") != null) {
+                    out.put("allowance", compMap.get("allowance"));
+                }
+                if (compMap.get("insuranceAndContract") != null) {
+                    out.put("insuranceAndContract", compMap.get("insuranceAndContract"));
+                }
+                if (compMap.get("employmentProfile") != null) {
+                    out.put("employmentProfile", compMap.get("employmentProfile"));
+                }
+                if (compMap.get("salaryAdvancesInPeriod") != null) {
+                    out.put("salaryAdvancesInPeriod", compMap.get("salaryAdvancesInPeriod"));
+                }
             }
         }
 
@@ -283,14 +316,65 @@ public class PayrollQueryTool implements ChatbotTool, DomainContextContributor {
         return json;
     }
 
-    private Optional<ContractSalaryVersion> resolveEffectiveContractVersion(User user, LocalDate date) {
-        if (contractSalaryVersionRepository != null && user != null && user.getId() != null) {
-            List<ContractSalaryVersion> versions = contractSalaryVersionRepository.findEffectiveApproved(user.getId(), date);
-            if (versions != null && !versions.isEmpty()) {
-                return Optional.of(versions.get(0));
-            }
+    @SuppressWarnings("unchecked")
+    private String executeUnitCompensationStats(
+            ToolExecutionContext context,
+            ChatbotQuerySupport.TargetResolution resolved,
+            int month,
+            int year,
+            LocalDate refDate) {
+        List<User> unitUsers = resolved.unitUsers();
+        if (unitUsers == null || unitUsers.isEmpty()) {
+            return support.toJson(Map.of("status", "EMPTY", "message", "Không có nhân sự nào trong phạm vi được yêu cầu."));
         }
-        return Optional.empty();
+        KnowledgeGraphEngine engine = knowledgeGraphEngine != null
+                ? knowledgeGraphEngine
+                : new KnowledgeGraphEngine(null, List.of(
+                        new CompensationFacetLoader(null, null, contractSalaryVersionRepository, null)));
+        YearMonth ym = YearMonth.of(year, month);
+        SubgraphAnchor anchor = new SubgraphAnchor(
+                resolved.unitScope(), null, resolved.departmentId(), null, resolved.branchId(), null,
+                ym.atDay(1).toString(), refDate.toString());
+        MaterializedSubgraph subgraph = engine.materialize(
+                context.getCurrentUser(), anchor, unitUsers, ym.atDay(1), refDate, refDate,
+                Set.of(CompensationFacetLoader.FACET));
+
+        BigDecimal totalBase = BigDecimal.ZERO;
+        BigDecimal totalAllowance = BigDecimal.ZERO;
+        List<Map<String, Object>> people = new ArrayList<>();
+        for (UserNodeState node : subgraph.allNodes()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("userId", node.getUserId());
+            row.put("fullName", node.getFullName());
+            if (node.getJobTitle() != null) row.put("jobTitle", node.getJobTitle());
+            if (node.getDepartmentName() != null) row.put("departmentName", node.getDepartmentName());
+            if (node.getBranchName() != null) row.put("branchName", node.getBranchName());
+            if (node.getDynamicFacet("compensation") instanceof Map<?, ?> comp) {
+                if (comp.get("contractSalary") instanceof Map<?, ?> cMap && cMap.get("contractBaseSalaryVnd") instanceof BigDecimal base) {
+                    row.put("contractBaseSalaryVnd", base);
+                    totalBase = totalBase.add(base);
+                }
+                if (comp.get("allowance") instanceof Map<?, ?> aMap && aMap.get("effectiveMonthlyAllowanceVnd") instanceof BigDecimal allow) {
+                    row.put("effectiveMonthlyAllowanceVnd", allow);
+                    totalAllowance = totalAllowance.add(allow);
+                }
+            }
+            people.add(row);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", "OK");
+        out.put("scope", resolved.unitScope());
+        out.put("period", Map.of("month", month, "year", year));
+        out.put("unitSummary", Map.of(
+                "totalEmployees", subgraph.size(),
+                "totalContractBaseSalaryVnd", totalBase,
+                "totalMonthlyAllowanceVnd", totalAllowance
+        ));
+        out.put("employees", people);
+        String json = support.toJson(out);
+        context.addDatabaseFact(json);
+        return json;
     }
 
     private Optional<ResolvedPayslip> resolvePayslipForPeriod(Long userId, int month, int year) {
