@@ -24,6 +24,7 @@ import com.attendance.module.attendance.repository.TimesheetLineRepository;
 import com.attendance.module.attendance.repository.TimesheetPeriodRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.system.service.AuditLogService;
+import com.attendance.module.system.service.WorkflowNotificationService;
 
 import com.attendance.exception.AppException;
 import com.attendance.enums.ErrorCode;
@@ -60,6 +61,9 @@ public class PayrollWorkflowService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.attendance.module.payroll.repository.EmploymentProfileRepository employmentProfileRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private WorkflowNotificationService workflowNotificationService;
+
     @Transactional
     public PayrollRevision calculatePayroll(Long tenantId, Long timesheetPeriodId, String runType, User maker) {
         jdbc.queryForObject("SELECT id FROM compensation_policy_locks WHERE id = 1 FOR UPDATE", Long.class);
@@ -91,6 +95,22 @@ public class PayrollWorkflowService {
 
         List<PayrollRevision> existingRevs = payrollRevisionRepository
                 .findByRunIdOrderByRevisionNumberDesc(run.getId());
+        boolean hasFinalRevision = existingRevs.stream().anyMatch(rev ->
+                rev.getState() == com.attendance.enums.PayrollRevisionState.APPROVED
+                        || rev.getState() == com.attendance.enums.PayrollRevisionState.PAID);
+        if (hasFinalRevision) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Kỳ lương này đã được phê duyệt hoặc chi trả; không thể tính lại bản lương thường. Vui lòng tạo hồ sơ ở mục Kỳ điều chỉnh lương.");
+        }
+        boolean hasInProgressForCurrentTimesheet = existingRevs.stream().anyMatch(rev ->
+                (rev.getState() == com.attendance.enums.PayrollRevisionState.CALCULATED
+                        || rev.getState() == com.attendance.enums.PayrollRevisionState.VERIFIED
+                        || rev.getState() == com.attendance.enums.PayrollRevisionState.HR_CONFIRMED)
+                        && Objects.equals(rev.getTimesheetRevisionNumber(), tsPeriod.getCurrentRevision()));
+        if (hasInProgressForCurrentTimesheet) {
+            throw new AppException(ErrorCode.VALIDATION_FAILED,
+                    "Đã tồn tại bản tính lương đang xử lý cho phiên bản bảng công hiện tại. Vui lòng hoàn tất phê duyệt hoặc trả lại bản hiện tại trước khi tính lại.");
+        }
         int nextRevNo = existingRevs.isEmpty() ? 1 : existingRevs.get(0).getRevisionNumber() + 1;
 
         PayrollRevision revision = PayrollRevision.builder()
@@ -468,6 +488,19 @@ public class PayrollWorkflowService {
         auditLogService.record("CALCULATE_PAYROLL", "PayrollRevision", revision.getId(), maker,
                 "DRAFT", "CALCULATED with total net: " + totalNet);
 
+        String periodLabel = String.format("Tháng %02d/%d", tsPeriod.getMonth(), tsPeriod.getYear());
+        notifyPermissionSafe(
+                "payroll:verify",
+                maker != null && maker.getId() != null ? Set.of(maker.getId()) : Set.of(),
+                "PAYROLL_CALCULATED",
+                "Bảng lương " + periodLabel + " chờ thẩm tra",
+                String.format("Bản tính lương Lần %d (%s) đã được lập. Vui lòng kiểm tra và thẩm tra số liệu.",
+                        revision.getRevisionNumber(), periodLabel),
+                "/manager/payroll",
+                revision.getId(),
+                "HIGH"
+        );
+
         return revision;
     }
 
@@ -539,6 +572,22 @@ public class PayrollWorkflowService {
         auditLogService.record("VERIFY_PAYROLL", "PayrollRevision", revision.getId(), checker,
                 "CALCULATED", "VERIFIED");
 
+        String periodLabel = resolvePeriodLabel(revision);
+        Set<Long> excluded = new HashSet<>();
+        if (revision.getMakerId() != null) excluded.add(revision.getMakerId());
+        if (revision.getCheckerId() != null) excluded.add(revision.getCheckerId());
+        notifyPermissionSafe(
+                "payroll:hr_confirm",
+                excluded,
+                "PAYROLL_VERIFIED",
+                "Bảng lương " + periodLabel + " chờ Nhân sự xác nhận",
+                String.format("Kế toán trưởng đã thẩm tra xong bảng lương Lần %d (%s). Cần Nhân sự đối chiếu và xác nhận.",
+                        revision.getRevisionNumber(), periodLabel),
+                "/manager/payroll",
+                revision.getId(),
+                "HIGH"
+        );
+
         return revision;
     }
 
@@ -562,6 +611,18 @@ public class PayrollWorkflowService {
 
         auditLogService.record("REJECT_PAYROLL_CHECKER", "PayrollRevision", revision.getId(), checker,
                 "CALCULATED", "DRAFT: " + reason);
+
+        String periodLabel = resolvePeriodLabel(revision);
+        notifyUserSafe(
+                revision.getMakerId(),
+                "PAYROLL_REJECTED_CHECKER",
+                "Bảng lương " + periodLabel + " bị Kế toán trưởng trả lại",
+                String.format("Bản tính lương Lần %d (%s) bị trả lại ở bước thẩm tra. Lý do: %s",
+                        revision.getRevisionNumber(), periodLabel, reason != null && !reason.isBlank() ? reason.trim() : "Không nêu rõ"),
+                "/manager/payroll",
+                revision.getId(),
+                "WARNING"
+        );
 
         return revision;
     }
@@ -587,6 +648,24 @@ public class PayrollWorkflowService {
         payrollRevisionRepository.save(revision);
         auditLogService.record("HR_CONFIRM_PAYROLL", "PayrollRevision", revisionId, hr,
                 "VERIFIED", "HR_CONFIRMED");
+
+        String periodLabel = resolvePeriodLabel(revision);
+        Set<Long> excluded = new HashSet<>();
+        if (revision.getMakerId() != null) excluded.add(revision.getMakerId());
+        if (revision.getCheckerId() != null) excluded.add(revision.getCheckerId());
+        if (revision.getHrConfirmerId() != null) excluded.add(revision.getHrConfirmerId());
+        notifyPermissionSafe(
+                "payroll:approve",
+                excluded,
+                "PAYROLL_HR_CONFIRMED",
+                "Bảng lương " + periodLabel + " chờ Giám đốc phê duyệt",
+                String.format("Nhân sự đã xác nhận bảng lương Lần %d (%s). Chờ Ban Giám đốc phê duyệt để lập lệnh chi.",
+                        revision.getRevisionNumber(), periodLabel),
+                "/manager/payroll",
+                revision.getId(),
+                "HIGH"
+        );
+
         return revision;
     }
 
@@ -611,6 +690,19 @@ public class PayrollWorkflowService {
         payrollRevisionRepository.save(revision);
         auditLogService.record("HR_REJECT_PAYROLL", "PayrollRevision", revisionId, hr,
                 "VERIFIED", "INVALIDATED: " + reason.trim());
+
+        String periodLabel = resolvePeriodLabel(revision);
+        notifyUserSafe(
+                revision.getMakerId(),
+                "PAYROLL_REJECTED_HR",
+                "Bảng lương " + periodLabel + " bị Nhân sự trả lại",
+                String.format("Bản tính lương Lần %d (%s) bị Nhân sự trả lại. Lý do: %s",
+                        revision.getRevisionNumber(), periodLabel, reason.trim()),
+                "/manager/payroll",
+                revision.getId(),
+                "WARNING"
+        );
+
         return revision;
     }
 
@@ -688,6 +780,19 @@ public class PayrollWorkflowService {
         auditLogService.record("APPROVE_PAYROLL", "PayrollRevision", revision.getId(), approver,
                 "HR_CONFIRMED", "APPROVED");
 
+        String periodLabel = String.format("Tháng %02d/%d", approvingPeriod.getMonth(), approvingPeriod.getYear());
+        notifyPermissionSafe(
+                "disbursement:create",
+                Set.of(),
+                "PAYROLL_APPROVED",
+                "Bảng lương " + periodLabel + " đã duyệt — cần tạo Lệnh chi",
+                String.format("Ban Giám đốc đã phê duyệt bảng lương Lần %d (%s). Vui lòng vào mục Lệnh chi lương để khởi tạo lệnh chi.",
+                        revision.getRevisionNumber(), periodLabel),
+                "/manager/disbursements",
+                revision.getId(),
+                "HIGH"
+        );
+
         return revision;
     }
 
@@ -719,6 +824,18 @@ public class PayrollWorkflowService {
 
         auditLogService.record("REJECT_PAYROLL_APPROVER", "PayrollRevision", revision.getId(), approver,
                 "HR_CONFIRMED", "INVALIDATED: " + reason);
+
+        String periodLabel = resolvePeriodLabel(revision);
+        notifyUserSafe(
+                revision.getMakerId(),
+                "PAYROLL_REJECTED_APPROVER",
+                "Bảng lương " + periodLabel + " bị Giám đốc trả lại",
+                String.format("Bản tính lương Lần %d (%s) bị Ban Giám đốc trả lại. Lý do: %s",
+                        revision.getRevisionNumber(), periodLabel, reason.trim()),
+                "/manager/payroll",
+                revision.getId(),
+                "WARNING"
+        );
 
         return revision;
     }
@@ -939,6 +1056,67 @@ public class PayrollWorkflowService {
                 dailyItems,
                 overtimeItems
         );
+    }
+
+    private String resolvePeriodLabel(PayrollRevision revision) {
+        if (revision == null || revision.getRunId() == null) {
+            return "kỳ hiện tại";
+        }
+        try {
+            PayrollRun run = payrollRunRepository.findById(revision.getRunId()).orElse(null);
+            if (run != null && run.getTimesheetPeriodId() != null) {
+                TimesheetPeriod period = timesheetPeriodRepository.findById(run.getTimesheetPeriodId()).orElse(null);
+                if (period != null && period.getMonth() != null && period.getYear() != null) {
+                    return String.format("Tháng %02d/%d", period.getMonth(), period.getYear());
+                }
+            }
+        } catch (Exception ignored) {
+            // Fallback label
+        }
+        return "kỳ hiện tại";
+    }
+
+    private void notifyPermissionSafe(
+            String permissionCode,
+            Set<Long> excludedUserIds,
+            String eventType,
+            String title,
+            String message,
+            String actionUrl,
+            Long revisionId,
+            String severity
+    ) {
+        if (workflowNotificationService == null) {
+            return;
+        }
+        try {
+            workflowNotificationService.notifyByPermission(
+                    permissionCode, excludedUserIds, eventType, "PAYROLL",
+                    title, message, actionUrl, "PayrollRevision", revisionId, severity);
+        } catch (Exception ignored) {
+            // Non-fatal: notification failure must not roll back payroll transaction
+        }
+    }
+
+    private void notifyUserSafe(
+            Long userId,
+            String eventType,
+            String title,
+            String message,
+            String actionUrl,
+            Long revisionId,
+            String severity
+    ) {
+        if (workflowNotificationService == null || userId == null) {
+            return;
+        }
+        try {
+            workflowNotificationService.notifyUser(
+                    userId, eventType, "PAYROLL",
+                    title, message, actionUrl, "PayrollRevision", revisionId, severity);
+        } catch (Exception ignored) {
+            // Non-fatal: notification failure must not roll back payroll transaction
+        }
     }
 
     private String generatePayrollHash(Long tenantId, Long revisionId, BigDecimal totalNet) {

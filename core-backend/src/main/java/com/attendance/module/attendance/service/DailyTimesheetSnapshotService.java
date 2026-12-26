@@ -247,8 +247,8 @@ public class DailyTimesheetSnapshotService {
                 if (isNonWorkingNonNominal && hasRealAttendance && !approvedOt) {
                     boolean anyWorkingShiftOverride = dateSchedules.stream().anyMatch(s -> {
                         EffectiveDayRuleService.EffectiveDayRule sr = ruleResolver != null
-                                ? ruleResolver.resolve(user, workDate, s.getShift())
-                                : effectiveDayRuleService.resolve(user, workDate, s.getShift());
+                                ? ruleResolver.resolveForSchedule(user, workDate, s)
+                                : effectiveDayRuleService.resolveForSchedule(user, workDate, s);
                         return sr.isWorkingDay() || sr.countsInNominalWorkdays();
                     });
                     if (!anyWorkingShiftOverride) {
@@ -260,8 +260,8 @@ public class DailyTimesheetSnapshotService {
                         ? dateSchedules.stream()
                                 .filter(s -> {
                                     EffectiveDayRuleService.EffectiveDayRule sr = ruleResolver != null
-                                            ? ruleResolver.resolve(user, workDate, s.getShift())
-                                            : effectiveDayRuleService.resolve(user, workDate, s.getShift());
+                                            ? ruleResolver.resolveForSchedule(user, workDate, s)
+                                            : effectiveDayRuleService.resolveForSchedule(user, workDate, s);
                                     return sr.isWorkingDay() || sr.countsInNominalWorkdays();
                                 })
                                 .toList()
@@ -374,8 +374,8 @@ public class DailyTimesheetSnapshotService {
             Attendance a = attendanceByShift.remove(schedule.getShift().getId());
             references.add("schedule:" + schedule.getId());
             EffectiveDayRuleService.EffectiveDayRule rule = ruleResolver != null
-                    ? ruleResolver.resolve(user, date, schedule.getShift())
-                    : effectiveDayRuleService.resolve(user, date, schedule.getShift());
+                    ? ruleResolver.resolveForSchedule(user, date, schedule)
+                    : effectiveDayRuleService.resolveForSchedule(user, date, schedule);
             if (schedule.getId() != null) {
                 scheduleRulesByScheduleId.put(schedule.getId(), rule);
             }

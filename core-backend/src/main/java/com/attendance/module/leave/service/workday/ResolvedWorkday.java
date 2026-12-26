@@ -28,8 +28,32 @@ public record ResolvedWorkday(
         List<UserShiftSchedule> assignedSchedules,
         Shift primaryShift,
         boolean hasApprovedLeave,
-        List<String> overriddenRules
+        List<String> overriddenRules,
+        List<ResolvedShift> effectiveShifts
 ) {
+    public ResolvedWorkday(
+            LocalDate date,
+            DayState dayState,
+            WorkScheduleMode workScheduleMode,
+            boolean isDayOff,
+            boolean isWorkingDay,
+            boolean isPublicHoliday,
+            boolean hasExceptionOverride,
+            boolean countsInNominalWorkdays,
+            String displayLabel,
+            String ruleTitle,
+            String note,
+            EffectiveDayRule rule,
+            List<UserShiftSchedule> assignedSchedules,
+            Shift primaryShift,
+            boolean hasApprovedLeave,
+            List<String> overriddenRules
+    ) {
+        this(date, dayState, workScheduleMode, isDayOff, isWorkingDay, isPublicHoliday,
+                hasExceptionOverride, countsInNominalWorkdays, displayLabel, ruleTitle, note,
+                rule, assignedSchedules, primaryShift, hasApprovedLeave, overriddenRules, List.of());
+    }
+
     public ResolvedWorkday(
             LocalDate date,
             DayState dayState,
@@ -49,13 +73,18 @@ public record ResolvedWorkday(
     ) {
         this(date, dayState, workScheduleMode, isDayOff, isWorkingDay, isPublicHoliday,
                 hasExceptionOverride, countsInNominalWorkdays, displayLabel, ruleTitle, note,
-                rule, assignedSchedules, primaryShift, hasApprovedLeave, List.of());
+                rule, assignedSchedules, primaryShift, hasApprovedLeave, List.of(), List.of());
     }
+
     public String apiStatus() {
         return dayState.apiStatus();
     }
 
     public boolean hasAssignedShift() {
         return assignedSchedules != null && !assignedSchedules.isEmpty();
+    }
+
+    public boolean hasApprovedOvertime() {
+        return effectiveShifts != null && effectiveShifts.stream().anyMatch(ResolvedShift::isOvertime);
     }
 }

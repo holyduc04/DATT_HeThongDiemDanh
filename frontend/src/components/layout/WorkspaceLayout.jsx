@@ -1,14 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Activity, BadgeDollarSign, Building2, CalendarDays, CalendarClock, Camera, ChevronDown, ChevronRight,
-  Clock, FileCheck, FileText, History, KeyRound, LayoutDashboard, LogOut,
+  Activity, BadgeDollarSign, Bell, Building2, CalendarDays, CalendarClock, Camera, CheckCheck, ChevronDown, ChevronRight,
+  Clock, ExternalLink, FileCheck, FileText, History, KeyRound, LayoutDashboard, LogOut,
   Menu, Network, Shield, ShieldAlert, Sliders, UserPlus, UserRound, Users, Wallet, X,
 } from 'lucide-react';
-import { notification } from 'antd';
+import { Popover, notification } from 'antd';
 import { Client } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
 import { useAuth } from '../../context/AuthContext';
+import { notificationApi } from '../../api/notificationApi';
 import { UI_DOMAINS, getUiRoute, getVisibleUiRoutes } from '../../config/roleUiMap';
 import { getRoleLabel } from '../../utils/displayLabels';
 import { UI_MESSAGES } from '../../utils/uiMessages';
@@ -53,6 +54,32 @@ const domainIcons = {
 const LEAVE_WS_PERMISSIONS = ['leave:approve', 'leave:approve_ot', 'leave:read_all', 'leave:read_scope', 'leave:read'];
 const REMOTE_WS_PERMISSIONS = ['attendance:approve_remote'];
 
+const NOTIFICATION_MODULE_LABELS = {
+  PAYROLL: 'Bảng lương',
+  DISBURSEMENT: 'Lệnh chi',
+  TIMESHEET: 'Bảng công',
+  SCHEDULE: 'Lịch làm việc',
+  LEAVE: 'Đơn từ',
+  ATTENDANCE: 'Chấm công',
+  SYSTEM: 'Hệ thống',
+};
+
+const formatNotificationTime = (isoString) => {
+  if (!isoString) return '';
+  try {
+    const date = new Date(isoString);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+};
+
 const parseWsNotification = (rawBody, defaultTitle) => {
   if (!rawBody) return null;
   try {
@@ -71,11 +98,15 @@ const parseWsNotification = (rawBody, defaultTitle) => {
 
 export const WorkspaceLayout = () => {
   const { user, role, roles, permissions, logout } = useAuth();
+  const currentUserId = user?.id;
   const location = useLocation();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [flyoutDomainId, setFlyoutDomainId] = useState(null);
   const [mobileOpenDomainId, setMobileOpenDomainId] = useState(null);
+  const [workflowNotifications, setWorkflowNotifications] = useState([]);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
   const [notify, notificationHolder] = notification.useNotification();
   const flyoutRef = useRef(null);
   const domainNavRef = useRef(null);
@@ -152,8 +183,85 @@ export const WorkspaceLayout = () => {
     };
   }, [flyoutDomainId]);
 
+  const handleNotificationClick = useCallback(async (item) => {
+    if (!item) return;
+    setNotifPopoverOpen(false);
+    if (!item.read && item.id) {
+      setWorkflowNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, read: true } : n))
+      );
+      setUnreadNotifCount((prev) => Math.max(0, prev - 1));
+      try {
+        await notificationApi.markRead(item.id);
+      } catch {
+        // Bỏ qua lỗi mạng tạm thời
+      }
+    }
+    if (item.actionUrl) {
+      navigate(item.actionUrl);
+    }
+  }, [navigate]);
+
+  const handleMarkAllNotificationsRead = useCallback(async () => {
+    if (unreadNotifCount <= 0) return;
+    setWorkflowNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setUnreadNotifCount(0);
+    try {
+      await notificationApi.markAllRead();
+    } catch {
+      // Bỏ qua lỗi mạng tạm thời
+    }
+  }, [unreadNotifCount]);
+
+  const loadWorkflowNotifications = useCallback(async (showWelcomeToast = false) => {
+    if (!currentUserId) return;
+    try {
+      const feed = await notificationApi.list(30);
+      const items = Array.isArray(feed?.items) ? feed.items : [];
+      const unread = typeof feed?.unreadCount === 'number' ? feed.unreadCount : 0;
+      setWorkflowNotifications(items);
+      setUnreadNotifCount(unread);
+
+      if (showWelcomeToast && unread > 0) {
+        const welcomeKey = `wf_notif_welcome_${currentUserId}`;
+        if (!sessionStorage.getItem(welcomeKey)) {
+          sessionStorage.setItem(welcomeKey, '1');
+          const latestUnread = items.find((n) => !n.read) || items[0];
+          const toastKey = `wf-welcome-${currentUserId}`;
+          notify.info({
+            key: toastKey,
+            message: `Bạn có ${unread} thông báo nghiệp vụ chưa đọc`,
+            description: latestUnread
+              ? `${latestUnread.title}: ${latestUnread.message}`
+              : 'Mở biểu tượng chuông trên thanh tiêu đề để xem chi tiết.',
+            placement: 'topRight',
+            duration: 7,
+            btn: latestUnread?.actionUrl ? (
+              <button
+                type="button"
+                onClick={() => {
+                  notify.destroy(toastKey);
+                  handleNotificationClick(latestUnread);
+                }}
+                className="rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                Mở ngay
+              </button>
+            ) : undefined,
+          });
+        }
+      }
+    } catch {
+      // Bỏ qua lỗi mạng tạm thời
+    }
+  }, [currentUserId, notify, handleNotificationClick]);
+
   useEffect(() => {
-    if (!canReceiveLeaveNotifications && !canReceiveRemoteNotifications) return undefined;
+    loadWorkflowNotifications(true);
+  }, [loadWorkflowNotifications]);
+
+  useEffect(() => {
+    if (!currentUserId && !canReceiveLeaveNotifications && !canReceiveRemoteNotifications) return undefined;
     const client = new Client({
       webSocketFactory: () => new SockJS('/ws-attendance'),
       reconnectDelay: 5000,
@@ -176,11 +284,132 @@ export const WorkspaceLayout = () => {
             }
           });
         }
+        if (currentUserId) {
+          client.subscribe(`/topic/workflow-notifications/${currentUserId}`, (message) => {
+            try {
+              const item = JSON.parse(message.body);
+              if (!item || !item.title) return;
+              setWorkflowNotifications((prev) => {
+                if (item.id && prev.some((n) => n.id === item.id)) return prev;
+                return [item, ...prev].slice(0, 50);
+              });
+              setUnreadNotifCount((prev) => prev + 1);
+              const severity = String(item.severity || 'INFO').toUpperCase();
+              const method = severity === 'SUCCESS'
+                ? 'success'
+                : severity === 'WARNING'
+                  ? 'warning'
+                  : 'info';
+              const toastKey = `wf-live-${item.id || Date.now()}`;
+              notify[method]({
+                key: toastKey,
+                message: item.title,
+                description: item.message,
+                placement: 'topRight',
+                duration: 7,
+                btn: item.actionUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      notify.destroy(toastKey);
+                      handleNotificationClick(item);
+                    }}
+                    className="rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-700"
+                  >
+                    Mở ngay
+                  </button>
+                ) : undefined,
+              });
+            } catch {
+              // Bỏ qua frame không hợp lệ
+            }
+          });
+        }
       },
     });
     client.activate();
     return () => { client.deactivate(); };
-  }, [canReceiveLeaveNotifications, canReceiveRemoteNotifications, notify]);
+  }, [currentUserId, canReceiveLeaveNotifications, canReceiveRemoteNotifications, notify, handleNotificationClick]);
+
+  const notificationPopoverContent = (
+    <div className="w-80 sm:w-96">
+      <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-bold text-slate-900">Thông báo nghiệp vụ</span>
+          {unreadNotifCount > 0 && (
+            <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-600">
+              {unreadNotifCount} chưa đọc
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={handleMarkAllNotificationsRead}
+          disabled={unreadNotifCount === 0}
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-indigo-600 transition hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <CheckCheck size={14} />
+          <span>Đọc tất cả</span>
+        </button>
+      </div>
+      <div className="mt-2 max-h-96 space-y-1.5 overflow-y-auto pr-0.5">
+        {workflowNotifications.length === 0 ? (
+          <div className="py-8 text-center text-xs text-slate-400">
+            Chưa có thông báo nghiệp vụ nào.
+          </div>
+        ) : (
+          workflowNotifications.map((item) => {
+            const moduleLabel = NOTIFICATION_MODULE_LABELS[item.module] || 'Hệ thống';
+            const severityBadge = item.severity === 'WARNING'
+              ? 'bg-amber-50 text-amber-700 border-amber-200'
+              : item.severity === 'SUCCESS'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : item.severity === 'HIGH'
+                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                  : 'bg-slate-50 text-slate-600 border-slate-200';
+            return (
+              <button
+                key={item.id || `${item.eventType}-${item.createdAt}`}
+                type="button"
+                onClick={() => handleNotificationClick(item)}
+                className={`block w-full rounded-xl border p-2.5 text-left transition ${
+                  item.read
+                    ? 'border-slate-100 bg-white hover:bg-slate-50'
+                    : 'border-indigo-100 bg-indigo-50/40 hover:bg-indigo-50/80'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {!item.read && (
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-indigo-600" />
+                    )}
+                    <span className={`inline-flex shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${severityBadge}`}>
+                      {moduleLabel}
+                    </span>
+                  </div>
+                  <span className="shrink-0 text-[10px] text-slate-400">
+                    {formatNotificationTime(item.createdAt)}
+                  </span>
+                </div>
+                <div className="mt-1 text-xs font-semibold text-slate-900">
+                  {item.title}
+                </div>
+                <div className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-slate-600">
+                  {item.message}
+                </div>
+                {item.actionUrl && (
+                  <div className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600">
+                    <span>Mở màn hình xử lý</span>
+                    <ExternalLink size={11} />
+                  </div>
+                )}
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
 
   const handleDomainClick = (domainId) => {
     setFlyoutDomainId((cur) => (cur === domainId ? null : domainId));
@@ -418,6 +647,34 @@ export const WorkspaceLayout = () => {
               </>
             )}
             <h1 className="truncate text-sm font-bold text-slate-900 sm:text-base">{pageTitle}</h1>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Popover
+              content={notificationPopoverContent}
+              trigger="click"
+              placement="bottomRight"
+              open={notifPopoverOpen}
+              onOpenChange={(open) => {
+                setNotifPopoverOpen(open);
+                if (open) {
+                  loadWorkflowNotifications(false);
+                }
+              }}
+            >
+              <button
+                type="button"
+                aria-label="Thông báo nghiệp vụ"
+                title="Thông báo nghiệp vụ"
+                className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600"
+              >
+                <Bell size={18} />
+                {unreadNotifCount > 0 && (
+                  <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-rose-500 px-1 text-[10px] font-bold text-white">
+                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                  </span>
+                )}
+              </button>
+            </Popover>
           </div>
         </header>
         <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">

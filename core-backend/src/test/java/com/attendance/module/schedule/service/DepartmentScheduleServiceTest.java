@@ -1,5 +1,7 @@
 package com.attendance.module.schedule.service;
 
+import com.attendance.enums.ApprovalStatus;
+import com.attendance.enums.EmployeeRequestType;
 import com.attendance.enums.EmploymentStatus;
 import com.attendance.enums.ErrorCode;
 import com.attendance.exception.AppException;
@@ -8,6 +10,9 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.auth.service.DataScopeService;
+import com.attendance.module.leave.model.EmployeeRequest;
+import com.attendance.module.leave.repository.EmployeeRequestRepository;
+import com.attendance.module.leave.service.EffectiveDayRuleService;
 import com.attendance.module.payroll.model.EmploymentProfile;
 import com.attendance.module.payroll.repository.EmploymentProfileRepository;
 import com.attendance.module.schedule.model.DepartmentShiftCapacity;
@@ -21,9 +26,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.math.BigDecimal;
 import java.sql.Date;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -259,6 +267,179 @@ class DepartmentScheduleServiceTest {
             assertThat(u.id()).isEqualTo(3L);
             assertThat(u.employmentStatus()).isEqualTo("INTERN");
         });
+    }
+
+    @Test
+    void assignRejectsOverlappingShiftOnSameDay() {
+        Department department = department(11L);
+        User user = user(23L, department);
+        Shift dayShift = timedShift(5L, "Ca hành chính", LocalTime.of(8, 0), LocalTime.of(17, 0));
+        Shift afternoonShift = timedShift(6L, "Ca chiều", LocalTime.of(13, 0), LocalTime.of(21, 0));
+        Date date = Date.valueOf("2026-12-28");
+
+        givenAccessibleUser(user);
+        when(shiftRepository.findById(6L)).thenReturn(Optional.of(afternoonShift));
+        when(scheduleRepository.findByUserIdAndScheduleDateBetween(23L, Date.valueOf("2026-12-27"), Date.valueOf("2026-12-29")))
+                .thenReturn(List.of(UserShiftSchedule.builder().id(1L).user(user).shift(dayShift).scheduleDate(date).build()));
+
+        assertThatThrownBy(() -> service.assign(23L, 6L, date, null, User.builder().id(99L).build()))
+                .isInstanceOf(AppException.class)
+                .hasMessageContaining("bị trùng với ca Ca hành chính");
+        verify(scheduleRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void assignAllowsAdjacentNonOverlappingShiftsOnSameDay() {
+        Department department = department(11L);
+        User user = user(23L, department);
+        Shift dayShift = timedShift(5L, "Ca hành chính", LocalTime.of(8, 0), LocalTime.of(17, 0));
+        Shift eveningShift = timedShift(7L, "Ca tối", LocalTime.of(17, 0), LocalTime.of(22, 0));
+        Date date = Date.valueOf("2026-12-28");
+
+        givenAccessibleUser(user);
+        when(shiftRepository.findById(7L)).thenReturn(Optional.of(eveningShift));
+        when(scheduleRepository.findByUserIdAndScheduleDateBetween(23L, Date.valueOf("2026-12-27"), Date.valueOf("2026-12-29")))
+                .thenReturn(List.of(UserShiftSchedule.builder().id(1L).user(user).shift(dayShift).scheduleDate(date).build()));
+        when(departmentRepository.lockById(11L)).thenReturn(Optional.of(department));
+        when(capacityRepository.lockByDepartmentAndShift(11L, 7L)).thenReturn(Optional.empty());
+        when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(23L, date, 7L)).thenReturn(Optional.empty());
+        when(scheduleRepository.saveAndFlush(any(UserShiftSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UserShiftSchedule saved = service.assign(23L, 7L, date, "tối", User.builder().id(99L).build());
+        assertThat(saved.getShift()).isSameAs(eveningShift);
+        assertThat(saved.getUpdatedAt()).isNotNull();
+    }
+
+    @Test
+    void assignRejectsMorningShiftOverlappingPreviousNightOvernightShift() {
+        Department department = department(11L);
+        User user = user(23L, department);
+        Shift nightShift = timedShift(12L, "Ca OT đêm", LocalTime.of(20, 0), LocalTime.of(6, 0));
+        Shift earlyShift = timedShift(8L, "Ca sớm", LocalTime.of(5, 0), LocalTime.of(13, 0));
+        Date prevDate = Date.valueOf("2026-12-26");
+        Date targetDate = Date.valueOf("2026-12-27");
+
+        givenAccessibleUser(user);
+        when(shiftRepository.findById(8L)).thenReturn(Optional.of(earlyShift));
+        when(scheduleRepository.findByUserIdAndScheduleDateBetween(23L, Date.valueOf("2026-12-26"), Date.valueOf("2026-12-28")))
+                .thenReturn(List.of(UserShiftSchedule.builder().id(2L).user(user).shift(nightShift).scheduleDate(prevDate).build()));
+
+        assertThatThrownBy(() -> service.assign(23L, 8L, targetDate, null, User.builder().id(99L).build()))
+                .isInstanceOf(AppException.class)
+                .hasMessageContaining("bị trùng với ca Ca OT đêm");
+        verify(scheduleRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void assignAllowsNormalMorningShiftAfterPreviousNightShiftEnds() {
+        Department department = department(11L);
+        User user = user(23L, department);
+        Shift nightShift = timedShift(12L, "Ca OT đêm", LocalTime.of(20, 0), LocalTime.of(6, 0));
+        Shift officeShift = timedShift(5L, "Ca hành chính", LocalTime.of(8, 0), LocalTime.of(17, 0));
+        Date prevDate = Date.valueOf("2026-12-26");
+        Date targetDate = Date.valueOf("2026-12-27");
+
+        givenAccessibleUser(user);
+        when(shiftRepository.findById(5L)).thenReturn(Optional.of(officeShift));
+        when(scheduleRepository.findByUserIdAndScheduleDateBetween(23L, Date.valueOf("2026-12-26"), Date.valueOf("2026-12-28")))
+                .thenReturn(List.of(UserShiftSchedule.builder().id(2L).user(user).shift(nightShift).scheduleDate(prevDate).build()));
+        when(departmentRepository.lockById(11L)).thenReturn(Optional.of(department));
+        when(capacityRepository.lockByDepartmentAndShift(11L, 5L)).thenReturn(Optional.empty());
+        when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(23L, targetDate, 5L)).thenReturn(Optional.empty());
+        when(scheduleRepository.saveAndFlush(any(UserShiftSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UserShiftSchedule saved = service.assign(23L, 5L, targetDate, null, User.builder().id(99L).build());
+        assertThat(saved.getShift()).isSameAs(officeShift);
+    }
+
+    @Test
+    void assignRejectsOvernightShiftOverlappingNextMorningShift() {
+        Department department = department(11L);
+        User user = user(23L, department);
+        Shift nightShift = timedShift(12L, "Ca OT đêm", LocalTime.of(20, 0), LocalTime.of(6, 0));
+        Shift earlyNextDay = timedShift(8L, "Ca sáng sớm", LocalTime.of(5, 0), LocalTime.of(13, 0));
+        Date targetDate = Date.valueOf("2026-12-26");
+        Date nextDate = Date.valueOf("2026-12-27");
+
+        givenAccessibleUser(user);
+        when(shiftRepository.findById(12L)).thenReturn(Optional.of(nightShift));
+        when(scheduleRepository.findByUserIdAndScheduleDateBetween(23L, Date.valueOf("2026-12-25"), Date.valueOf("2026-12-27")))
+                .thenReturn(List.of(UserShiftSchedule.builder().id(3L).user(user).shift(earlyNextDay).scheduleDate(nextDate).build()));
+
+        assertThatThrownBy(() -> service.assign(23L, 12L, targetDate, null, User.builder().id(99L).build()))
+                .isInstanceOf(AppException.class)
+                .hasMessageContaining("bị trùng với ca Ca sáng sớm");
+        verify(scheduleRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void assignRejectsOverlapWithApprovedOvertimeRequest() {
+        EmployeeRequestRepository reqRepo = mock(EmployeeRequestRepository.class);
+        ReflectionTestUtils.setField(service, "employeeRequestRepository", reqRepo);
+        try {
+            Department department = department(11L);
+            User user = user(23L, department);
+            Shift nightShift = timedShift(12L, "Ca đêm", LocalTime.of(21, 0), LocalTime.of(5, 0));
+            Date date = Date.valueOf("2026-12-26");
+
+            givenAccessibleUser(user);
+            when(shiftRepository.findById(12L)).thenReturn(Optional.of(nightShift));
+            when(scheduleRepository.findByUserIdAndScheduleDateBetween(23L, Date.valueOf("2026-12-25"), Date.valueOf("2026-12-27")))
+                    .thenReturn(List.of());
+            when(reqRepo.findByRequestTypeAndUserIdAndStatusInAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+                    EmployeeRequestType.OVERTIME, 23L, List.of(ApprovalStatus.APPROVED),
+                    Date.valueOf("2026-12-27"), Date.valueOf("2026-12-25")))
+                    .thenReturn(List.of(EmployeeRequest.builder()
+                            .id(117L).user(user).requestType(EmployeeRequestType.OVERTIME).status(ApprovalStatus.APPROVED)
+                            .startDate(date).endDate(date)
+                            .payloadJson("{\"otShiftId\":12,\"otStartAt\":\"2026-12-26 20:00:00\",\"otEndAt\":\"2026-12-27 06:00:00\"}")
+                            .build()));
+
+            assertThatThrownBy(() -> service.assign(23L, 12L, date, null, User.builder().id(99L).build()))
+                    .isInstanceOf(AppException.class)
+                    .hasMessageContaining("đơn tăng ca (OT) đã duyệt");
+            verify(scheduleRepository, never()).saveAndFlush(any());
+        } finally {
+            ReflectionTestUtils.setField(service, "employeeRequestRepository", null);
+        }
+    }
+
+    @Test
+    void assignIgnoresSuppressedOldShiftOnCanceledDayOffUnderLifo() {
+        EffectiveDayRuleService ruleService = mock(EffectiveDayRuleService.class);
+        ReflectionTestUtils.setField(service, "effectiveDayRuleService", ruleService);
+        try {
+            Department department = department(11L);
+            User user = user(23L, department);
+            Shift oldCanceledOffice = timedShift(5L, "Ca hành chính", LocalTime.of(8, 0), LocalTime.of(17, 0));
+            Shift newManualShift = timedShift(6L, "Ca trực bù", LocalTime.of(9, 0), LocalTime.of(15, 0));
+            Date date = Date.valueOf("2026-12-26");
+            UserShiftSchedule suppressedOld = UserShiftSchedule.builder()
+                    .id(4385L).user(user).shift(oldCanceledOffice).scheduleDate(date).updatedAt(null).build();
+
+            givenAccessibleUser(user);
+            when(shiftRepository.findById(6L)).thenReturn(Optional.of(newManualShift));
+            when(scheduleRepository.findByUserIdAndScheduleDateBetween(23L, Date.valueOf("2026-12-25"), Date.valueOf("2026-12-27")))
+                    .thenReturn(List.of(suppressedOld));
+            when(ruleService.resolveForSchedule(user, LocalDate.of(2026, 12, 26), suppressedOld))
+                    .thenReturn(new EffectiveDayRuleService.EffectiveDayRule(
+                            11L, "Hủy thứ 7", false, false, null, null, 480, 0, 480,
+                            new BigDecimal("1.00"), false, "REST_DAY", false, false, false));
+            when(departmentRepository.lockById(11L)).thenReturn(Optional.of(department));
+            when(capacityRepository.lockByDepartmentAndShift(11L, 6L)).thenReturn(Optional.empty());
+            when(scheduleRepository.findByUserIdAndScheduleDateAndShiftId(23L, date, 6L)).thenReturn(Optional.empty());
+            when(scheduleRepository.saveAndFlush(any(UserShiftSchedule.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            UserShiftSchedule saved = service.assign(23L, 6L, date, "trực bù", User.builder().id(99L).build());
+            assertThat(saved.getShift()).isSameAs(newManualShift);
+            assertThat(saved.getUpdatedAt()).isNotNull();
+        } finally {
+            ReflectionTestUtils.setField(service, "effectiveDayRuleService", null);
+        }
+    }
+
+    private static Shift timedShift(Long id, String name, LocalTime start, LocalTime end) {
+        return Shift.builder().id(id).shiftName(name).startTime(start).endTime(end).build();
     }
 
     private void givenAccessibleUser(User user) {

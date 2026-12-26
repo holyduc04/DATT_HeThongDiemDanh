@@ -65,24 +65,6 @@ public class ScheduleController {
             end = start.plusDays(61);
         }
 
-        java.util.Map<java.time.LocalDate, List<com.attendance.module.leave.model.EmployeeRequest>> otByDate = new java.util.HashMap<>();
-        if (employeeRequestRepository != null) {
-            List<com.attendance.module.leave.model.EmployeeRequest> approvedOts = employeeRequestRepository
-                    .findByRequestTypeAndUserIdAndStatusInAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
-                            com.attendance.enums.EmployeeRequestType.OVERTIME,
-                            userId,
-                            List.of(com.attendance.enums.ApprovalStatus.APPROVED),
-                            Date.valueOf(end),
-                            Date.valueOf(start));
-            if (approvedOts != null) {
-                for (var ot : approvedOts) {
-                    if (ot.getStartDate() != null) {
-                        otByDate.computeIfAbsent(ot.getStartDate().toLocalDate(), k -> new java.util.ArrayList<>()).add(ot);
-                    }
-                }
-            }
-        }
-
         java.time.format.DateTimeFormatter hmFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
         List<com.attendance.module.leave.service.workday.ResolvedWorkday> resolvedDays =
                 workdayResolutionCoordinator.resolveRange(currentUser, start, end);
@@ -90,53 +72,29 @@ public class ScheduleController {
         for (var resolved : resolvedDays) {
             java.time.LocalDate cur = resolved.date();
             List<java.util.Map<String, Object>> shifts = new java.util.ArrayList<>();
-            java.util.Set<Long> includedShiftIds = new java.util.HashSet<>();
-            for (UserShiftSchedule s : resolved.assignedSchedules()) {
-                if (s.getShift() != null) {
-                    includedShiftIds.add(s.getShift().getId());
-                    java.util.Map<String, Object> sh = new java.util.LinkedHashMap<>();
-                    sh.put("id", s.getId());
-                    sh.put("shiftId", s.getShift().getId());
-                    sh.put("shiftName", s.getShift().getShiftName());
-                    sh.put("startTime", s.getShift().getStartTime() != null ? s.getShift().getStartTime().toString().substring(0, 5) : "");
-                    sh.put("endTime", s.getShift().getEndTime() != null ? s.getShift().getEndTime().toString().substring(0, 5) : "");
-                    if (effectiveDayRuleService != null) {
-                        var shiftRule = effectiveDayRuleService.resolve(currentUser, cur, s.getShift());
-                        if (shiftRule.isWorkingDay() && shiftRule.effectiveStart() != null && shiftRule.effectiveEnd() != null) {
-                            sh.put("effectiveStartTime", shiftRule.effectiveStart().format(hmFmt));
-                            sh.put("effectiveEndTime", shiftRule.effectiveEnd().format(hmFmt));
-                        }
-                        sh.put("allowRemoteWithoutGps", shiftRule.allowRemoteWithoutGps());
-                        sh.put("waiveLate", shiftRule.waiveLate());
-                        sh.put("waiveEarlyLeave", shiftRule.waiveEarlyLeave());
-                    }
-                    sh.put("isOvertime", false);
-                    sh.put("note", s.getNote());
-                    shifts.add(sh);
-                }
-            }
-            for (var ot : otByDate.getOrDefault(cur, List.of())) {
-                var otPayload = com.attendance.module.leave.model.EmployeeRequestPayload.parseLeave(ot.getPayloadJson());
-                Long otShiftId = otPayload.otShiftId();
-                if (otShiftId == null || includedShiftIds.contains(otShiftId)) continue;
-                Shift otShift = shiftRepository.findById(otShiftId).orElse(null);
-                if (otShift == null) continue;
-                includedShiftIds.add(otShiftId);
+            for (var eff : resolved.effectiveShifts()) {
                 java.util.Map<String, Object> sh = new java.util.LinkedHashMap<>();
-                sh.put("id", "ot-" + ot.getId());
-                sh.put("shiftId", otShift.getId());
-                sh.put("shiftName", otShift.getShiftName());
-                String st = otPayload.otStartLocalDateTime() != null
-                        ? otPayload.otStartLocalDateTime().format(hmFmt)
-                        : (otShift.getStartTime() != null ? otShift.getStartTime().format(hmFmt) : "");
-                String et = otPayload.otEndLocalDateTime() != null
-                        ? otPayload.otEndLocalDateTime().format(hmFmt)
-                        : (otShift.getEndTime() != null ? otShift.getEndTime().format(hmFmt) : "");
-                sh.put("startTime", st);
-                sh.put("endTime", et);
-                sh.put("isOvertime", true);
-                sh.put("otRequestId", ot.getId());
-                sh.put("note", "Tăng ca đã duyệt");
+                sh.put("id", eff.isOvertime() ? eff.id() : eff.scheduleId());
+                sh.put("shiftId", eff.shiftId());
+                sh.put("shiftCode", eff.shiftCode());
+                sh.put("shiftName", eff.shiftName());
+                sh.put("startTime", eff.startTime());
+                sh.put("endTime", eff.endTime());
+                if (eff.effectiveStartTime() != null && eff.effectiveEndTime() != null) {
+                    sh.put("effectiveStartTime", eff.effectiveStartTime());
+                    sh.put("effectiveEndTime", eff.effectiveEndTime());
+                }
+                if (eff.isOvertime()) {
+                    sh.put("isOvertime", true);
+                    sh.put("otRequestId", eff.otRequestId());
+                } else {
+                    sh.put("isOvertime", false);
+                    sh.put("overridesDayOff", eff.overridesDayOff());
+                    sh.put("allowRemoteWithoutGps", eff.allowRemoteWithoutGps());
+                    sh.put("waiveLate", eff.waiveLate());
+                    sh.put("waiveEarlyLeave", eff.waiveEarlyLeave());
+                }
+                sh.put("note", eff.note());
                 shifts.add(sh);
             }
 

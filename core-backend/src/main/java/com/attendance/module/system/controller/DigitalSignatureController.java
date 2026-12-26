@@ -45,7 +45,7 @@ public class DigitalSignatureController {
     }
 
     @GetMapping("/public-key")
-    @PreAuthorize("hasAnyAuthority('payroll:sign_lock', 'payroll:read_all', 'payroll:export_unc')")
+    @PreAuthorize("hasAnyAuthority('bank:config', 'payroll:sign_lock', 'payroll:read_all', 'payroll:export_unc')")
     @Operation(summary = "Lấy Public Key PEM của doanh nghiệp", description = "Tải về Khóa công khai chuẩn X.509 PEM dùng để chia sẻ cho Ngân hàng hoặc bên thứ ba xác thực.")
     public ApiResponse<DigitalSignatureKeyResponseDTO> getPublicKey() {
         Long tenantId = dataScopeService.currentTenantId();

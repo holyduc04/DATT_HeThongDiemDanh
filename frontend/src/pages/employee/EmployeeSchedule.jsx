@@ -146,8 +146,10 @@ export const EmployeeSchedule = () => {
                       const waiveLate = Boolean(item.waiveLate ?? dayInfo?.waiveLate);
                       const waiveEarly = Boolean(item.waiveEarlyLeave ?? dayInfo?.waiveEarlyLeave);
 
-                      const hasRuleOverride = Boolean(dayInfo?.hasExceptionOverride || dayInfo?.isMakeupWorkday);
-                      const ruleBadgeText = dayInfo?.ruleTitle || 'Điều chỉnh lịch làm';
+                      const hasRuleOverride = Boolean(item.overridesDayOff || dayInfo?.hasExceptionOverride || dayInfo?.isMakeupWorkday);
+                      const ruleBadgeText = item.overridesDayOff
+                        ? 'Phân ca bổ sung'
+                        : (dayInfo?.ruleTitle || 'Điều chỉnh lịch làm');
 
                       return (
                         <div key={item.id ?? `${key}-${idx}`} className={`rounded-lg border bg-white p-2 text-xs font-semibold ${hasRuleOverride ? 'border-amber-200 text-amber-800' : 'border-indigo-100 text-indigo-800'}`}>

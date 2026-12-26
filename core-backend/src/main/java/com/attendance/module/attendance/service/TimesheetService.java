@@ -9,6 +9,7 @@ import com.attendance.module.auth.model.User;
 import com.attendance.module.auth.repository.DepartmentRepository;
 import com.attendance.module.auth.service.DataScopeService;
 import com.attendance.module.system.service.AuditLogService;
+import com.attendance.module.system.service.WorkflowNotificationService;
 
 import com.attendance.enums.DisbursementOrderStatus;
 import com.attendance.enums.TimesheetDeptConfirmationStatus;
@@ -59,6 +60,9 @@ public class TimesheetService {
 
     @Autowired(required = false)
     private TimesheetDraftService timesheetDraftService;
+
+    @Autowired(required = false)
+    private WorkflowNotificationService workflowNotificationService;
 
     private final PeriodClosingGate periodClosingGate = new PeriodClosingGate();
 
@@ -311,6 +315,26 @@ public class TimesheetService {
                         + (acknowledgeUnconfirmedDepartments && !unconfirmedDepts.isEmpty()
                         ? "; operator acknowledged unconfirmed departments: " + String.join(", ", unconfirmedDepts)
                         : ""));
+
+        if (workflowNotificationService != null) {
+            try {
+                workflowNotificationService.notifyByPermission(
+                        "payroll:calculate",
+                        Set.of(),
+                        "TIMESHEET_LOCKED",
+                        "TIMESHEET",
+                        String.format("Kỳ công Tháng %02d/%d đã khóa", period.getMonth(), period.getYear()),
+                        String.format("Bảng công Tháng %02d/%d (Lần %d) đã được khóa. Đã sẵn sàng để lập bảng tính lương.",
+                                period.getMonth(), period.getYear(), period.getCurrentRevision()),
+                        "/manager/payroll",
+                        "TimesheetPeriod",
+                        period.getId(),
+                        "HIGH"
+                );
+            } catch (Exception ignored) {
+                // Non-fatal: notification failure must not roll back timesheet lock
+            }
+        }
 
         return period;
     }

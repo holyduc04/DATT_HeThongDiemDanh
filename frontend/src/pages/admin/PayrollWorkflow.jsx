@@ -10,10 +10,11 @@ import { PayrollPayslipDetailModal } from '../../components/payroll/PayrollPaysl
 
 const money = (value) => `${Number(value || 0).toLocaleString('vi-VN')} đ`;
 const approvedStates = ['APPROVED', 'PAID'];
+const inProgressStates = ['CALCULATED', 'VERIFIED', 'HR_CONFIRMED'];
 
 export const PayrollWorkflow = () => {
   const { message } = App.useApp();
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const today = dayjs();
   const [month, setMonth] = useState(today.month() + 1);
   const [year, setYear] = useState(today.year());
@@ -69,11 +70,51 @@ export const PayrollWorkflow = () => {
   }, [selectedRevisionId, linesRefreshKey, message]);
 
   const revisions = period?.revisions || [];
+  const sortedRevisions = useMemo(() => [...revisions]
+    .sort((a, b) => (b.revisionNumber || 0) - (a.revisionNumber || 0)), [revisions]);
+  const latestRevision = sortedRevisions[0] || null;
   const selectedRevision = revisions.find((item) => item.id === selectedRevisionId);
   const isApproved = approvedStates.includes(selectedRevision?.state);
-  const revisionOptions = useMemo(() => [...revisions]
-    .sort((a, b) => (b.revisionNumber || 0) - (a.revisionNumber || 0))
-    .map((item) => ({ value: item.id, label: `Lần ${item.revisionNumber || 1} · ${getPayrollRevisionStatusLabel(item.state)}` })), [revisions]);
+  const hasFinalRevision = revisions.some((item) => approvedStates.includes(item.state));
+  const hasActiveRevisionForCurrentTimesheet = revisions.some((item) => (
+    inProgressStates.includes(item.state)
+    && (period?.timesheetCurrentRevision == null || item.timesheetRevisionNumber === period.timesheetCurrentRevision)
+  ));
+  const isActionableSelectedRevision = Boolean(
+    selectedRevision && latestRevision && selectedRevision.id === latestRevision.id && !hasFinalRevision,
+  );
+  const currentUserId = user?.id ?? null;
+  const canShowCalculate = Boolean(
+    canCalculate
+    && period?.timesheetPeriodId
+    && period.timesheetStatus === 'LOCKED'
+    && !hasFinalRevision
+    && !hasActiveRevisionForCurrentTimesheet,
+  );
+  const canShowVerify = Boolean(
+    canVerify
+    && isActionableSelectedRevision
+    && selectedRevision?.state === 'CALCULATED'
+    && (currentUserId == null || currentUserId !== selectedRevision?.makerId),
+  );
+  const canShowConfirmHr = Boolean(
+    canConfirmHr
+    && isActionableSelectedRevision
+    && selectedRevision?.state === 'VERIFIED'
+    && (currentUserId == null || (currentUserId !== selectedRevision?.makerId && currentUserId !== selectedRevision?.checkerId)),
+  );
+  const canShowApprove = Boolean(
+    canApprove
+    && isActionableSelectedRevision
+    && selectedRevision?.state === 'HR_CONFIRMED'
+    && (currentUserId == null || (
+      currentUserId !== selectedRevision?.makerId
+      && currentUserId !== selectedRevision?.checkerId
+      && currentUserId !== selectedRevision?.hrConfirmerId
+    )),
+  );
+  const revisionOptions = useMemo(() => sortedRevisions
+    .map((item) => ({ value: item.id, label: `Lần ${item.revisionNumber || 1} · ${getPayrollRevisionStatusLabel(item.state)}` })), [sortedRevisions]);
 
   const changeState = async (operation, success) => {
     if (!selectedRevisionId) return;
@@ -159,13 +200,13 @@ export const PayrollWorkflow = () => {
       {selectedRevision && <p className="text-xs text-slate-500">Lần tính {selectedRevision.revisionNumber || 1}</p>}
       {selectedRevision?.hrConfirmedAt && <p className="text-xs text-slate-500">Nhân sự xác nhận lúc {new Date(selectedRevision.hrConfirmedAt).toLocaleString('vi-VN')}</p>}
       <div className="flex flex-wrap gap-2">
-        {canCalculate && period?.timesheetPeriodId && period.timesheetStatus === 'LOCKED' && <Popconfirm title="Tạo bản tính lương mới từ kỳ công đã khóa?" onConfirm={calculate}><Button loading={busy}>Tính lương</Button></Popconfirm>}
-        {canVerify && selectedRevision?.state === 'CALCULATED' && <Popconfirm title="Xác nhận thẩm tra bản lương này?" onConfirm={() => changeState(payrollWorkflowApi.verify, 'Đã thẩm tra bản lương.')}><Button type="primary" loading={busy}>Thẩm tra</Button></Popconfirm>}
-        {canConfirmHr && selectedRevision?.state === 'VERIFIED' && <Popconfirm title="Xác nhận bảng lương sau khi kiểm tra nhân sự và kỳ công?" onConfirm={() => changeState(payrollWorkflowApi.confirmByHr, 'Nhân sự đã xác nhận bảng lương.')}><Button type="primary" loading={busy}>Nhân sự xác nhận</Button></Popconfirm>}
-        {canApprove && selectedRevision?.state === 'HR_CONFIRMED' && <Popconfirm title="Phê duyệt bản lương đã được Nhân sự xác nhận?" onConfirm={() => changeState(payrollWorkflowApi.approve, 'Đã phê duyệt bản lương.')}><Button type="primary" loading={busy}>Phê duyệt</Button></Popconfirm>}
-        {canVerify && selectedRevision?.state === 'CALCULATED' && <Button danger loading={busy} onClick={() => setRejectStage('checker')}>Trả lại khi thẩm tra</Button>}
-        {canConfirmHr && selectedRevision?.state === 'VERIFIED' && <Button danger loading={busy} onClick={() => setRejectStage('hr')}>Nhân sự trả lại</Button>}
-        {canApprove && selectedRevision?.state === 'HR_CONFIRMED' && <Button danger loading={busy} onClick={() => setRejectStage('approver')}>Trả lại khi phê duyệt</Button>}
+        {canShowCalculate && <Popconfirm title="Tạo bản tính lương mới từ kỳ công đã khóa?" onConfirm={calculate}><Button loading={busy}>Tính lương</Button></Popconfirm>}
+        {canShowVerify && <Popconfirm title="Xác nhận thẩm tra bản lương này?" onConfirm={() => changeState(payrollWorkflowApi.verify, 'Đã thẩm tra bản lương.')}><Button type="primary" loading={busy}>Thẩm tra</Button></Popconfirm>}
+        {canShowConfirmHr && <Popconfirm title="Xác nhận bảng lương sau khi kiểm tra nhân sự và kỳ công?" onConfirm={() => changeState(payrollWorkflowApi.confirmByHr, 'Nhân sự đã xác nhận bảng lương.')}><Button type="primary" loading={busy}>Nhân sự xác nhận</Button></Popconfirm>}
+        {canShowApprove && <Popconfirm title="Phê duyệt bản lương đã được Nhân sự xác nhận?" onConfirm={() => changeState(payrollWorkflowApi.approve, 'Đã phê duyệt bản lương.')}><Button type="primary" loading={busy}>Phê duyệt</Button></Popconfirm>}
+        {canShowVerify && <Button danger loading={busy} onClick={() => setRejectStage('checker')}>Trả lại khi thẩm tra</Button>}
+        {canShowConfirmHr && <Button danger loading={busy} onClick={() => setRejectStage('hr')}>Nhân sự trả lại</Button>}
+        {canShowApprove && <Button danger loading={busy} onClick={() => setRejectStage('approver')}>Trả lại khi phê duyệt</Button>}
       </div>
       <Table
         rowKey="id"

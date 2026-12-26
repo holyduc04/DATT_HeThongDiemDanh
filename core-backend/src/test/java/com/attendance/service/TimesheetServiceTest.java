@@ -212,7 +212,8 @@ public class TimesheetServiceTest {
 
         assertEquals(com.attendance.enums.TimesheetPeriodStatus.LOCKED, locked.getStatus());
         assertNotNull(locked.getContentHash());
-        verify(dailyTimesheetSnapshotService).snapshot(1L, 1, 10, 2026);
+        verify(dailyTimesheetSnapshotService).snapshot(1L, 1,
+                java.time.LocalDate.of(2026, 10, 1), java.time.LocalDate.of(2026, 10, 31));
         verify(auditLogService, times(1)).record(eq("LOCK_TIMESHEET_COMPANY"), any(), any(), any(User.class), any(), any());
     }
 

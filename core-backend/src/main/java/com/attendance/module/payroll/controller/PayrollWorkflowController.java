@@ -46,7 +46,12 @@ public class PayrollWorkflowController {
     private final DataScopeService dataScopeService;
 
     public record PeriodWorkflowView(Long timesheetPeriodId, String timesheetStatus,
-            List<PayrollRun> runs, List<PayrollRevision> revisions) {}
+            Integer timesheetCurrentRevision, List<PayrollRun> runs, List<PayrollRevision> revisions) {
+        public PeriodWorkflowView(Long timesheetPeriodId, String timesheetStatus,
+                List<PayrollRun> runs, List<PayrollRevision> revisions) {
+            this(timesheetPeriodId, timesheetStatus, null, runs, revisions);
+        }
+    }
     public record CalculatePayrollRequest(Long timesheetPeriodId, String runType) {}
     public record RejectPayrollRequest(String reason) {}
     private static final List<String> METADATA_PERMISSIONS = List.of(
@@ -74,8 +79,9 @@ public class PayrollWorkflowController {
         boolean canStartCalculation = revisions.isEmpty() && canCalculateWholePeriod(period);
         Long visiblePeriodId = canStartCalculation || !revisions.isEmpty() ? period.getId() : null;
         String visibleStatus = visiblePeriodId == null ? null : period.getStatus().value();
+        Integer visibleTimesheetRev = visiblePeriodId == null ? null : period.getCurrentRevision();
         return ResponseEntity.ok(ApiResponse.success(new PeriodWorkflowView(visiblePeriodId,
-                visibleStatus, scopedRuns, revisions)));
+                visibleStatus, visibleTimesheetRev, scopedRuns, revisions)));
     }
 
     @PostMapping("/calculate")

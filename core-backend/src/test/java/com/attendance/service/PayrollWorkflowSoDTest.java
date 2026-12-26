@@ -255,4 +255,138 @@ public class PayrollWorkflowSoDTest {
         assertNotNull(approved.getApprovedAt());
         verify(auditLogService, times(1)).record(eq("APPROVE_PAYROLL"), any(), any(), any(User.class), any(), any());
     }
+
+    @Test
+    @DisplayName("Maker tính lương: Chặn tính lặp khi đã có bản CALCULATED trên cùng phiên bản bảng công")
+    void testCalculate_BlocksDuplicateWhenInProgressOnSameTimesheetRevision() {
+        when(jdbc.queryForObject(contains("compensation_policy_locks"), eq(Long.class))).thenReturn(1L);
+        TimesheetPeriod lockedPeriod = TimesheetPeriod.builder()
+                .id(100L).month(11).year(2026).status(TimesheetPeriodStatus.LOCKED).currentRevision(2).build();
+        when(timesheetPeriodRepository.findById(100L)).thenReturn(Optional.of(lockedPeriod));
+
+        PayrollRun run = PayrollRun.builder().id(50L).timesheetPeriodId(100L).runType("REGULAR").runNo(1).build();
+        when(payrollRunRepository.findByTimesheetPeriodIdAndRunTypeAndRunNo(100L, "REGULAR", 1))
+                .thenReturn(Optional.of(run));
+        PayrollRevision activeRev = PayrollRevision.builder()
+                .id(501L).runId(50L).revisionNumber(1).timesheetRevisionNumber(2)
+                .state(PayrollRevisionState.CALCULATED).makerId(maker.getId()).build();
+        when(payrollRevisionRepository.findByRunIdOrderByRevisionNumberDesc(50L))
+                .thenReturn(List.of(activeRev));
+
+        AppException ex = assertThrows(AppException.class,
+                () -> workflowService.calculatePayroll(1L, 100L, "REGULAR", maker));
+        assertTrue(ex.getMessage().contains("đang xử lý"));
+        verify(payrollRevisionRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Maker tính lương: Chặn tính lặp khi bản lương đang ở VERIFIED hoặc HR_CONFIRMED trên cùng bảng công")
+    void testCalculate_BlocksDuplicateWhenVerifiedOrHrConfirmedOnSameTimesheetRevision() {
+        when(jdbc.queryForObject(contains("compensation_policy_locks"), eq(Long.class))).thenReturn(1L);
+        TimesheetPeriod lockedPeriod = TimesheetPeriod.builder()
+                .id(100L).month(11).year(2026).status(TimesheetPeriodStatus.LOCKED).currentRevision(1).build();
+        when(timesheetPeriodRepository.findById(100L)).thenReturn(Optional.of(lockedPeriod));
+        PayrollRun run = PayrollRun.builder().id(50L).timesheetPeriodId(100L).runType("REGULAR").runNo(1).build();
+        when(payrollRunRepository.findByTimesheetPeriodIdAndRunTypeAndRunNo(100L, "REGULAR", 1))
+                .thenReturn(Optional.of(run));
+
+        for (PayrollRevisionState blockedState : List.of(PayrollRevisionState.VERIFIED, PayrollRevisionState.HR_CONFIRMED)) {
+            PayrollRevision activeRev = PayrollRevision.builder()
+                    .id(502L).runId(50L).revisionNumber(1).timesheetRevisionNumber(1)
+                    .state(blockedState).makerId(maker.getId()).build();
+            when(payrollRevisionRepository.findByRunIdOrderByRevisionNumberDesc(50L))
+                    .thenReturn(List.of(activeRev));
+
+            AppException ex = assertThrows(AppException.class,
+                    () -> workflowService.calculatePayroll(1L, 100L, "REGULAR", maker));
+            assertTrue(ex.getMessage().contains("đang xử lý"));
+        }
+        verify(payrollRevisionRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Maker tính lương: Chặn tính lại khi kỳ đã có bản APPROVED hoặc PAID (bắt buộc qua Kỳ điều chỉnh lương)")
+    void testCalculate_BlocksWhenAlreadyApprovedOrPaid() {
+        when(jdbc.queryForObject(contains("compensation_policy_locks"), eq(Long.class))).thenReturn(1L);
+        TimesheetPeriod lockedPeriod = TimesheetPeriod.builder()
+                .id(100L).month(11).year(2026).status(TimesheetPeriodStatus.LOCKED).currentRevision(3).build();
+        when(timesheetPeriodRepository.findById(100L)).thenReturn(Optional.of(lockedPeriod));
+        PayrollRun run = PayrollRun.builder().id(50L).timesheetPeriodId(100L).runType("REGULAR").runNo(1).build();
+        when(payrollRunRepository.findByTimesheetPeriodIdAndRunTypeAndRunNo(100L, "REGULAR", 1))
+                .thenReturn(Optional.of(run));
+
+        for (PayrollRevisionState finalState : List.of(PayrollRevisionState.APPROVED, PayrollRevisionState.PAID)) {
+            PayrollRevision finalRev = PayrollRevision.builder()
+                    .id(503L).runId(50L).revisionNumber(1).timesheetRevisionNumber(1)
+                    .state(finalState).makerId(maker.getId()).build();
+            when(payrollRevisionRepository.findByRunIdOrderByRevisionNumberDesc(50L))
+                    .thenReturn(List.of(finalRev));
+
+            AppException ex = assertThrows(AppException.class,
+                    () -> workflowService.calculatePayroll(1L, 100L, "REGULAR", maker));
+            assertTrue(ex.getMessage().contains("đã được phê duyệt hoặc chi trả"));
+        }
+        verify(payrollRevisionRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Maker tính lương: Cho phép tính bản mới khi bản trước đã bị trả lại (INVALIDATED)")
+    void testCalculate_AllowsRecalculateAfterRejection() {
+        when(jdbc.queryForObject(contains("compensation_policy_locks"), eq(Long.class))).thenReturn(1L);
+        when(jdbc.queryForObject(contains("payroll_revision_cutover"), eq(java.sql.Date.class)))
+                .thenReturn(java.sql.Date.valueOf("2026-01-01"));
+        TimesheetPeriod lockedPeriod = TimesheetPeriod.builder()
+                .id(100L).month(11).year(2026).status(TimesheetPeriodStatus.LOCKED).currentRevision(1).build();
+        when(timesheetPeriodRepository.findById(100L)).thenReturn(Optional.of(lockedPeriod));
+        PayrollRun run = PayrollRun.builder().id(50L).timesheetPeriodId(100L).runType("REGULAR").runNo(1).build();
+        when(payrollRunRepository.findByTimesheetPeriodIdAndRunTypeAndRunNo(100L, "REGULAR", 1))
+                .thenReturn(Optional.of(run));
+        PayrollRevision rejectedRev = PayrollRevision.builder()
+                .id(501L).runId(50L).revisionNumber(1).timesheetRevisionNumber(1)
+                .state(PayrollRevisionState.INVALIDATED).makerId(maker.getId()).build();
+        when(payrollRevisionRepository.findByRunIdOrderByRevisionNumberDesc(50L))
+                .thenReturn(List.of(rejectedRev));
+        when(payrollRevisionRepository.save(any(PayrollRevision.class))).thenAnswer(inv -> {
+            PayrollRevision r = inv.getArgument(0);
+            r.setId(502L);
+            return r;
+        });
+        when(timesheetLineRepository.findByPeriodIdAndRevisionNumber(100L, 1)).thenReturn(List.of());
+        when(dailyLineRepository.findByPeriodIdAndRevisionNumber(100L, 1)).thenReturn(List.of());
+
+        PayrollRevision rev2 = workflowService.calculatePayroll(1L, 100L, "REGULAR", maker);
+        assertEquals(2, rev2.getRevisionNumber());
+        assertEquals(PayrollRevisionState.CALCULATED, rev2.getState());
+    }
+
+    @Test
+    @DisplayName("Maker tính lương: Cho phép tính bản mới khi bảng công đã mở khóa & chốt lại phiên bản mới hơn")
+    void testCalculate_AllowsRecalculateWhenNewerTimesheetRevisionLocked() {
+        when(jdbc.queryForObject(contains("compensation_policy_locks"), eq(Long.class))).thenReturn(1L);
+        when(jdbc.queryForObject(contains("payroll_revision_cutover"), eq(java.sql.Date.class)))
+                .thenReturn(java.sql.Date.valueOf("2026-01-01"));
+        TimesheetPeriod lockedPeriod = TimesheetPeriod.builder()
+                .id(100L).month(11).year(2026).status(TimesheetPeriodStatus.LOCKED).currentRevision(2).build();
+        when(timesheetPeriodRepository.findById(100L)).thenReturn(Optional.of(lockedPeriod));
+        PayrollRun run = PayrollRun.builder().id(50L).timesheetPeriodId(100L).runType("REGULAR").runNo(1).build();
+        when(payrollRunRepository.findByTimesheetPeriodIdAndRunTypeAndRunNo(100L, "REGULAR", 1))
+                .thenReturn(Optional.of(run));
+        PayrollRevision oldTimesheetRev = PayrollRevision.builder()
+                .id(501L).runId(50L).revisionNumber(1).timesheetRevisionNumber(1)
+                .state(PayrollRevisionState.CALCULATED).makerId(maker.getId()).build();
+        when(payrollRevisionRepository.findByRunIdOrderByRevisionNumberDesc(50L))
+                .thenReturn(List.of(oldTimesheetRev));
+        when(payrollRevisionRepository.save(any(PayrollRevision.class))).thenAnswer(inv -> {
+            PayrollRevision r = inv.getArgument(0);
+            r.setId(502L);
+            return r;
+        });
+        when(timesheetLineRepository.findByPeriodIdAndRevisionNumber(100L, 2)).thenReturn(List.of());
+        when(dailyLineRepository.findByPeriodIdAndRevisionNumber(100L, 2)).thenReturn(List.of());
+
+        PayrollRevision rev2 = workflowService.calculatePayroll(1L, 100L, "REGULAR", maker);
+        assertEquals(2, rev2.getRevisionNumber());
+        assertEquals(2, rev2.getTimesheetRevisionNumber());
+        assertEquals(PayrollRevisionState.CALCULATED, rev2.getState());
+    }
 }

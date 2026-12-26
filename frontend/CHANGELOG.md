@@ -1,4 +1,25 @@
 
+2026-12-26 ; Feat - Chuông thông báo luồng nghiệp vụ Realtime/Offline trên Header (`WorkspaceLayout.jsx`) và Thẻ nhắc việc chủ động trong Chatbot (`ChatbotWidget.jsx`)
+
+#### Mô tả:
+- `frontend/src/api/notificationApi.js`: thêm client API cho `/api/v1/notifications`, `markRead`, `markAllRead` và `/api/v1/notifications/pending-reminders`.
+- `frontend/src/components/layout/WorkspaceLayout.jsx`:
+  - Luôn kết nối STOMP cho mọi tài khoản đăng nhập để lắng nghe `/topic/workflow-notifications/{userId}` song song các kênh đơn từ/chấm công từ xa hiện có.
+  - Hiển thị biểu tượng Chuông thông báo + badge số chưa đọc ở góc phải thanh tiêu đề kèm Popover danh sách thông báo phân loại theo phân hệ (`Bảng công`, `Bảng lương`, `Lệnh chi`, `Lịch làm việc`), bấm vào từng mục tự đánh dấu đã đọc và điều hướng thẳng tới màn hình xử lý (`actionUrl`), kèm nút `Đọc tất cả`.
+  - Hiển thị Toast realtime góc trên phải có nút `Mở ngay` khi có thông báo mới, và 1 Toast tổng hợp (chống lặp theo phiên bằng `sessionStorage`) khi đăng nhập lại có thông báo chưa đọc phát sinh lúc offline.
+- `frontend/src/components/chatbot/ChatbotWidget.jsx`: tải và làm mới tự động `pending-reminders` theo sự kiện STOMP, cộng dồn số việc tồn đọng vào badge nút Trợ lý AI nổi, hiển thị khối thu gọn `Nhắc việc nghiệp vụ` với nút điều hướng 1-click và bổ sung gợi ý câu hỏi `"Tôi còn việc gì cần xử lý không?"`.
+
+---
+
+2026-12-26 ; Fix - Tự ẩn các nút đã hoàn tất / vi phạm SoD trong luồng bảng lương & lệnh chi (`PayrollWorkflow.jsx`, `Disbursements.jsx`) và nhãn phân ca bổ sung (`EmployeeSchedule.jsx`)
+
+#### Mô tả:
+- `frontend/src/pages/admin/PayrollWorkflow.jsx`: ẩn nút `Tính lương` khi kỳ đã có bản lương `APPROVED`/`PAID` hoặc đang có bản xử lý (`CALCULATED`/`VERIFIED`/`HR_CONFIRMED`) trên cùng `timesheetCurrentRevision`; ẩn các nút `Thẩm tra`, `Nhân sự xác nhận`, `Phê duyệt`, `Trả lại` khi xem bản lương cũ hoặc người đăng nhập trùng vai trò SoD (`makerId`, `checkerId`, `hrConfirmerId`).
+- `frontend/src/api/disbursementApi.js`, `frontend/src/pages/admin/Disbursements.jsx`: kiểm tra trạng thái khóa ký qua `GET /api/v1/digital-signature/public-key`, ẩn nút `Khởi tạo khóa ký` (thay bằng nhãn `Đã có khóa ký số`) khi doanh nghiệp đã có khóa PKI và làm mới trạng thái `Bản lương nguồn` ngay sau khi đối soát.
+- `frontend/src/pages/employee/EmployeeSchedule.jsx`: hiển thị nhãn `Phân ca bổ sung` cho ca phân thủ công đè lịch nghỉ theo lõi LIFO.
+
+---
+
 2026-12-26 ; Fix - Hiển thị ca tăng ca (OT) đã duyệt trên Lịch làm việc nhân viên kể cả vào ngày nghỉ / ngày điều chỉnh (`EmployeeSchedule.jsx`)
 
 #### Mô tả:

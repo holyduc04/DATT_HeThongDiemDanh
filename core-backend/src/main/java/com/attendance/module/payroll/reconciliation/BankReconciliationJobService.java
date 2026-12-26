@@ -19,6 +19,7 @@ import com.attendance.module.payroll.repository.BankReconciliationJobItemReposit
 import com.attendance.module.payroll.repository.BankReconciliationJobRepository;
 import com.attendance.module.payroll.repository.DisbursementItemRepository;
 import com.attendance.module.payroll.service.DisbursementWorkflowService;
+import com.attendance.module.system.service.WorkflowNotificationService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -73,6 +74,9 @@ public class BankReconciliationJobService {
     @Autowired(required = false)
     private RabbitTemplate rabbitTemplate;
 
+    @Autowired(required = false)
+    private WorkflowNotificationService workflowNotificationService;
+
     @Value("${attendance.bank-reconciliation.async-enabled:false}")
     private boolean asyncEnabled = false;
 
@@ -94,8 +98,10 @@ public class BankReconciliationJobService {
         Long effectiveTenantId = tenantId == null ? 1L : tenantId;
         BankDisbursementOrder order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new AppException(ErrorCode.REQ_NOT_FOUND, "Không tìm thấy lệnh chi"));
+        boolean exportedDuringDispatch = false;
         if (order.getStatus() == DisbursementOrderStatus.SIGNED) {
             order = disbursementWorkflowService.exportUnc(effectiveTenantId, orderId, operator);
+            exportedDuringDispatch = true;
         }
         if (order.getStatus() != DisbursementOrderStatus.EXPORTED_PENDING_RECONCILIATION
                 && order.getStatus() != DisbursementOrderStatus.PROCESSING) {
@@ -160,6 +166,26 @@ public class BankReconciliationJobService {
             });
         } else {
             publishToQueue(savedJob.getId(), transferRequestQueueName, transferBatch);
+        }
+
+        if (!exportedDuringDispatch && workflowNotificationService != null) {
+            try {
+                workflowNotificationService.notifyByPermission(
+                        "payroll:reconcile_paid",
+                        java.util.Set.of(),
+                        "DISBURSEMENT_DISPATCHED",
+                        "DISBURSEMENT",
+                        "Lệnh chi " + order.getOrderCode() + " đã gửi ngân hàng xử lý",
+                        String.format("Lệnh chi %s gồm %d khoản đã được đẩy sang ngân hàng (%s) và đang chờ đối soát kết quả.",
+                                order.getOrderCode(), exportedItems.size(), order.getBankProvider()),
+                        "/manager/disbursements",
+                        "BankDisbursementOrder",
+                        order.getId(),
+                        "MEDIUM"
+                );
+            } catch (Exception ignored) {
+                // Non-fatal
+            }
         }
 
         return BankReconciliationJobDTO.fromEntity(savedJob, List.of());

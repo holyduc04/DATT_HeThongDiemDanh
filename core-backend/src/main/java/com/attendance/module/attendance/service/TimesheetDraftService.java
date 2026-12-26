@@ -280,8 +280,8 @@ public class TimesheetDraftService {
         List<UserShiftSchedule> schedules = allSchedules.stream().filter(schedule -> {
             LocalDate date = schedule.getScheduleDate().toLocalDate();
             EffectiveDayRuleService.EffectiveDayRule rule = ruleResolver != null
-                    ? ruleResolver.resolve(schedule.getUser(), date, schedule.getShift())
-                    : effectiveDayRuleService.resolve(schedule.getUser(), date, schedule.getShift());
+                    ? ruleResolver.resolveForSchedule(schedule.getUser(), date, schedule)
+                    : effectiveDayRuleService.resolveForSchedule(schedule.getUser(), date, schedule);
             scheduleRules.put(schedule, rule);
             if (rule.isWorkingDay() || rule.countsInNominalWorkdays()) return true;
             EmployeeDateKey dayKey = new EmployeeDateKey(schedule.getUser().getId(), date);
@@ -297,8 +297,8 @@ public class TimesheetDraftService {
                     EffectiveDayRuleService.EffectiveDayRule rule = scheduleRules.get(schedule);
                     if (rule == null) {
                         rule = ruleResolver != null
-                                ? ruleResolver.resolve(schedule.getUser(), schedule.getScheduleDate().toLocalDate(), schedule.getShift())
-                                : effectiveDayRuleService.resolve(schedule.getUser(), schedule.getScheduleDate().toLocalDate(), schedule.getShift());
+                                ? ruleResolver.resolveForSchedule(schedule.getUser(), schedule.getScheduleDate().toLocalDate(), schedule)
+                                : effectiveDayRuleService.resolveForSchedule(schedule.getUser(), schedule.getScheduleDate().toLocalDate(), schedule);
                     }
                     return rule.isWorkingDay() || rule.countsInNominalWorkdays();
                 })
@@ -363,8 +363,8 @@ public class TimesheetDraftService {
             EffectiveDayRuleService.EffectiveDayRule rule = scheduleRules.get(schedule);
             if (rule == null) {
                 rule = ruleResolver != null
-                        ? ruleResolver.resolve(user, date, shift)
-                        : effectiveDayRuleService.resolve(user, date, shift);
+                        ? ruleResolver.resolveForSchedule(user, date, schedule)
+                        : effectiveDayRuleService.resolveForSchedule(user, date, schedule);
             }
             if (!rule.countsInNominalWorkdays()) {
                 // Ngày nghỉ lễ / nghỉ hoán đổi: không tính công chuẩn; OT (nếu có) được xử lý ở vòng approvedOtKeys

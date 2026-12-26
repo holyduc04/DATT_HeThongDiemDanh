@@ -67,17 +67,19 @@ public class WorkingDayService {
 
     /**
      * Phiên bản không phát sinh SQL từ danh sách {@code calendar_exceptions} đã nạp sẵn theo lô.
-     * Trả {@link Boolean} (không bao giờ null trên bean thật) để tương thích fallback với Mockito mock.
+     * Chỉ áp dụng các ngoại lệ phạm vi toàn công ty ({@code branchId/departmentId/shiftId == null})
+     * để không làm rò rỉ ngoại lệ của chi nhánh/phòng ban khác; trả {@link Optional} để tương thích Mockito mock.
      */
-    public Boolean isWorkingDayFromPreloaded(LocalDate date, Collection<CalendarException> preloadedExceptions) {
+    public Optional<Boolean> isWorkingDayFromPreloaded(LocalDate date, Collection<CalendarException> preloadedExceptions) {
         if (date == null) {
-            return Boolean.FALSE;
+            return Optional.of(Boolean.FALSE);
         }
         if (preloadedExceptions != null && !preloadedExceptions.isEmpty()) {
             CalendarException lastMatch = null;
             for (CalendarException c : preloadedExceptions) {
                 if (c == null || c.getStatus() != AccountStatus.ACTIVE || c.getDayType() == null) continue;
                 if (!OVERRIDE_TYPES.contains(c.getDayType())) continue;
+                if (c.getBranchId() != null || c.getDepartmentId() != null || c.getShiftId() != null) continue;
                 if (c.getStartDate() == null || c.getEndDate() == null) continue;
                 if (date.isBefore(c.getStartDate()) || date.isAfter(c.getEndDate())) continue;
                 if (lastMatch == null
@@ -87,10 +89,10 @@ public class WorkingDayService {
                 }
             }
             if (lastMatch != null) {
-                return Boolean.valueOf(lastMatch.isCompensatoryWorkday());
+                return Optional.of(Boolean.valueOf(lastMatch.isCompensatoryWorkday()));
             }
         }
-        return Boolean.valueOf(workingDays.contains(date.getDayOfWeek()));
+        return Optional.of(Boolean.valueOf(workingDays.contains(date.getDayOfWeek())));
     }
 
     /**

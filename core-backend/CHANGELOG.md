@@ -1,4 +1,29 @@
 
+2026-12-26 ; Feat - Hệ thống thông báo luồng nghiệp vụ Realtime + Lưu bền DB (`V130`) và Chatbot nhắc việc chủ động (`query_pending_reminders`)
+
+#### Mô tả:
+- `V130__create_workflow_notifications.sql`, `WorkflowNotification.java`, `WorkflowNotificationRepository.java`, `WorkflowNotificationDTO.java`: bổ sung bảng `workflow_notifications` lưu bền thông báo theo người nhận (`is_read`, `read_at`, `action_url`, `severity`, `entity_type/entity_id`) để người nhận đang offline vẫn thấy toàn bộ thông báo tồn đọng ngay khi đăng nhập lại.
+- `WorkflowNotificationService.java`, `WorkflowNotificationController.java`:
+  - Cung cấp 4 endpoint `/api/v1/notifications`, `PUT /{id}/read`, `PUT /read-all`, `GET /pending-reminders`.
+  - Định tuyến người nhận tự động theo quyền thực tế trong `permission_grants` (tự loại trừ tài khoản vi phạm SoD: `makerId`, `checkerId`, `hrConfirmerId`, `createdByUserId`), đẩy realtime sau commit qua WebSocket STOMP `/topic/workflow-notifications/{userId}` và hỗ trợ gửi email async khi SMTP được cấu hình.
+  - Tổng hợp đầu việc tồn đọng sống trực tiếp từ DB (`getPendingReminders`) theo đúng quyền & luật SoD của người dùng (khóa công, tính lương, thẩm tra, HR xác nhận, duyệt lương, tạo/ký/gửi/đối soát lệnh chi, duyệt đơn từ, duyệt chấm công từ xa).
+- Tích hợp hook thông báo (non-fatal, không ảnh hưởng rollback giao dịch nghiệp vụ) vào `TimesheetService.lockCompany`, `PayrollWorkflowService` (`calculatePayroll`, `verifyPayroll`, `confirmByHr`, `approvePayroll`, `rejectByChecker`, `rejectByHr`, `rejectByApprover`), `DisbursementWorkflowService` (`createDisbursementOrder`, `signDisbursementOrder`, `exportUnc`, `reconcileVerifiedItem` khi chi trả `SUCCESS`/`FAILED`), `BankReconciliationJobService.dispatchOrderToBank`, và `DepartmentScheduleService.assign`.
+- `PendingRemindersTool.java`, `UnifiedAgentOrchestrator.java`: đăng ký tool `query_pending_reminders` giúp Chatbot trả lời chính xác danh sách việc cá nhân cần xử lý và tiến độ luồng lương/lệnh chi đang dừng ở bước nào, chờ ai phụ trách bước kế tiếp.
+- **Kiểm thử:** bổ sung `WorkflowNotificationServiceTest.java` (16 test case bao phủ điều phối quyền & SoD, lưu bền offline, đẩy STOMP, markRead/markAllRead, toàn bộ nhánh `getPendingReminders` theo từng vai trò và `PendingRemindersTool`).
+
+---
+
+2026-12-26 ; Feat - Hợp nhất lõi giải lịch LIFO (Last-Write-Wins) `V129` và siết chặn trùng trạng thái trong luồng tính lương / khóa ký
+
+#### Mô tả:
+- `V129__add_updated_at_to_user_shift_schedules.sql`, `UserShiftSchedule.java`, `DepartmentScheduleService.java`: bổ sung cột `updated_at` cho phân ca thủ công / đổi ca (ca tự động sinh giữ `NULL`) để phân giải LIFO chính xác theo thời điểm cập nhật; bổ sung kiểm tra trùng khung giờ ca (`assertNoShiftOverlap`) trong cửa sổ `[ngày - 1, ngày + 1]` cho cả ca cùng ngày, ca đêm vắt qua 00:00 và đơn `OVERTIME` đã duyệt (tự bỏ qua ca cũ đã bị ngoại lệ nghỉ đè theo LIFO).
+- `EffectiveDayRuleService.java`, `ResolvedShift.java`, `ResolvedWorkday.java`, `WorkdayResolutionCoordinator.java`: hợp nhất 1 nguồn sự thật duy nhất (`resolveForSchedule` + `effectiveShifts`) cho cả phân ca thủ công đến sau ngoại lệ nghỉ lẫn đơn `OVERTIME` đã phê duyệt (sửa luôn lỗi bỏ sót OT khi trùng `shiftId`).
+- `ScheduleController.java`, `ScheduleQueryTool.java`, `AttendanceService.java`, `TimesheetDraftService.java`, `DailyTimesheetSnapshotService.java`: xóa logic query OT & lọc trùng lặp rời rạc, đồng bộ toàn bộ về chung lõi LIFO duy nhất.
+- `PayrollWorkflowController.java`, `PayrollWorkflowService.java`, `DigitalSignatureController.java`: trả `timesheetCurrentRevision` trong `PeriodWorkflowView`, chặn `calculatePayroll` khi kỳ đã có bản `APPROVED`/`PAID` hoặc đang có bản xử lý (`CALCULATED`/`VERIFIED`/`HR_CONFIRMED`) trên cùng `timesheetRevisionNumber`, và mở quyền `bank:config` đọc `GET /api/v1/digital-signature/public-key`.
+- **Kiểm thử:** bổ sung `UnifiedLifoWorkdayAndScheduleTest.java` (15 test case), mở rộng `DepartmentScheduleServiceTest.java` (+7 test case check trùng ca) và `PayrollWorkflowSoDTest.java` (+5 test case chặn tính trùng / cho tính lại sau trả lại hoặc bản công mới).
+
+---
+
 2026-12-26 ; Perf - Tối ưu tầng DB & truy vấn Set-Based cho luồng Khóa bảng công (`~5.500 SQL` → `~15 SQL`) và bật MySQL multi-row batch
 
 #### Mô tả:

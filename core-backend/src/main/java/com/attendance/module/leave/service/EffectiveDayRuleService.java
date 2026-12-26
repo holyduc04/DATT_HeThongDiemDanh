@@ -10,6 +10,7 @@ import com.attendance.module.leave.service.strategy.StopWorkShiftStrategy;
 import com.attendance.module.leave.service.strategy.WorkingDayShiftStrategy;
 import com.attendance.module.leave.service.workday.ExceptionStackResolver;
 import com.attendance.module.schedule.model.Shift;
+import com.attendance.module.schedule.model.UserShiftSchedule;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -336,6 +337,22 @@ public class EffectiveDayRuleService {
                     ignored -> resolveWithExceptions(branchId, departmentId, date, shift, allExceptions, workingDayCache));
         }
 
+        public EffectiveDayRule resolveForSchedule(User user, LocalDate date, UserShiftSchedule schedule) {
+            Shift shift = schedule != null ? schedule.getShift() : null;
+            Long branchId = (user != null && user.getBranch() != null) ? user.getBranch().getId() : null;
+            Long departmentId = user != null ? user.getDepartmentId() : null;
+            EffectiveDayRule baseRule = resolve(branchId, departmentId, date, shift);
+            return applyScheduleLifoOverride(branchId, departmentId, date, schedule, baseRule, allExceptions);
+        }
+
+        public boolean isScheduleOverridingDayOff(User user, LocalDate date, UserShiftSchedule schedule) {
+            Shift shift = schedule != null ? schedule.getShift() : null;
+            Long branchId = (user != null && user.getBranch() != null) ? user.getBranch().getId() : null;
+            Long departmentId = user != null ? user.getDepartmentId() : null;
+            EffectiveDayRule baseRule = resolve(branchId, departmentId, date, shift);
+            return isManualOverrideWinning(branchId, departmentId, date, schedule, baseRule, allExceptions);
+        }
+
         public boolean isWorkingDay(LocalDate date) {
             if (date == null) return false;
             return workingDayCache.computeIfAbsent(date, d -> resolveBaseWorkingDay(d, allExceptions));
@@ -366,11 +383,104 @@ public class EffectiveDayRuleService {
         if (workingDayService == null) {
             return false;
         }
-        Boolean preloaded = workingDayService.isWorkingDayFromPreloaded(date, allExceptions);
-        if (preloaded != null) {
-            return preloaded;
+        java.util.Optional<Boolean> preloaded = workingDayService.isWorkingDayFromPreloaded(date, allExceptions);
+        if (preloaded != null && preloaded.isPresent()) {
+            return preloaded.get();
         }
         return workingDayService.isWorkingDay(date);
+    }
+
+    /**
+     * Phân giải quy tắc ngày hiệu lực theo đúng luật LIFO (Last-Write-Wins) giữa {@code calendar_exceptions}
+     * và bản ghi phân ca cụ thể {@link UserShiftSchedule}:
+     * <ul>
+     *   <li>Nếu phân ca thủ công có {@code updatedAt} <b>sau</b> ngoại lệ nghỉ (hoặc trên ngày nghỉ cuối tuần),
+     *       phân ca đến sau thắng và mở lại trạng thái làm việc cho đúng ca đó.</li>
+     *   <li>Nếu ngoại lệ đến sau (hoặc ca tự động sinh có {@code updatedAt == null}), ngoại lệ thắng.</li>
+     * </ul>
+     */
+    public EffectiveDayRule resolveForSchedule(User user, LocalDate date, UserShiftSchedule schedule) {
+        Shift shift = schedule != null ? schedule.getShift() : null;
+        Long branchId = (user != null && user.getBranch() != null) ? user.getBranch().getId() : null;
+        Long departmentId = user != null ? user.getDepartmentId() : null;
+        List<CalendarException> allExceptions = loadAllExceptions();
+        EffectiveDayRule baseRule = resolveWithExceptions(branchId, departmentId, date, shift, allExceptions, null);
+        return applyScheduleLifoOverride(branchId, departmentId, date, schedule, baseRule, allExceptions);
+    }
+
+    public boolean isScheduleOverridingDayOff(User user, LocalDate date, UserShiftSchedule schedule) {
+        Shift shift = schedule != null ? schedule.getShift() : null;
+        Long branchId = (user != null && user.getBranch() != null) ? user.getBranch().getId() : null;
+        Long departmentId = user != null ? user.getDepartmentId() : null;
+        List<CalendarException> allExceptions = loadAllExceptions();
+        EffectiveDayRule baseRule = resolveWithExceptions(branchId, departmentId, date, shift, allExceptions, null);
+        return isManualOverrideWinning(branchId, departmentId, date, schedule, baseRule, allExceptions);
+    }
+
+    private boolean isManualOverrideWinning(
+            Long branchId,
+            Long departmentId,
+            LocalDate date,
+            UserShiftSchedule schedule,
+            EffectiveDayRule baseRule,
+            List<CalendarException> allExceptions
+    ) {
+        if (schedule == null || schedule.getShift() == null || schedule.getUpdatedAt() == null) {
+            return false;
+        }
+        if (baseRule == null || baseRule.isWorkingDay()) {
+            return false;
+        }
+        Long shiftId = schedule.getShift().getId();
+        CalendarException topEx = findWinningException(allExceptions, date, branchId, departmentId, shiftId);
+        if (topEx == null) {
+            // Ngày nghỉ cuối tuần thông thường: phân ca thủ công (updatedAt != null) luôn đến sau lịch mặc định
+            return true;
+        }
+        LocalDateTime exceptionTs = resolveExceptionTimestamp(topEx);
+        return exceptionTs == null || schedule.getUpdatedAt().isAfter(exceptionTs);
+    }
+
+    private EffectiveDayRule applyScheduleLifoOverride(
+            Long branchId,
+            Long departmentId,
+            LocalDate date,
+            UserShiftSchedule schedule,
+            EffectiveDayRule baseRule,
+            List<CalendarException> allExceptions
+    ) {
+        if (!isManualOverrideWinning(branchId, departmentId, date, schedule, baseRule, allExceptions)) {
+            return baseRule;
+        }
+        Shift shift = schedule.getShift();
+        long baseMinutes = calculateShiftBaseMinutes(shift);
+        String title = (schedule.getNote() != null && !schedule.getNote().isBlank())
+                ? schedule.getNote().trim()
+                : "Phân ca điều chỉnh";
+        return new EffectiveDayRule(
+                null,
+                title,
+                true,
+                true,
+                shift.getStartTime(),
+                shift.getEndTime(),
+                baseMinutes,
+                baseMinutes,
+                0L,
+                DEFAULT_EXCUSE_PAY_RATE,
+                false,
+                baseRule.otDayType() != null ? baseRule.otDayType() : "WORKDAY",
+                false,
+                false,
+                false
+        );
+    }
+
+    private LocalDateTime resolveExceptionTimestamp(CalendarException ex) {
+        if (ex == null) return null;
+        if (ex.getUpdatedAt() != null) return ex.getUpdatedAt().toLocalDateTime();
+        if (ex.getCreatedAt() != null) return ex.getCreatedAt().toLocalDateTime();
+        return null;
     }
 
     /**

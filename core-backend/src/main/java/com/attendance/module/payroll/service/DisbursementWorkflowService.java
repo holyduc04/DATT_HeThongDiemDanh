@@ -21,6 +21,7 @@ import com.attendance.module.payroll.repository.PayrollRunRepository;
 import com.attendance.module.auth.repository.UserRepository;
 import com.attendance.module.system.service.AuditLogService;
 import com.attendance.module.system.service.DigitalSignatureService;
+import com.attendance.module.system.service.WorkflowNotificationService;
 
 import com.attendance.exception.AppException;
 import com.attendance.module.payroll.dto.BankDisbursementResultPayload;
@@ -60,6 +61,9 @@ public class DisbursementWorkflowService {
     private final AuditLogService auditLogService;
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private WorkflowNotificationService workflowNotificationService;
 
     @Value("${BANK_RECONCILIATION_PUBLIC_KEY_PATH:}")
     private String bankResultPublicKeyPath;
@@ -169,6 +173,19 @@ public class DisbursementWorkflowService {
         auditLogService.record("CREATE_DISBURSEMENT_ORDER", "BankDisbursementOrder", order.getId(), creator,
                 "NONE", "DRAFT with amount " + totalAmount);
 
+        notifyPermissionSafe(
+                "disbursement:sign_approve",
+                creator != null && creator.getId() != null ? Set.of(creator.getId()) : Set.of(),
+                "DISBURSEMENT_CREATED",
+                "DISBURSEMENT",
+                "Lệnh chi " + order.getOrderCode() + " chờ ký duyệt",
+                String.format("Đã tạo lệnh chi %s gồm %d người thụ hưởng (tổng %,d đ). Chờ Ban Giám đốc ký số phê duyệt.",
+                        order.getOrderCode(), order.getTotalRecipients(), order.getTotalAmount()),
+                "/manager/disbursements",
+                order.getId(),
+                "HIGH"
+        );
+
         return order;
     }
 
@@ -217,6 +234,19 @@ public class DisbursementWorkflowService {
         auditLogService.record("SIGN_DISBURSEMENT_ORDER", "BankDisbursementOrder", order.getId(), signer,
                 "DRAFT", "SIGNED with signature hash " + payloadHash);
 
+        notifyPermissionSafe(
+                "payroll:export_unc",
+                Set.of(),
+                "DISBURSEMENT_SIGNED",
+                "DISBURSEMENT",
+                "Lệnh chi " + order.getOrderCode() + " đã ký duyệt",
+                String.format("Ban Giám đốc đã ký số phê duyệt lệnh chi %s. Sẵn sàng xuất UNC / gửi ngân hàng xử lý.",
+                        order.getOrderCode()),
+                "/manager/disbursements",
+                order.getId(),
+                "HIGH"
+        );
+
         return order;
     }
 
@@ -243,6 +273,19 @@ public class DisbursementWorkflowService {
 
         auditLogService.record("EXPORT_UNC", "BankDisbursementOrder", order.getId(), exporter,
                 "SIGNED", "EXPORTED_PENDING_RECONCILIATION");
+
+        notifyPermissionSafe(
+                "payroll:reconcile_paid",
+                Set.of(),
+                "DISBURSEMENT_EXPORTED",
+                "DISBURSEMENT",
+                "Lệnh chi " + order.getOrderCode() + " đã xuất UNC chờ đối soát",
+                String.format("Lệnh chi %s đã xuất ủy nhiệm chi và đang chờ đối soát kết quả ngân hàng.",
+                        order.getOrderCode()),
+                "/manager/disbursements",
+                order.getId(),
+                "MEDIUM"
+        );
 
         return order;
     }
@@ -407,7 +450,69 @@ public class DisbursementWorkflowService {
         auditLogService.record("RECONCILE_DISBURSEMENT_ITEM", "DisbursementItem", item.getId(), operator,
                 "EXPORTED", item.getStatus().value() + "; bankRef=" + item.getBankTransactionId()
                         + "; evidence=" + item.getEvidenceReference());
+
+        if (workflowNotificationService != null) {
+            try {
+                if (allSuccess) {
+                    List<Long> recipientIds = items.stream()
+                            .map(DisbursementItem::getRecipientUserId)
+                            .filter(Objects::nonNull)
+                            .distinct()
+                            .toList();
+                    workflowNotificationService.notifyUsers(
+                            recipientIds,
+                            "PAYROLL_PAID",
+                            "PAYROLL",
+                            "Lương của bạn đã được chi trả",
+                            String.format("Lệnh chi lương %s đã được ngân hàng xác nhận chuyển khoản thành công. Bạn có thể xem chi tiết tại mục Lương & Phiếu lương.",
+                                    order.getOrderCode()),
+                            "/employee/compensation",
+                            "BankDisbursementOrder",
+                            order.getId(),
+                            "SUCCESS"
+                    );
+                } else if (allFinal) {
+                    notifyPermissionSafe(
+                            "payroll:reconcile_paid",
+                            Set.of(),
+                            "DISBURSEMENT_FAILED",
+                            "DISBURSEMENT",
+                            "Lệnh chi " + order.getOrderCode() + " có khoản chuyển thất bại",
+                            String.format("Lệnh chi %s đối soát hoàn tất nhưng có khoản chuyển bị ngân hàng từ chối. Cần kiểm tra và xử lý lại.",
+                                    order.getOrderCode()),
+                            "/manager/disbursements",
+                            order.getId(),
+                            "WARNING"
+                    );
+                }
+            } catch (Exception ignored) {
+                // Non-fatal: notification failure must not roll back reconciliation
+            }
+        }
         return order;
+    }
+
+    private void notifyPermissionSafe(
+            String permissionCode,
+            Set<Long> excludedUserIds,
+            String eventType,
+            String module,
+            String title,
+            String message,
+            String actionUrl,
+            Long orderId,
+            String severity
+    ) {
+        if (workflowNotificationService == null) {
+            return;
+        }
+        try {
+            workflowNotificationService.notifyByPermission(
+                    permissionCode, excludedUserIds, eventType, module,
+                    title, message, actionUrl, "BankDisbursementOrder", orderId, severity);
+        } catch (Exception ignored) {
+            // Non-fatal: notification failure must not roll back disbursement transaction
+        }
     }
 
     private String canonicalPayload(Long tenantId, BankDisbursementOrder order) {

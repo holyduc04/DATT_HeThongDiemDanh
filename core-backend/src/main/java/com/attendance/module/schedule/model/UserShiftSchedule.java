@@ -11,6 +11,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.sql.Date;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "user_shift_schedules", uniqueConstraints = {
@@ -49,4 +50,11 @@ public class UserShiftSchedule {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "assigned_by")
     private User assignedBy;
+
+    /**
+     * Mốc thời gian phân ca thủ công / đổi ca gần nhất để phân giải LIFO (Last-Write-Wins)
+     * với {@code calendar_exceptions}. Ca tự động sinh mặc định giữ {@code null}.
+     */
+    @Column(name = "updated_at")
+    private LocalDateTime updatedAt;
 }

@@ -133,6 +133,14 @@ public class AttendanceService {
         if (effectiveDayRuleService == null || workDate == null) {
             return null;
         }
+        if (user != null && user.getId() != null && shift != null && shift.getId() != null
+                && userShiftScheduleRepository != null) {
+            var scheduleOpt = userShiftScheduleRepository.findByUserIdAndScheduleDateAndShiftId(
+                    user.getId(), workDate, shift.getId());
+            if (scheduleOpt.isPresent()) {
+                return effectiveDayRuleService.resolveForSchedule(user, workDate.toLocalDate(), scheduleOpt.get());
+            }
+        }
         return effectiveDayRuleService.resolve(user, workDate.toLocalDate(), shift);
     }
 

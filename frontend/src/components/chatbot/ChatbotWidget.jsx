@@ -1,23 +1,26 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { MessageCircle, Minus, RotateCcw, Send, Sparkles, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowUpRight, BellRing, ChevronDown, ChevronUp, MessageCircle, Minus, RotateCcw, Send, Sparkles, X } from 'lucide-react';
 import { App } from 'antd';
 import { Client } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
 import { chatbotApi } from '../../api/chatbotApi';
+import { notificationApi } from '../../api/notificationApi';
 import { getErrorMessage, UI_MESSAGES } from '../../api/axiosClient';
 import { useAuth } from '../../context/AuthContext';
 import { ActionDraftCard } from './ActionDraftCard';
 import { SupportHandoffPanel } from './SupportHandoffPanel';
 
 const QUICK_PROMPTS = [
+  'Tôi còn việc gì cần xử lý không?',
   'Đi muộn 5 phút có bị phạt tiền không?',
   'Cách tính lương làm thêm giờ (OT)?',
-  'Quên chấm công thì phải làm sao?',
   'Quy định thời gian linh hoạt đầu giờ công ty?',
 ];
 
 export const ChatbotWidget = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const { notification } = App.useApp();
   const currentUserId = user?.id || localStorage.getItem('user_id');
   const storageKey = `chatbot_conversation_${currentUserId || 'unknown'}`;
@@ -25,6 +28,8 @@ export const ChatbotWidget = () => {
   const [activeTab, setActiveTab] = useState('chat'); // 'chat' | 'support'
   const [pendingHandoffs, setPendingHandoffs] = useState([]);
   const [unseenUpdates, setUnseenUpdates] = useState([]);
+  const [pendingReminders, setPendingReminders] = useState([]);
+  const [remindersExpanded, setRemindersExpanded] = useState(true);
   const [actionJobUpdates, setActionJobUpdates] = useState({});
   const jobMetaRef = useRef({});
   const finalizedJobsRef = useRef(new Set());
@@ -46,15 +51,19 @@ export const ChatbotWidget = () => {
   const loadPendingHandoffs = useCallback(async () => {
     if (!currentUserId) return;
     try {
-      const [inboxData, updatesData] = await Promise.all([
+      const [inboxData, updatesData, remindersData] = await Promise.all([
         chatbotApi.getHandoffInbox('PENDING').catch(() => null),
         chatbotApi.getHandoffUpdates().catch(() => null),
+        notificationApi.getPendingReminders().catch(() => null),
       ]);
       if (inboxData) {
         setPendingHandoffs(Array.isArray(inboxData?.items) ? inboxData.items : []);
       }
       if (Array.isArray(updatesData)) {
         setUnseenUpdates(updatesData);
+      }
+      if (remindersData) {
+        setPendingReminders(Array.isArray(remindersData?.items) ? remindersData.items : []);
       }
     } catch {
       // Bỏ qua lỗi mạng tạm thời khi tải inbox hỗ trợ
@@ -209,13 +218,16 @@ export const ChatbotWidget = () => {
             // Bỏ qua frame không hợp lệ
           }
         });
+        client.subscribe(`/topic/workflow-notifications/${currentUserId}`, () => {
+          loadPendingHandoffs();
+        });
       },
     });
     client.activate();
     return () => {
       client.deactivate();
     };
-  }, [currentUserId, notification, applyFinalJobOutcome]);
+  }, [currentUserId, notification, applyFinalJobOutcome, loadPendingHandoffs]);
 
   const handleHandoffResolved = (handoffId) => {
     setPendingHandoffs((prev) => prev.filter((item) => item.id !== handoffId));
@@ -273,7 +285,8 @@ export const ChatbotWidget = () => {
     }
   };
 
-  const totalAlerts = pendingHandoffs.length + unseenUpdates.length;
+  const supportAlerts = pendingHandoffs.length + unseenUpdates.length;
+  const totalAlerts = supportAlerts + pendingReminders.length;
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -480,7 +493,7 @@ export const ChatbotWidget = () => {
                   : 'border-transparent text-slate-500 hover:text-slate-700'
               }`}
             >
-              Hỗ trợ{totalAlerts > 0 ? ` (${totalAlerts})` : ''}
+              Hỗ trợ{supportAlerts > 0 ? ` (${supportAlerts})` : ''}
             </button>
           </div>
 
@@ -494,6 +507,51 @@ export const ChatbotWidget = () => {
           ) : (
             <>
               <div className="flex-1 space-y-3 overflow-y-auto p-3.5 bg-slate-50/50">
+                {/* Thẻ nhắc việc nghiệp vụ chủ động (đồng bộ theo DB & quyền thực tế) */}
+                {pendingReminders.length > 0 && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-2.5 shadow-2xs">
+                    <button
+                      type="button"
+                      onClick={() => setRemindersExpanded((prev) => !prev)}
+                      className="flex w-full items-center justify-between gap-2 text-left"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                        <BellRing size={14} className="shrink-0 text-amber-600" />
+                        <span>Nhắc việc nghiệp vụ ({pendingReminders.length})</span>
+                      </div>
+                      <span className="text-amber-700">
+                        {remindersExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                      </span>
+                    </button>
+                    {remindersExpanded && (
+                      <div className="mt-2 space-y-1.5">
+                        {pendingReminders.slice(0, 5).map((item, idx) => (
+                          <div
+                            key={`${item.code}-${item.entityId || idx}`}
+                            className="rounded-lg border border-amber-200/80 bg-white p-2 shadow-2xs"
+                          >
+                            <div className="text-xs font-semibold text-slate-900">{item.title}</div>
+                            <div className="mt-0.5 text-[11px] leading-snug text-slate-600">{item.message}</div>
+                            {item.actionUrl && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigate(item.actionUrl);
+                                  setIsOpen(false);
+                                }}
+                                className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                              >
+                                <span>{item.actionLabel || 'Xử lý ngay'}</span>
+                                <ArrowUpRight size={12} />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Gợi ý câu hỏi nhanh (Quick Prompts) */}
                 {messages.length <= 1 && (
                   <div className="space-y-1.5 py-1">
